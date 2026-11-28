@@ -130,6 +130,10 @@ export function App() {
             <button className="btn btn-primary px-3 py-1 text-xs" onClick={() => void api.invoke('updates:install')}>
               Restart &amp; install
             </button>
+          ) : update.state === 'available' && api.platform === 'darwin' ? (
+            <button className="btn btn-primary px-3 py-1 text-xs" onClick={() => void api.invoke('updates:openRelease')}>
+              Download {update.newVersion ? `v${update.newVersion}` : 'update'}
+            </button>
           ) : null}
           <button className="btn btn-ghost px-3 py-1 text-xs" onClick={() => setView('settings')}>
             Details

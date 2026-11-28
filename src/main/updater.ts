@@ -31,15 +31,19 @@ export class Updater {
   private wire(): void {
     if (this.wired) return;
     this.wired = true;
-    autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
+    // Unsigned macOS builds cannot be swapped in-place by Squirrel.Mac; show a clean download link instead.
+    const manualMac = process.platform === 'darwin';
+    autoUpdater.autoDownload = !manualMac;
+    autoUpdater.autoInstallOnAppQuit = !manualMac;
     autoUpdater.on('checking-for-update', () => this.set({ state: 'checking', message: 'Looking for a newer Bushi Books…' }));
     autoUpdater.on('update-available', (info: { version?: string }) =>
       this.set({
         state: 'available',
         newVersion: info.version ?? null,
         percent: 0,
-        message: `Version ${info.version ?? ''} is available — downloading.`,
+        message: manualMac
+          ? `Version ${info.version ?? ''} is available — click Download to get the latest .dmg.`
+          : `Version ${info.version ?? ''} is available — downloading.`,
       }),
     );
     autoUpdater.on('update-not-available', () =>

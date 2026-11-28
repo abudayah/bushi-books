@@ -71,6 +71,10 @@ export function UpdatesTab() {
           <button className="btn btn-gold" onClick={() => void install()}>
             Restart &amp; install
           </button>
+        ) : status?.state === 'available' && api.platform === 'darwin' ? (
+          <button className="btn btn-gold" onClick={() => void openRelease()}>
+            Download {status.newVersion ? `v${status.newVersion}` : 'update'}
+          </button>
         ) : null}
         <button className="btn btn-ghost" onClick={() => void openRelease()}>
           Open GitHub Releases
