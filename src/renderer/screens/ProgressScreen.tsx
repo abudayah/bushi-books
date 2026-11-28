@@ -1,5 +1,7 @@
-import type { GenerationProgress } from '../../shared/types';
+import { useEffect, useRef } from 'react';
+import type { DebugLogEntry, GenerationPhase, GenerationProgress, RouteTask } from '../../shared/types';
 import { imageUrl } from '../lib/api';
+import { useApp } from '../state/AppContext';
 
 interface Props {
   progress: GenerationProgress;
@@ -20,6 +22,7 @@ const PHASE_LABEL: Record<string, string> = {
 };
 
 export function ProgressScreen({ progress, onCancel, onOpen, onDismiss }: Props) {
+  const { config } = useApp();
   const finished = progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error';
   const book = progress.book;
   const cover = book ? imageUrl(book.id, book.cover) : null;
@@ -104,6 +107,122 @@ export function ProgressScreen({ progress, onCancel, onOpen, onDismiss }: Props)
             Stop (keep what’s made)
           </button>
         )}
+      </div>
+
+      {config?.debugMode ? <DebugPanel progress={progress} /> : null}
+    </div>
+  );
+}
+
+const MODEL_TASKS: { task: RouteTask; label: string; phase: GenerationPhase }[] = [
+  { task: 'outline', label: 'Outline', phase: 'outline' },
+  { task: 'story', label: 'Story', phase: 'story' },
+  { task: 'cover', label: 'Cover', phase: 'cover' },
+  { task: 'page', label: 'Pages', phase: 'page' },
+];
+
+const STATUS_STYLE: Record<DebugLogEntry['status'], string> = {
+  start: 'bg-gold',
+  ok: 'bg-mint/30',
+  fallback: 'bg-sky/30',
+  error: 'bg-coral/30',
+};
+
+function logTime(at: string): string {
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? at : date.toTimeString().slice(0, 8);
+}
+
+function DebugPanel({ progress }: { progress: GenerationProgress }) {
+  const { notify } = useApp();
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const entries = progress.debugLog;
+  const finished = progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error';
+  const book = progress.book;
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [entries.length]);
+
+  const copyLog = () => {
+    const text = entries
+      .map((entry) =>
+        [
+          `[${entry.at}] ${entry.phase} | ${entry.model ?? '—'} | ${entry.status}${entry.durationMs !== undefined ? ` | ${entry.durationMs}ms` : ''}${entry.transport ? ` | ${entry.transport}` : ''} | ${entry.title}`,
+          entry.detail ? `    ${entry.detail.replace(/\n/g, '\n    ')}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      )
+      .join('\n');
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => notify('Debug log copied.', 'good'))
+      .catch(() => notify('Could not copy the log.', 'bad'));
+  };
+
+  return (
+    <div className="w-full space-y-4 text-left">
+      <div className="flex flex-wrap gap-2">
+        {MODEL_TASKS.map(({ task, label, phase }) => {
+          const running = !finished && progress.phase === phase;
+          const model = running ? (progress.activeModel ?? book?.modelsUsed[task] ?? null) : (book?.modelsUsed[task] ?? null);
+          return (
+            <span
+              key={task}
+              className={`flex items-center gap-1.5 rounded-full border-2 border-ink px-3 py-1 text-xs font-bold text-ink ${
+                running ? 'bg-gold' : model ? 'bg-mint/30' : 'bg-subtle'
+              }`}
+            >
+              <span>{label}</span>
+              <span className="font-mono font-semibold">
+                {running ? (model ?? 'starting…') : (model ?? 'waiting')}
+              </span>
+              {running ? <span className="animate-pulse">●</span> : model ? <span>✓</span> : null}
+            </span>
+          );
+        })}
+      </div>
+
+      <div className="card w-full p-4">
+        <div className="flex items-center gap-2">
+          <h3 className="flex-1 text-sm font-extrabold text-ink">🐞 Live Generation Debug</h3>
+          <button className="btn btn-ghost px-3 py-1 text-xs" onClick={copyLog} disabled={entries.length === 0}>
+            Copy log
+          </button>
+        </div>
+        <div
+          ref={scrollRef}
+          className="mt-3 max-h-80 space-y-2 overflow-y-auto rounded-xl border-2 border-ink bg-subtle p-3 font-mono text-xs text-ink"
+        >
+          {entries.length === 0 ? (
+            <p className="font-semibold text-ink-muted">Waiting for the first debug entry…</p>
+          ) : (
+            entries.map((entry) => (
+              <div key={entry.id} className="rounded-lg border-2 border-ink bg-surface px-2.5 py-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-ink-muted">{logTime(entry.at)}</span>
+                  <span className="chip">{entry.phase}</span>
+                  <span className={`chip ${STATUS_STYLE[entry.status]}`}>{entry.status}</span>
+                  {entry.model ? <span className="chip">{entry.model}</span> : null}
+                  {entry.durationMs !== undefined ? (
+                    <span className="font-bold text-ink-muted">{entry.durationMs}ms</span>
+                  ) : null}
+                  <span className="font-bold">{entry.title}</span>
+                </div>
+                {entry.detail ? (
+                  <details className="mt-1">
+                    <summary className="cursor-pointer font-semibold text-ink-muted">detail</summary>
+                    <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-ink">
+                      {entry.detail}
+                    </pre>
+                  </details>
+                ) : null}
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </div>
   );

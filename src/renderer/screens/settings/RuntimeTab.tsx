@@ -23,9 +23,11 @@ function StatusBadge({ on }: { on: boolean }) {
   return <span className={`chip ${on ? 'chip-gold' : ''}`}>{on ? 'Active' : 'Off'}</span>;
 }
 
-export function RuntimeTab() {
-  const { notify } = useApp();
+export function RuntimeTab({ token }: { token: string }) {
+  const { config, refreshConfig, notify } = useApp();
   const [info, setInfo] = useState<RuntimeInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const debugOn = config?.debugMode === true;
 
   useEffect(() => {
     void api
@@ -34,10 +36,43 @@ export function RuntimeTab() {
       .catch((error) => notify(errorMessage(error), 'bad'));
   }, [notify]);
 
+  const toggleDebug = async () => {
+    setBusy(true);
+    try {
+      await api.invoke('config:update', { token, patch: { debugMode: !debugOn } });
+      await refreshConfig();
+      notify(debugOn ? 'Debug Mode off — back to pure magic.' : 'Debug Mode on — live telemetry during generation.', 'good');
+    } catch (error) {
+      notify(errorMessage(error), 'bad');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!info) return <div className="h-40 animate-pulse rounded-2xl bg-subtle" />;
 
   return (
     <div className="space-y-6">
+      <section className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-ink bg-surface px-4 py-3 shadow-[0_4px_0_#2D1B4E]">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-extrabold text-ink">🐞 Dad Debug Mode</p>
+          <p className="mt-0.5 text-xs font-semibold text-ink-muted">
+            Show a live model &amp; generation log under the progress screen while a book is being made. Kids never see
+            it when it’s off.
+          </p>
+        </div>
+        <button
+          role="switch"
+          aria-checked={debugOn}
+          aria-label="Dad Debug Mode"
+          className={`tile px-5 py-2 text-sm font-extrabold ${debugOn ? 'tile-selected' : ''}`}
+          disabled={busy}
+          onClick={() => void toggleDebug()}
+        >
+          {debugOn ? 'ON' : 'OFF'}
+        </button>
+      </section>
+
       <section>
         <h3 className="mb-3 text-sm font-extrabold uppercase tracking-wider text-ink-muted">Smart model routing</h3>
         <div className="space-y-2">

@@ -115,6 +115,8 @@ export interface AppConfig {
   pin: PinRecord;
   api: ApiConfig;
   limits: Limits;
+  /** Dad-only live telemetry; PIN-gated, off by default so kids never see it. */
+  debugMode: boolean;
 }
 
 /** Config shape handed to the renderer: never contains the PIN hash or raw keys. */
@@ -229,6 +231,18 @@ export type GenerationPhase =
   | 'cancelled'
   | 'error';
 
+export interface DebugLogEntry {
+  id: string;
+  at: string;
+  phase: GenerationPhase;
+  model: string | null;
+  transport?: string;
+  durationMs?: number;
+  status: 'start' | 'ok' | 'fallback' | 'error';
+  title: string;
+  detail?: string;
+}
+
 export interface GenerationProgress {
   jobId: string;
   bookId: string;
@@ -239,6 +253,8 @@ export interface GenerationProgress {
   totalPages: number;
   book: Book | null;
   error: string | null;
+  activeModel: string | null;
+  debugLog: DebugLogEntry[];
 }
 
 export interface RegenerateRequest {

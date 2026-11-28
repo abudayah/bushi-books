@@ -2,9 +2,11 @@ import { clampAge, clampPages, HARD_MAX_PAGES } from '../../shared/limits';
 import { MCP_SERVERS, MODEL_CATALOG, SMART_ROUTING, STEERING_COMMANDS } from '../../shared/catalog';
 import { planRoutes, runWithFallback } from '../../shared/routing';
 import type {
+  ApiConfig,
   Book,
   BookImage,
   BookPage,
+  DebugLogEntry,
   GenerateRequest,
   GenerationPhase,
   GenerationProgress,
@@ -46,6 +48,16 @@ interface Job {
   bookId: string;
   controller: AbortController;
   cancelled: boolean;
+  activeModel: string | null;
+  debug: DebugLogEntry[];
+  last: {
+    phase: GenerationPhase;
+    message: string;
+    percent: number;
+    pageIndex: number | null;
+    book: Book | null;
+    error: string | null;
+  } | null;
 }
 
 export interface GeneratorDeps {
@@ -134,7 +146,15 @@ export class BookGenerator {
     };
     this.deps.library.save(book);
 
-    const job: Job = { id: newId('job'), bookId: book.id, controller: new AbortController(), cancelled: false };
+    const job: Job = {
+      id: newId('job'),
+      bookId: book.id,
+      controller: new AbortController(),
+      cancelled: false,
+      activeModel: null,
+      debug: [],
+      last: null,
+    };
     this.jobs.set(job.id, job);
     this.emit(job, 'queued', 'Warming up the magic ink…', 1, null, book);
 
@@ -159,6 +179,7 @@ export class BookGenerator {
     book: Book | null,
     error: string | null = null,
   ): void {
+    job.last = { phase, message, percent, pageIndex, book, error };
     this.deps.emit({
       jobId: job.id,
       bookId: job.bookId,
@@ -169,6 +190,50 @@ export class BookGenerator {
       totalPages: book?.pageCount ?? 0,
       book,
       error,
+      activeModel: job.activeModel,
+      debugLog: [...job.debug],
+    });
+  }
+
+  /** Appends a telemetry entry and pushes it live on the last progress state. */
+  private debug(job: Job, entry: Omit<DebugLogEntry, 'id' | 'at'>): void {
+    job.debug.push({
+      ...entry,
+      detail: entry.detail ? this.scrub(entry.detail).slice(0, 600) : undefined,
+      id: newId('dbg'),
+      at: new Date().toISOString(),
+    });
+    if (job.last) {
+      const { phase, message, percent, pageIndex, book, error } = job.last;
+      this.emit(job, phase, message, percent, pageIndex, book, error);
+    }
+  }
+
+  /** Debug output must never carry API keys or Authorization headers. */
+  private scrub(text: string): string {
+    const api: ApiConfig = this.deps.config.load().api;
+    let out = text;
+    for (const key of [api.apiKey, api.imageApiKey]) {
+      if (key) out = out.split(key).join('[redacted]');
+    }
+    return out.replace(/bearer\s+[^\s'"]+/gi, 'Bearer [redacted]');
+  }
+
+  private fallbackEntry(
+    job: Job,
+    phase: GenerationPhase,
+    models: string[],
+    model: string,
+    error: unknown,
+  ): void {
+    const next = models[models.indexOf(model) + 1] ?? null;
+    const reason = error instanceof Error ? error.message : String(error);
+    this.debug(job, {
+      phase,
+      model,
+      status: 'fallback',
+      title: `${model} failed — ${next ? `trying ${next} next` : 'no model left in the route'}`,
+      detail: reason,
     });
   }
 
@@ -186,16 +251,34 @@ export class BookGenerator {
       if (!config.api.apiKey) {
         throw new Error('No Alibaba API key is set yet. Ask Dad to add it in Settings → API & Endpoints.');
       }
+      const activeSkills = this.deps.skills().filter((s) => s.enabled);
       const context: PromptContext = {
         skills: skillsPromptBlock(this.deps.skills()),
         steering: STEERING_COMMANDS,
       };
+      const activeSteering = STEERING_COMMANDS.filter((s) => s.enabled && s.text.trim());
+      this.debug(job, {
+        phase: 'outline',
+        model: null,
+        status: 'ok',
+        title: 'Skills & steering commands loaded',
+        detail: `${activeSkills.length} active skill(s): ${activeSkills.map((s) => s.name).join(', ') || 'none'}\n${activeSteering.length} steering command(s): ${activeSteering.map((s) => s.title).join('; ') || 'none'}`,
+      });
 
       const enabledMcp = MCP_SERVERS.filter((s) => s.enabled);
       if (enabledMcp.length > 0) {
         this.emit(job, 'outline', 'Consulting Dad’s reference servers…', 2, null, book);
+        const mcpStart = Date.now();
         const gathered = await gatherMcpContext(enabledMcp, `${book.title} ${book.idea}`);
         context.mcpContext = gathered.context;
+        this.debug(job, {
+          phase: 'outline',
+          model: null,
+          status: gathered.warnings.length > 0 ? 'fallback' : 'ok',
+          durationMs: Date.now() - mcpStart,
+          title: 'MCP reference context gathered',
+          detail: `servers: ${enabledMcp.map((s) => s.name).join(', ')}; ${gathered.context.length} chars of context; ${gathered.warnings.length} warning(s)`,
+        });
         if (gathered.warnings.length > 0) {
           book = this.persist({ ...book, warnings: [...book.warnings, ...gathered.warnings] });
         }
@@ -206,8 +289,43 @@ export class BookGenerator {
       this.emit(job, 'outline', 'Dreaming up the story and its characters…', 4, null, book);
       const outline = await runWithFallback(
         routes.outline,
-        (model) => chatJson<OutlineResponse>(config.api, model, outlineMessages(this.toRequest(book), book.author, context), { signal, temperature: 0.9 }),
-        (model) => this.emit(job, 'outline', `${model} was unavailable — trying the next model…`, 6, null, book),
+        async (model) => {
+          job.activeModel = model;
+          const started = Date.now();
+          this.debug(job, { phase: 'outline', model, status: 'start', title: 'Outline & Style Bible request' });
+          try {
+            const value = await chatJson<OutlineResponse>(
+              config.api,
+              model,
+              outlineMessages(this.toRequest(book), book.author, context),
+              { signal, temperature: 0.9 },
+            );
+            const bible = normalizeBible(value.bible);
+            this.debug(job, {
+              phase: 'outline',
+              model,
+              status: 'ok',
+              durationMs: Date.now() - started,
+              title: 'Outline & Style Bible ready',
+              detail: `characters: ${bible.characters.map((c) => c.name).join(', ') || 'none'}\nsetting: ${bible.setting.slice(0, 140)}\npalette: ${bible.palette.join(', ')}`,
+            });
+            return value;
+          } catch (error) {
+            this.debug(job, {
+              phase: 'outline',
+              model,
+              status: 'error',
+              durationMs: Date.now() - started,
+              title: 'Outline request failed',
+              detail: error instanceof Error ? error.message : String(error),
+            });
+            throw error;
+          }
+        },
+        (model, error) => {
+          this.fallbackEntry(job, 'outline', routes.outline, model, error);
+          this.emit(job, 'outline', `${model} was unavailable — trying the next model…`, 6, null, book);
+        },
       );
       this.guard(job);
 
@@ -217,7 +335,7 @@ export class BookGenerator {
         outline: outline.value.outline?.trim() || book.idea || book.title,
         bible: normalizeBible(outline.value.bible),
         modelsUsed: { ...book.modelsUsed, outline: outline.model },
-        warnings: [...book.warnings, ...outline.failures],
+        warnings: [...book.warnings, ...outline.failures.map((failure) => this.scrub(failure))],
       });
       this.emit(job, 'outline', 'Story bible ready!', 10, null, book);
 
@@ -233,14 +351,49 @@ export class BookGenerator {
 
         const story = await runWithFallback(
           routes.story,
-          (model) =>
-            chatJson<StoryResponse>(
-              config.api,
+          async (model) => {
+            job.activeModel = model;
+            const started = Date.now();
+            this.debug(job, {
+              phase: 'story',
               model,
-              storyMessages(book, slice, start + 1, context, previousTail),
-              { signal, temperature: 0.85, maxTokens: 6000 },
-            ),
-          (model) => this.emit(job, 'story', `${model} was unavailable — trying the next model…`, percent, null, book),
+              status: 'start',
+              title: `Story request — pages ${start + 1}–${start + slice.length}`,
+            });
+            try {
+              const value = await chatJson<StoryResponse>(
+                config.api,
+                model,
+                storyMessages(book, slice, start + 1, context, previousTail),
+                { signal, temperature: 0.85, maxTokens: 6000 },
+              );
+              const returnedPages = value.pages ?? [];
+              const panelCount = returnedPages.reduce((n, p) => n + (p.panels?.length ?? 0), 0);
+              this.debug(job, {
+                phase: 'story',
+                model,
+                status: 'ok',
+                durationMs: Date.now() - started,
+                title: `Story batch ready — pages ${start + 1}–${start + slice.length}`,
+                detail: `${returnedPages.length} page(s), ${panelCount} panel(s)\nsnippet: ${(returnedPages[0]?.text ?? '').slice(0, 140)}`,
+              });
+              return value;
+            } catch (error) {
+              this.debug(job, {
+                phase: 'story',
+                model,
+                status: 'error',
+                durationMs: Date.now() - started,
+                title: `Story request failed — pages ${start + 1}–${start + slice.length}`,
+                detail: error instanceof Error ? error.message : String(error),
+              });
+              throw error;
+            }
+          },
+          (model, error) => {
+            this.fallbackEntry(job, 'story', routes.story, model, error);
+            this.emit(job, 'story', `${model} was unavailable — trying the next model…`, percent, null, book);
+          },
         );
         this.guard(job);
 
@@ -301,18 +454,31 @@ export class BookGenerator {
       }
 
       book = this.persist({ ...book, status: 'complete' });
+      this.debug(job, {
+        phase: 'done',
+        model: null,
+        status: 'ok',
+        title: 'Book complete',
+        detail: `${book.pages.length} page(s) written and illustrated\nmodels: ${Object.entries(book.modelsUsed)
+          .map(([task, model]) => `${task}=${model}`)
+          .join(', ')}`,
+      });
+      job.activeModel = null;
       this.emit(job, 'done', 'Your book is ready!', 100, null, book);
     } catch (error) {
       if (error instanceof CancelledError || job.cancelled) {
         book = this.persist({ ...book, status: 'cancelled' });
+        job.activeModel = null;
         this.emit(job, 'cancelled', 'Stopped — everything made so far is saved.', 100, null, book);
         return;
       }
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail = this.scrub(error instanceof Error ? error.message : String(error));
       const friendly = detail.startsWith('All models failed')
         ? 'Bushi couldn’t reach the story models. Dad can check the API key and connection in Settings.'
         : detail;
       book = this.persist({ ...book, status: 'failed', warnings: [...book.warnings, detail] });
+      this.debug(job, { phase: 'error', model: job.activeModel, status: 'error', title: 'Generation failed', detail });
+      job.activeModel = null;
       this.emit(job, 'error', friendly, 100, null, book, friendly);
     }
   }
@@ -367,18 +533,60 @@ export class BookGenerator {
     size: string,
   ): Promise<BookImage> {
     const config = this.deps.config.load();
+    const phase: GenerationPhase = baseName === 'cover' ? 'cover' : 'page';
+    const label = baseName === 'cover' ? 'Cover image' : `Page image ${baseName.replace('page-', '')}`;
     try {
       const result = await runWithFallback(
         models,
-        (model) => generateImage(config.api, model, prompt, { signal: job.controller.signal, size }),
-        () => undefined,
+        async (model) => {
+          job.activeModel = model;
+          const started = Date.now();
+          this.debug(job, {
+            phase,
+            model,
+            status: 'start',
+            title: `${label} request`,
+            detail: `size: ${size}\nprompt: ${prompt.slice(0, 200)}`,
+          });
+          try {
+            const value = await generateImage(config.api, model, prompt, { signal: job.controller.signal, size });
+            this.debug(job, {
+              phase,
+              model,
+              transport: value.transport,
+              status: 'ok',
+              durationMs: Date.now() - started,
+              title: `${label} ready`,
+              detail: `transport: ${value.transport}; saved ${value.buffer.length} bytes (${Math.round(value.buffer.length / 1024)} KB) as .${value.ext}`,
+            });
+            return value;
+          } catch (error) {
+            this.debug(job, {
+              phase,
+              model,
+              status: 'error',
+              durationMs: Date.now() - started,
+              title: `${label} request failed`,
+              detail: error instanceof Error ? error.message : String(error),
+            });
+            throw error;
+          }
+        },
+        (model, error) => this.fallbackEntry(job, phase, models, model, error),
       );
       this.guard(job);
       const file = this.deps.library.writeAsset(book.id, `${baseName}.${result.value.ext}`, result.value.buffer);
       return { file, prompt, source: 'ai', model: result.value.model, note: result.value.transport };
     } catch (error) {
       if (error instanceof CancelledError || job.cancelled) throw new CancelledError();
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = this.scrub(error instanceof Error ? error.message : String(error));
+      this.debug(job, {
+        phase,
+        model: null,
+        status: 'error',
+        title: `${label} fell back to a placeholder`,
+        detail: reason,
+      });
       const svg = placeholderSvg({
         seed: `${book.id}:${baseName}`,
         title: book.title,
@@ -395,7 +603,15 @@ export class BookGenerator {
     const book = this.deps.library.get(bookId);
     if (!book) throw new Error('That book is not in the library.');
     const routes = planRoutes(MODEL_CATALOG, SMART_ROUTING);
-    const job: Job = { id: newId('regen'), bookId, controller: new AbortController(), cancelled: false };
+    const job: Job = {
+      id: newId('regen'),
+      bookId,
+      controller: new AbortController(),
+      cancelled: false,
+      activeModel: null,
+      debug: [],
+      last: null,
+    };
 
     if (pageIndex === null) {
       return this.paintCover(job, book, routes.cover);

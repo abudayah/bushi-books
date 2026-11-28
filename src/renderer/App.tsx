@@ -14,7 +14,7 @@ import { WelcomeScreen } from './screens/WelcomeScreen';
 type View = 'library' | 'wizard' | 'reader' | 'settings';
 
 export function App() {
-  const { ready, profiles, notify } = useApp();
+  const { ready, profiles, config, notify } = useApp();
   const [view, setView] = useState<View>('library');
   const [bookId, setBookId] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -63,6 +63,8 @@ export function App() {
         totalPages: 0,
         book: null,
         error: null,
+        activeModel: null,
+        debugLog: [],
       })
     : null;
 
@@ -86,6 +88,16 @@ export function App() {
 
         <div className="flex-1" />
         <ProfileSwitcher />
+        {config?.debugMode ? (
+          <button
+            className="chip chip-gold cursor-pointer"
+            onClick={() => setView('settings')}
+            title="Debug Mode is on — open Dad's settings"
+            aria-label="Debug Mode is on — open Dad's settings"
+          >
+            🐞 Debug
+          </button>
+        ) : null}
         <button
           className="btn btn-ghost px-3 py-1.5 text-lg"
           onClick={() => setView('settings')}

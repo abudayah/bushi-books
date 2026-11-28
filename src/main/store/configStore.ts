@@ -48,6 +48,7 @@ export function defaultConfig(): AppConfig {
     pin: createDefaultPin(),
     api: normalizeApi({}),
     limits: { maxPages: HARD_MAX_PAGES, dailyBookLimit: null },
+    debugMode: false,
   };
 }
 
@@ -62,6 +63,7 @@ export function normalizeConfig(input: unknown): AppConfig {
     pin,
     api: normalizeApi(raw.api),
     limits: normalizeLimits(raw.limits),
+    debugMode: raw.debugMode === true,
   };
 }
 
@@ -128,6 +130,7 @@ export class ConfigStore {
       ...current,
       api: patch.api ? this.applyApiPatch(current.api, patch.api) : current.api,
       limits: patch.limits ? normalizeLimits(patch.limits) : current.limits,
+      debugMode: patch.debugMode !== undefined ? patch.debugMode === true : current.debugMode,
     });
   }
 }

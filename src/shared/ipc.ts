@@ -26,6 +26,7 @@ export interface ApiConfigPatch {
 export interface ConfigPatch {
   api?: ApiConfigPatch;
   limits?: Limits;
+  debugMode?: boolean;
 }
 
 export interface UnlockResult {

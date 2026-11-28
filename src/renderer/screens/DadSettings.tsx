@@ -104,7 +104,7 @@ export function DadSettings({ onBack }: Props) {
         {tab === 'api' ? <ApiTab token={token} config={config} /> : null}
         {tab === 'limits' ? <LimitsTab token={token} config={config} onRelock={relock} /> : null}
         {tab === 'updates' ? <UpdatesTab /> : null}
-        {tab === 'runtime' ? <RuntimeTab /> : null}
+        {tab === 'runtime' ? <RuntimeTab token={token} /> : null}
       </div>
 
       <p className="text-xs font-semibold text-ink-muted">
