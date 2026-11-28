@@ -1,0 +1,275 @@
+export type BookFormat = 'chapter' | 'graphic';
+export type BookLanguage = 'en' | 'ar';
+
+export const GENRES = [
+  'adventure',
+  'bedtime',
+  'animals',
+  'fantasy',
+  'science',
+  'kindness',
+  'history',
+] as const;
+export type Genre = (typeof GENRES)[number];
+
+export const GENRE_LABELS: Record<Genre, string> = {
+  adventure: 'Adventure',
+  bedtime: 'Bedtime',
+  animals: 'Animal Friends',
+  fantasy: 'Fantasy & Wonder',
+  science: 'Science & Discovery',
+  kindness: 'Kindness & Family',
+  history: 'Golden Age History',
+};
+
+export const AVATARS = ['🦊', '🐼', '🦉', '🐨', '🦄', '🐯', '🐧', '🐢', '🦋', '🐳', '🌙', '⭐'] as const;
+
+export interface Profile {
+  id: string;
+  name: string;
+  age: number;
+  avatar: string;
+  createdAt: string;
+}
+
+export type ModelKind = 'text' | 'image' | 'audio' | 'video';
+
+export interface ModelEntry {
+  id: string;
+  label: string;
+  kind: ModelKind;
+  enabled: boolean;
+}
+
+export const ROUTE_TASKS = ['outline', 'story', 'cover', 'page'] as const;
+export type RouteTask = (typeof ROUTE_TASKS)[number];
+
+/** Ordered model ids: first entry is the default, the rest are fallbacks. */
+export type RoutingConfig = Record<RouteTask, string[]>;
+
+export interface ApiConfig {
+  apiKey: string;
+  baseUrl: string;
+  imageApiKey: string;
+  imageBaseUrl: string;
+  timeoutMs: number;
+}
+
+export interface SteeringCommand {
+  id: string;
+  title: string;
+  text: string;
+  enabled: boolean;
+}
+
+export interface McpServer {
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+}
+
+export interface Limits {
+  maxPages: number;
+  /** null means unlimited. */
+  dailyBookLimit: number | null;
+}
+
+export interface PinRecord {
+  salt: string;
+  hash: string;
+  updatedAt: string;
+}
+
+export interface Skill {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  content: string;
+}
+
+export interface AppConfig {
+  version: number;
+  pin: PinRecord;
+  api: ApiConfig;
+  limits: Limits;
+}
+
+/** Config shape handed to the renderer: never contains the PIN hash or raw keys. */
+export interface SafeConfig extends Omit<AppConfig, 'pin' | 'api'> {
+  api: Omit<ApiConfig, 'apiKey' | 'imageApiKey'> & {
+    hasApiKey: boolean;
+    hasImageApiKey: boolean;
+    apiKeyHint: string;
+    imageApiKeyHint: string;
+  };
+  pinUpdatedAt: string;
+}
+
+export interface CharacterNote {
+  name: string;
+  description: string;
+}
+
+export interface StyleBible {
+  setting: string;
+  palette: string[];
+  style: string;
+  characters: CharacterNote[];
+}
+
+export type ImageSource = 'ai' | 'placeholder' | 'none';
+
+export interface BookImage {
+  file: string | null;
+  prompt: string;
+  source: ImageSource;
+  model: string | null;
+  note?: string;
+}
+
+export interface Panel {
+  speaker: string;
+  text: string;
+  caption: string;
+}
+
+export interface BookPage {
+  index: number;
+  title: string;
+  text: string;
+  panels: Panel[];
+  image: BookImage;
+}
+
+export type BookStatus = 'generating' | 'complete' | 'cancelled' | 'failed';
+
+export interface Book {
+  id: string;
+  profileId: string;
+  title: string;
+  idea: string;
+  author: string;
+  format: BookFormat;
+  genre: Genre;
+  language: BookLanguage;
+  age: number;
+  pageCount: number;
+  favorite: boolean;
+  status: BookStatus;
+  createdAt: string;
+  updatedAt: string;
+  outline: string;
+  bible: StyleBible;
+  cover: BookImage;
+  pages: BookPage[];
+  modelsUsed: Partial<Record<RouteTask, string>>;
+  warnings: string[];
+}
+
+export interface BookSummary {
+  id: string;
+  profileId: string;
+  title: string;
+  author: string;
+  format: BookFormat;
+  genre: Genre;
+  language: BookLanguage;
+  age: number;
+  pageCount: number;
+  readyPages: number;
+  favorite: boolean;
+  status: BookStatus;
+  createdAt: string;
+  updatedAt: string;
+  coverFile: string | null;
+  coverSource: ImageSource;
+}
+
+export interface GenerateRequest {
+  profileId: string;
+  title: string;
+  idea: string;
+  format: BookFormat;
+  genre: Genre;
+  language: BookLanguage;
+  pageCount: number;
+  age: number;
+}
+
+export type GenerationPhase =
+  | 'queued'
+  | 'outline'
+  | 'story'
+  | 'cover'
+  | 'page'
+  | 'done'
+  | 'cancelled'
+  | 'error';
+
+export interface GenerationProgress {
+  jobId: string;
+  bookId: string;
+  phase: GenerationPhase;
+  message: string;
+  percent: number;
+  pageIndex: number | null;
+  totalPages: number;
+  book: Book | null;
+  error: string | null;
+}
+
+export interface RegenerateRequest {
+  bookId: string;
+  /** null regenerates the cover, otherwise the 1-based page index. */
+  pageIndex: number | null;
+}
+
+export interface ConnectionTestResult {
+  ok: boolean;
+  message: string;
+  models: string[];
+  imageOk: boolean | null;
+  imageMessage: string;
+}
+
+export interface PdfExportRequest {
+  bookId: string;
+  /** Absolute destination chosen by the user; when omitted a save dialog is shown. */
+  destination?: string;
+}
+
+export interface PdfExportResult {
+  ok: boolean;
+  filePath: string | null;
+  cancelled: boolean;
+  message: string;
+}
+
+export interface AppInfo {
+  version: string;
+  userDataPath: string;
+  libraryPath: string;
+  skillsPath: string;
+  platform: string;
+  packaged: boolean;
+}
+
+export interface DailyUsage {
+  day: string;
+  count: number;
+  limit: number | null;
+  remaining: number | null;
+}
+
+export type UpdateState = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'current' | 'error' | 'unsupported';
+
+export interface UpdateStatus {
+  state: UpdateState;
+  currentVersion: string;
+  newVersion: string | null;
+  percent: number;
+  message: string;
+  releaseUrl: string;
+}

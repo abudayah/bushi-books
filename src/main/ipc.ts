@@ -1,0 +1,203 @@
+import { app, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { join } from 'node:path';
+import { MODEL_CATALOG } from '../shared/catalog';
+import {
+  PROGRESS_EVENT,
+  UPDATE_EVENT,
+  type IpcChannel,
+  type IpcRequest,
+  type IpcResponse,
+} from '../shared/ipc';
+import type { GenerationProgress, Skill, UpdateStatus } from '../shared/types';
+import { BookGenerator } from './ai/generator';
+import { chat, listModels } from './ai/textClient';
+import { generateImage } from './ai/imageClient';
+import { ConfigStore, toSafeConfig } from './store/configStore';
+import { LibraryStore, toSummary } from './store/libraryStore';
+import { ProfileStore } from './store/profileStore';
+import { StateStore } from './store/stateStore';
+import { DadSession } from './security/session';
+import { loadSkills } from './skills';
+import { exportBookPdf } from './pdf/export';
+import { Updater } from './updater';
+
+export interface Services {
+  root: string;
+  skillsDir: string;
+  config: ConfigStore;
+  profiles: ProfileStore;
+  library: LibraryStore;
+  state: StateStore;
+  session: DadSession;
+  generator: BookGenerator;
+  updater: Updater;
+  window: () => BrowserWindow | null;
+}
+
+export function createServices(
+  root: string,
+  skillsDir: string,
+  window: () => BrowserWindow | null,
+): Services {
+  const config = new ConfigStore(root);
+  const profiles = new ProfileStore(root);
+  const library = new LibraryStore(root);
+  const state = new StateStore(root);
+  const session = new DadSession();
+  const send = (channel: string, payload: unknown) => {
+    const win = window();
+    if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+  };
+  const generator = new BookGenerator({
+    config,
+    skills: (): Skill[] => loadSkills(skillsDir),
+    library,
+    profiles,
+    state,
+    emit: (progress: GenerationProgress) => send(PROGRESS_EVENT, progress),
+  });
+  const updater = new Updater((status: UpdateStatus) => send(UPDATE_EVENT, status));
+  return { root, skillsDir, config, profiles, library, state, session, generator, updater, window };
+}
+
+function handle<K extends IpcChannel>(
+  channel: K,
+  handler: (request: IpcRequest<K>, event: IpcMainInvokeEvent) => Promise<IpcResponse<K>> | IpcResponse<K>,
+): void {
+  ipcMain.handle(channel, async (event, payload: IpcRequest<K>) => {
+    try {
+      return await handler(payload, event);
+    } catch (error) {
+      throw new Error(error instanceof Error ? error.message : String(error));
+    }
+  });
+}
+
+export function registerIpc(services: Services): void {
+  const { config, profiles, library, state, session, generator, updater } = services;
+
+  handle('profiles:list', () => profiles.list());
+  handle('profiles:create', (req) => {
+    const profile = profiles.create(req);
+    if (!state.activeProfileId()) state.setActiveProfile(profile.id);
+    return profile;
+  });
+  handle('profiles:update', (req) => profiles.update(req));
+  handle('profiles:remove', (req) => {
+    profiles.remove(req.id);
+    if (state.activeProfileId() === req.id) state.setActiveProfile(profiles.list()[0]?.id ?? null);
+    return { ok: true, message: 'Profile removed.' };
+  });
+  handle('profiles:active', () => {
+    const id = state.activeProfileId();
+    if (id && profiles.get(id)) return id;
+    const first = profiles.list()[0]?.id ?? null;
+    state.setActiveProfile(first);
+    return first;
+  });
+  handle('profiles:setActive', (req) => {
+    if (req.id && !profiles.get(req.id)) throw new Error('That profile no longer exists.');
+    state.setActiveProfile(req.id);
+    return { ok: true, message: 'Profile switched.' };
+  });
+
+  handle('pin:verify', (req) => session.unlock(req.pin, config.load().pin));
+  handle('pin:lock', (req) => {
+    session.lock(req.token);
+    return { ok: true, message: 'Locked.' };
+  });
+  handle('pin:change', (req) => {
+    session.require(req.token);
+    const current = config.load();
+    const pin = session.changePin(req.currentPin, req.newPin, current.pin);
+    config.save({ ...current, pin });
+    return { ok: true, message: 'PIN updated. Enter it again to continue.' };
+  });
+
+  handle('config:get', () => toSafeConfig(config.load()));
+  handle('config:update', (req) => {
+    session.require(req.token);
+    return toSafeConfig(config.update(req.patch));
+  });
+  handle('config:test', async (req) => {
+    session.require(req.token);
+    const current = config.load();
+    const api = req.api ? config.applyApiPatch(current.api, req.api) : current.api;
+    if (!api.apiKey) {
+      return { ok: false, message: 'Add an API key first.', models: [], imageOk: null, imageMessage: '' };
+    }
+    let ok = false;
+    let message = '';
+    let models: string[] = [];
+    try {
+      models = await listModels(api);
+      ok = true;
+      message = `Connected. ${models.length} model(s) visible.`;
+    } catch (error) {
+      try {
+        const first = MODEL_CATALOG.find((m) => m.kind === 'text' && m.enabled);
+        const answer = await chat(
+          api,
+          first?.id ?? 'qwen3.8-flash',
+          [{ role: 'user', content: 'Reply with the single word: ready' }],
+          { maxTokens: 16, temperature: 0 },
+        );
+        ok = true;
+        message = `Chat works (${answer.trim().slice(0, 40)}). The model list endpoint is not available.`;
+      } catch (chatError) {
+        message = error instanceof Error ? error.message : String(error);
+        if (chatError instanceof Error) message += ` — ${chatError.message}`;
+      }
+    }
+
+    let imageOk: boolean | null = null;
+    let imageMessage = '';
+    const imageModel = 'wan2.7-image-pro';
+    try {
+      await generateImage(api, imageModel, 'a tiny purple star on a dark purple background, test image', { size: '1K' });
+      imageOk = true;
+      imageMessage = `Image generation works with ${imageModel}.`;
+    } catch (error) {
+      imageOk = false;
+      imageMessage = error instanceof Error ? error.message : String(error);
+    }
+    return { ok, message, models, imageOk, imageMessage };
+  });
+
+  handle('library:list', (req) => library.summaries(req ?? {}));
+  handle('library:get', (req) => library.get(req.id));
+  handle('library:remove', (req) => {
+    library.remove(req.id);
+    return { ok: true, message: 'Book deleted.' };
+  });
+  handle('library:favorite', (req) => toSummary(library.setFavorite(req.id, req.favorite)));
+  handle('library:regenerate', (req) => generator.regenerate(req.bookId, req.pageIndex));
+
+  handle('generate:start', (req) => generator.start(req));
+  handle('generate:cancel', (req) => ({ ok: generator.cancel(req.jobId), message: 'Stopping…' }));
+  handle('usage:today', () => state.usage(config.load().limits.dailyBookLimit));
+
+  handle('pdf:export', (req) => exportBookPdf(library, services.window(), req));
+
+  handle('updates:status', () => updater.current());
+  handle('updates:check', () => updater.check());
+  handle('updates:install', () => updater.install());
+  handle('updates:openRelease', () => updater.openRelease());
+
+  handle('app:info', () => ({
+    version: app.getVersion(),
+    userDataPath: services.root,
+    libraryPath: library.dir,
+    skillsPath: services.skillsDir,
+    platform: process.platform,
+    packaged: app.isPackaged,
+  }));
+  handle('app:openUserData', async () => {
+    const message = await shell.openPath(services.root);
+    return { ok: !message, message: message || 'Opened the Bushi Books folder.' };
+  });
+}
+
+export function builtInSkillsPath(): string {
+  return app.isPackaged ? join(process.resourcesPath, 'skills') : join(app.getAppPath(), 'skills');
+}

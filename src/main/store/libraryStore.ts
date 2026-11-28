@@ -1,0 +1,182 @@
+import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+import { clampAge, clampPages } from '../../shared/limits';
+import { GENRES, type Book, type BookImage, type BookPage, type BookSummary, type Genre } from '../../shared/types';
+import { ensureDir, readJson, safeSegment, writeJson } from './json';
+
+const ASSET_PATTERN = /^assets\/[A-Za-z0-9._-]+$/;
+
+function normalizeImage(input: unknown): BookImage {
+  const raw = (input && typeof input === 'object' ? input : {}) as Partial<BookImage>;
+  const source = raw.source === 'ai' || raw.source === 'placeholder' ? raw.source : 'none';
+  return {
+    file: typeof raw.file === 'string' && ASSET_PATTERN.test(raw.file) ? raw.file : null,
+    prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
+    source,
+    model: typeof raw.model === 'string' ? raw.model : null,
+    note: typeof raw.note === 'string' ? raw.note : undefined,
+  };
+}
+
+function normalizePage(input: unknown, index: number): BookPage {
+  const raw = (input && typeof input === 'object' ? input : {}) as Partial<BookPage>;
+  const panels = Array.isArray(raw.panels)
+    ? raw.panels.map((p) => ({
+        speaker: typeof p?.speaker === 'string' ? p.speaker : '',
+        text: typeof p?.text === 'string' ? p.text : '',
+        caption: typeof p?.caption === 'string' ? p.caption : '',
+      }))
+    : [];
+  return {
+    index,
+    title: typeof raw.title === 'string' ? raw.title : '',
+    text: typeof raw.text === 'string' ? raw.text : '',
+    panels,
+    image: normalizeImage(raw.image),
+  };
+}
+
+export function normalizeBook(input: unknown): Book | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Partial<Book>;
+  if (typeof raw.id !== 'string' || !raw.id) return null;
+  if (typeof raw.title !== 'string') return null;
+  const pageCount = clampPages(raw.pageCount ?? raw.pages?.length ?? 4);
+  const pages = Array.isArray(raw.pages) ? raw.pages.map((p, i) => normalizePage(p, i + 1)) : [];
+  const genre: Genre = GENRES.includes(raw.genre as Genre) ? (raw.genre as Genre) : 'adventure';
+  const bible = raw.bible;
+  return {
+    id: raw.id,
+    profileId: typeof raw.profileId === 'string' ? raw.profileId : '',
+    title: raw.title,
+    idea: typeof raw.idea === 'string' ? raw.idea : '',
+    author: typeof raw.author === 'string' ? raw.author : 'Bushi',
+    format: raw.format === 'graphic' ? 'graphic' : 'chapter',
+    genre,
+    language: raw.language === 'ar' ? 'ar' : 'en',
+    age: clampAge(raw.age),
+    pageCount,
+    favorite: raw.favorite === true,
+    status:
+      raw.status === 'complete' || raw.status === 'cancelled' || raw.status === 'failed'
+        ? raw.status
+        : 'generating',
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString(),
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+    outline: typeof raw.outline === 'string' ? raw.outline : '',
+    bible: {
+      setting: typeof bible?.setting === 'string' ? bible.setting : '',
+      palette: Array.isArray(bible?.palette) ? bible.palette.filter((c): c is string => typeof c === 'string') : [],
+      style: typeof bible?.style === 'string' ? bible.style : '',
+      characters: Array.isArray(bible?.characters)
+        ? bible.characters.map((c) => ({
+            name: typeof c?.name === 'string' ? c.name : '',
+            description: typeof c?.description === 'string' ? c.description : '',
+          }))
+        : [],
+    },
+    cover: normalizeImage(raw.cover),
+    pages,
+    modelsUsed: raw.modelsUsed && typeof raw.modelsUsed === 'object' ? raw.modelsUsed : {},
+    warnings: Array.isArray(raw.warnings) ? raw.warnings.filter((w): w is string => typeof w === 'string') : [],
+  };
+}
+
+export function toSummary(book: Book): BookSummary {
+  return {
+    id: book.id,
+    profileId: book.profileId,
+    title: book.title,
+    author: book.author,
+    format: book.format,
+    genre: book.genre,
+    language: book.language,
+    age: book.age,
+    pageCount: book.pageCount,
+    readyPages: book.pages.filter((p) => p.image.file !== null).length,
+    favorite: book.favorite,
+    status: book.status,
+    createdAt: book.createdAt,
+    updatedAt: book.updatedAt,
+    coverFile: book.cover.file,
+    coverSource: book.cover.source,
+  };
+}
+
+export class LibraryStore {
+  constructor(private readonly root: string) {}
+
+  get dir(): string {
+    return join(this.root, 'library');
+  }
+
+  bookDir(id: string): string {
+    return join(this.dir, safeSegment(id));
+  }
+
+  bookFile(id: string): string {
+    return join(this.bookDir(id), 'book.json');
+  }
+
+  /** Resolves a library asset path, refusing anything that escapes userData/library. */
+  assetPath(bookId: string, relativeFile: string): string {
+    if (!ASSET_PATTERN.test(relativeFile)) throw new Error('Invalid asset path.');
+    const base = resolve(this.bookDir(bookId));
+    const target = resolve(base, relativeFile);
+    if (!target.startsWith(base + sep)) throw new Error('Invalid asset path.');
+    return target;
+  }
+
+  list(): Book[] {
+    ensureDir(this.dir);
+    const books: Book[] = [];
+    for (const entry of readdirSync(this.dir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const file = join(this.dir, entry.name, 'book.json');
+      if (!existsSync(file)) continue;
+      const book = normalizeBook(readJson<unknown>(file, null));
+      if (book) books.push(book);
+    }
+    return books.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  summaries(filter: { profileId?: string | null; search?: string } = {}): BookSummary[] {
+    const search = (filter.search ?? '').trim().toLowerCase();
+    return this.list()
+      .filter((b) => !filter.profileId || b.profileId === filter.profileId)
+      .filter((b) => !search || `${b.title} ${b.author} ${b.idea}`.toLowerCase().includes(search))
+      .map(toSummary);
+  }
+
+  get(id: string): Book | null {
+    const file = this.bookFile(id);
+    if (!existsSync(file)) return null;
+    return normalizeBook(readJson<unknown>(file, null));
+  }
+
+  save(book: Book): Book {
+    const next: Book = { ...book, updatedAt: new Date().toISOString() };
+    writeJson(this.bookFile(book.id), next);
+    return next;
+  }
+
+  remove(id: string): void {
+    const dir = this.bookDir(id);
+    if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+  }
+
+  setFavorite(id: string, favorite: boolean): Book {
+    const book = this.get(id);
+    if (!book) throw new Error('That book is not in the library.');
+    return this.save({ ...book, favorite });
+  }
+
+  /** Writes a PNG into library/<id>/assets and returns the stored relative path. */
+  writeAsset(bookId: string, fileName: string, data: Buffer): string {
+    const relative = `assets/${safeSegment(fileName)}`;
+    const target = this.assetPath(bookId, relative);
+    ensureDir(join(this.bookDir(bookId), 'assets'));
+    writeFileSync(target, data);
+    return relative;
+  }
+}

@@ -1,0 +1,59 @@
+appId: com.bushibooks.app
+productName: Bushi Books
+copyright: Copyright © 2026 Bushi Books
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+  - '!**/*.map'
+
+extraResources:
+  - from: skills
+    to: skills
+    filter:
+      - '**/SKILL.md'
+
+asar: true
+
+publish:
+  provider: github
+  owner: abudayah
+  repo: bushi-books
+  releaseType: release
+
+mac:
+  icon: build/icon.icns
+  category: public.app-category.education
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+  darkModeSupport: true
+
+dmg:
+  title: Bushi Books
+  artifactName: BushiBooks-${version}-${arch}.dmg
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: BushiBooks-Setup-${version}.exe
+  shortcutName: Bushi Books

@@ -1,0 +1,102 @@
+import { app, shell } from 'electron';
+import { autoUpdater } from 'electron-updater';
+import type { UpdateStatus } from '../shared/types';
+
+export const RELEASES_BASE_URL = 'https://github.com/abudayah/bushi-books/releases';
+export const RELEASE_URL = `${RELEASES_BASE_URL}/latest`;
+
+export class Updater {
+  private status: UpdateStatus;
+  private wired = false;
+
+  constructor(private readonly emit: (status: UpdateStatus) => void) {
+    this.status = {
+      state: app.isPackaged ? 'idle' : 'unsupported',
+      currentVersion: app.getVersion(),
+      newVersion: null,
+      percent: 0,
+      message: app.isPackaged
+        ? 'Bushi Books checks GitHub Releases for new versions.'
+        : 'Auto-update runs in the installed app, not in development.',
+      releaseUrl: RELEASE_URL,
+    };
+  }
+
+  private set(patch: Partial<UpdateStatus>): UpdateStatus {
+    this.status = { ...this.status, ...patch };
+    this.emit(this.status);
+    return this.status;
+  }
+
+  private wire(): void {
+    if (this.wired) return;
+    this.wired = true;
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('checking-for-update', () => this.set({ state: 'checking', message: 'Looking for a newer Bushi Books…' }));
+    autoUpdater.on('update-available', (info: { version?: string }) =>
+      this.set({
+        state: 'available',
+        newVersion: info.version ?? null,
+        percent: 0,
+        message: `Version ${info.version ?? ''} is available — downloading.`,
+      }),
+    );
+    autoUpdater.on('update-not-available', () =>
+      this.set({ state: 'current', newVersion: null, message: 'You are on the latest version.' }),
+    );
+    autoUpdater.on('download-progress', (progress: { percent?: number }) =>
+      this.set({
+        state: 'downloading',
+        percent: Math.round(progress.percent ?? 0),
+        message: `Downloading update… ${Math.round(progress.percent ?? 0)}%`,
+      }),
+    );
+    autoUpdater.on('update-downloaded', (info: { version?: string }) =>
+      this.set({
+        state: 'ready',
+        newVersion: info.version ?? null,
+        percent: 100,
+        message: `Version ${info.version ?? ''} is ready. Restart to finish.`,
+      }),
+    );
+    autoUpdater.on('error', (error: Error) =>
+      this.set({
+        state: 'error',
+        percent: 0,
+        message: `Auto-update could not finish (${error.message}). You can download the new version from GitHub Releases.`,
+      }),
+    );
+  }
+
+  current(): UpdateStatus {
+    return this.status;
+  }
+
+  async check(): Promise<UpdateStatus> {
+    if (!app.isPackaged) return this.status;
+    this.wire();
+    try {
+      await autoUpdater.checkForUpdates();
+    } catch (error) {
+      this.set({
+        state: 'error',
+        message: `Could not reach GitHub Releases (${error instanceof Error ? error.message : String(error)}).`,
+      });
+    }
+    return this.status;
+  }
+
+  install(): { ok: boolean; message: string } {
+    if (this.status.state !== 'ready') {
+      return { ok: false, message: 'No downloaded update is ready yet.' };
+    }
+    setImmediate(() => autoUpdater.quitAndInstall());
+    return { ok: true, message: 'Restarting to install the update…' };
+  }
+
+  async openRelease(): Promise<{ ok: boolean; message: string }> {
+    await shell.openExternal(this.status.newVersion ? `${RELEASES_BASE_URL}/tag/v${this.status.newVersion}` : RELEASE_URL);
+    return { ok: true, message: 'Opened the download page.' };
+  }
+}
