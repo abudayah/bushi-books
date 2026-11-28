@@ -22,6 +22,20 @@ export const GENRE_LABELS: Record<Genre, string> = {
   history: 'Golden Age History',
 };
 
+export const GENRE_LABELS_AR: Record<Genre, string> = {
+  adventure: 'مغامرة',
+  bedtime: 'حكايات النوم',
+  animals: 'أصدقاء الحيوانات',
+  fantasy: 'خيال وعجائب',
+  science: 'علوم واكتشاف',
+  kindness: 'لطف وعائلة',
+  history: 'تاريخ العصر الذهبي',
+};
+
+export function genreLabel(genre: Genre, language: BookLanguage = 'en'): string {
+  return language === 'ar' ? GENRE_LABELS_AR[genre] : GENRE_LABELS[genre];
+}
+
 export const AVATARS = ['🦊', '🐼', '🦉', '🐨', '🦄', '🐯', '🐧', '🐢', '🦋', '🐳', '🌙', '⭐'] as const;
 
 export interface Profile {
@@ -87,6 +101,13 @@ export interface Skill {
   description: string;
   enabled: boolean;
   content: string;
+}
+
+export interface RuntimeInfo {
+  routing: { task: RouteTask; models: string[] }[];
+  catalog: ModelEntry[];
+  skills: Omit<Skill, 'content'>[];
+  mcpServers: McpServer[];
 }
 
 export interface AppConfig {

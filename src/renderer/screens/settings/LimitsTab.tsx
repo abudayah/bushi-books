@@ -65,25 +65,25 @@ export function LimitsTab({ token, config, onRelock }: Props) {
     <div className="space-y-6">
       <section className="space-y-4">
         <div>
-          <label className="mb-1.5 block text-sm font-semibold text-lav-soft">
-            Max pages per book <span className="text-gold">{maxPages}</span>
+          <label className="mb-1.5 block text-sm font-bold text-ink">
+            Max pages per book <span className="text-purple-dark">{maxPages}</span>
           </label>
           <input
             type="range"
             min={MIN_PAGES}
             max={HARD_MAX_PAGES}
             value={maxPages}
-            className="w-full accent-[#A855F7]"
+            className="w-full accent-[#8B5CF6]"
             onChange={(event) => setMaxPages(Number(event.target.value))}
           />
-          <p className="mt-1 text-xs text-lav-soft/60">
+          <p className="mt-1 text-xs font-semibold text-ink-muted">
             The app hard-caps every book at {HARD_MAX_PAGES} pages, whatever is set here.
           </p>
         </div>
 
         <div>
-          <label className="flex items-center gap-2 text-sm font-semibold text-lav-soft">
-            <input type="checkbox" className="accent-[#A855F7]" checked={unlimited} onChange={(event) => setUnlimited(event.target.checked)} />
+          <label className="flex items-center gap-2 text-sm font-bold text-ink">
+            <input type="checkbox" className="accent-[#8B5CF6]" checked={unlimited} onChange={(event) => setUnlimited(event.target.checked)} />
             No daily limit
           </label>
           {!unlimited ? (
@@ -96,10 +96,10 @@ export function LimitsTab({ token, config, onRelock }: Props) {
                 value={daily}
                 onChange={(event) => setDaily(Number(event.target.value))}
               />
-              <span className="text-sm text-lav-soft/70">books per day</span>
+              <span className="text-sm font-semibold text-ink-muted">books per day</span>
             </div>
           ) : null}
-          <p className="mt-1 text-xs text-lav-soft/60">
+          <p className="mt-1 text-xs font-semibold text-ink-muted">
             Today: {usage?.count ?? 0} book(s) made
             {usage?.limit !== null && usage?.limit !== undefined ? ` of ${usage.limit}` : ''}.
           </p>
@@ -110,8 +110,8 @@ export function LimitsTab({ token, config, onRelock }: Props) {
         </button>
       </section>
 
-      <section className="rounded-2xl border border-lav/20 bg-ink/40 p-4">
-        <h3 className="mb-3 text-sm font-bold uppercase tracking-wider text-lav-soft/70">Change PIN</h3>
+      <section className="rounded-2xl border-2 border-ink bg-subtle p-4">
+        <h3 className="mb-3 text-sm font-extrabold uppercase tracking-wider text-ink-muted">Change PIN</h3>
         <div className="grid gap-3 sm:grid-cols-3">
           <input
             className="field text-center font-mono tracking-[0.4em]"
@@ -148,14 +148,14 @@ export function LimitsTab({ token, config, onRelock }: Props) {
         >
           Update PIN
         </button>
-        <p className="mt-2 text-xs text-lav-soft/60">
+        <p className="mt-2 text-xs font-semibold text-ink-muted">
           The PIN is stored as a salted scrypt hash — never in plain text. Last changed{' '}
           {new Date(config.pinUpdatedAt).toLocaleDateString()}.
         </p>
       </section>
 
-      <section className="rounded-2xl border border-lav/20 bg-ink/40 p-4 text-xs text-lav-soft/70">
-        <p className="mb-1 font-bold text-lav-soft">Everything stays on this computer</p>
+      <section className="rounded-2xl border-2 border-ink bg-subtle p-4 text-xs font-semibold text-ink-muted">
+        <p className="mb-1 font-bold text-ink">Everything stays on this computer</p>
         <p className="break-all font-mono">{info?.userDataPath}</p>
         <button
           className="btn btn-ghost mt-2 px-3 py-1 text-xs"

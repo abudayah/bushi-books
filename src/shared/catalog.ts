@@ -1,6 +1,32 @@
 import type { ModelEntry, RoutingConfig } from './types';
 
-export const DEFAULT_BASE_URL = 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
+/** Singapore answers reliably from outside China; cn-beijing times out internationally. */
+export const DEFAULT_BASE_URL = 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1';
+
+export interface RegionPreset {
+  id: string;
+  label: string;
+  baseUrl: string;
+}
+
+export const REGION_PRESETS: RegionPreset[] = [
+  { id: 'sg', label: 'Singapore (Intl)', baseUrl: DEFAULT_BASE_URL },
+  {
+    id: 'us',
+    label: 'US East',
+    baseUrl: 'https://token-plan.us-east-1.maas.aliyuncs.com/compatible-mode/v1',
+  },
+  {
+    id: 'cn',
+    label: 'Beijing (CN)',
+    baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+  },
+  {
+    id: 'eu',
+    label: 'Frankfurt (EU)',
+    baseUrl: 'https://token-plan.eu-central-1.maas.aliyuncs.com/compatible-mode/v1',
+  },
+];
 
 /**
  * Code-owned policy: the catalog, routing, steering commands and MCP servers ship with the app

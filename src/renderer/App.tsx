@@ -46,7 +46,7 @@ export function App() {
   if (!ready) {
     return (
       <div className="app-bg flex h-full items-center justify-center">
-        <img src="./icon.png" alt="Bushi Books" className="pulse-glow h-28 w-28 rounded-3xl" />
+        <img src="./icon.png" alt="Bushi Books" className="bounce-soft h-28 w-28 rounded-3xl border-2 border-ink" />
       </div>
     );
   }
@@ -69,7 +69,7 @@ export function App() {
   return (
     <div className="app-bg flex h-full flex-col">
       <header
-        className={`drag-bar flex shrink-0 items-center gap-3 border-b border-lav/15 px-5 py-3 ${api.platform === 'darwin' ? 'pl-24' : ''}`}
+        className={`drag-bar flex h-16 shrink-0 items-center gap-3 border-b-2 border-ink bg-surface px-5 ${api.platform === 'darwin' ? 'pl-24' : ''}`}
       >
         <button
           className="flex items-center gap-2.5"
@@ -78,51 +78,30 @@ export function App() {
             setJobId(null);
           }}
         >
-          <img src="./icon.png" alt="" className="h-9 w-9 rounded-xl" />
-          <span className="text-lg font-bold tracking-tight text-cream">
-            Bushi <span className="text-gold">Books</span>
+          <img src="./icon.png" alt="" className="h-[38px] w-[38px] rounded-xl border-2 border-ink" />
+          <span className="text-lg font-extrabold tracking-tight text-ink">
+            Bushi <span className="text-purple">Books</span>
           </span>
         </button>
-
-        <nav className="ml-4 flex gap-1">
-          {(
-            [
-              { id: 'library', label: 'Bookshelf' },
-              { id: 'wizard', label: 'Create' },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              onClick={() => {
-                setView(item.id);
-                if (item.id === 'library') setJobId(null);
-              }}
-              className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${
-                view === item.id ? 'bg-lav/25 text-cream' : 'text-lav-soft/75 hover:text-cream'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
 
         <div className="flex-1" />
         <ProfileSwitcher />
         <button
-          className={`btn ${view === 'settings' ? 'btn-primary' : 'btn-ghost'}`}
+          className="btn btn-ghost px-3 py-1.5 text-lg"
           onClick={() => setView('settings')}
-          title="Dad's settings (PIN)"
+          title="Dad's settings"
+          aria-label="Dad's settings"
         >
-          ⚙ Dad
+          ⚙
         </button>
       </header>
 
       {showBanner ? (
-        <div className="flex shrink-0 items-center gap-3 border-b border-gold/30 bg-gold/10 px-5 py-2 text-sm text-gold">
+        <div className="flex shrink-0 items-center gap-3 border-b-2 border-ink bg-gold px-5 py-2 text-sm font-bold text-ink">
           <span>✨ {update.message}</span>
           <div className="flex-1" />
           {update.state === 'ready' ? (
-            <button className="btn btn-gold px-3 py-1 text-xs" onClick={() => void api.invoke('updates:install')}>
+            <button className="btn btn-primary px-3 py-1 text-xs" onClick={() => void api.invoke('updates:install')}>
               Restart &amp; install
             </button>
           ) : null}

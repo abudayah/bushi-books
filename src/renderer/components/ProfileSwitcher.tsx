@@ -59,23 +59,23 @@ export function ProfileSwitcher() {
   return (
     <>
       <div className="relative">
-        <button className="btn btn-ghost" onClick={() => setOpen((value) => !value)}>
+        <button className="btn btn-ghost px-3 py-1.5 text-sm" onClick={() => setOpen((value) => !value)}>
           <span className="text-xl">{activeProfile?.avatar ?? '🌙'}</span>
           <span className="max-w-32 truncate">{activeProfile?.name ?? 'Choose a reader'}</span>
-          <span className="text-xs text-lav-soft/70">▾</span>
+          <span className="text-xs text-ink-muted">▾</span>
         </button>
 
         {open ? (
           <>
             <button className="fixed inset-0 z-30 cursor-default" onClick={() => setOpen(false)} aria-label="Close menu" />
-            <div className="card absolute right-0 z-40 mt-2 w-72 p-2 shadow-2xl">
-              <p className="px-3 py-2 text-xs font-bold uppercase tracking-wider text-lav-soft/60">Readers</p>
+            <div className="card absolute right-0 z-40 mt-2 w-72 p-2">
+              <p className="px-3 py-2 text-xs font-extrabold uppercase tracking-wider text-ink-muted">Readers</p>
               <div className="max-h-64 overflow-y-auto">
                 {profiles.map((profile) => (
                   <button
                     key={profile.id}
-                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-lav/15 ${
-                      profile.id === activeProfile?.id ? 'bg-lav/20' : ''
+                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-subtle ${
+                      profile.id === activeProfile?.id ? 'bg-subtle' : ''
                     }`}
                     onClick={() => {
                       void setActiveProfile(profile.id);
@@ -84,16 +84,16 @@ export function ProfileSwitcher() {
                   >
                     <span className="text-2xl">{profile.avatar}</span>
                     <span className="flex-1">
-                      <span className="block text-sm font-semibold text-cream">{profile.name}</span>
-                      <span className="block text-xs text-lav-soft/70">Age {profile.age}</span>
+                      <span className="block text-sm font-bold text-ink">{profile.name}</span>
+                      <span className="block text-xs text-ink-muted">Age {profile.age}</span>
                     </span>
-                    {profile.id === activeProfile?.id ? <span className="text-gold">✓</span> : null}
+                    {profile.id === activeProfile?.id ? <span className="text-purple-dark">✓</span> : null}
                   </button>
                 ))}
               </div>
-              <div className="mt-2 space-y-1 border-t border-lav/20 pt-2">
+              <div className="mt-2 space-y-1 border-t-2 border-subtle pt-2">
                 <button
-                  className="w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-gold hover:bg-gold/10"
+                  className="w-full rounded-xl px-3 py-2 text-left text-sm font-bold text-purple-dark hover:bg-subtle"
                   onClick={() => {
                     setCreating(true);
                     setOpen(false);
@@ -103,7 +103,7 @@ export function ProfileSwitcher() {
                 </button>
                 {activeProfile ? (
                   <button
-                    className="w-full rounded-xl px-3 py-2 text-left text-sm text-lav-soft hover:bg-lav/15"
+                    className="w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-ink-muted hover:bg-subtle"
                     onClick={() => {
                       setEditing(true);
                       setOpen(false);

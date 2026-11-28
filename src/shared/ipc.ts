@@ -10,6 +10,7 @@ import type {
   PdfExportRequest,
   PdfExportResult,
   Profile,
+  RuntimeInfo,
   SafeConfig,
   UpdateStatus,
 } from './types';
@@ -57,6 +58,7 @@ export interface IpcMap {
   'pin:lock': { req: { token: string }; res: OperationResult };
 
   'config:get': { req: void; res: SafeConfig };
+  'config:runtimeInfo': { req: void; res: RuntimeInfo };
   'config:update': { req: { token: string; patch: ConfigPatch }; res: SafeConfig };
   'config:test': { req: { token: string; api?: ApiConfigPatch }; res: ConnectionTestResult };
 

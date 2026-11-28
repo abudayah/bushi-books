@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { localizeDigits } from '../../shared/limits';
+import { navDelta, readerNav, type NavAction } from '../../shared/readerNav';
 import type { Book } from '../../shared/types';
 import { BookSheet, type ReaderTheme, type Sheet } from '../components/BookSheet';
 
@@ -49,17 +52,20 @@ export function FullScreenReader({
 
   const sheet = sheets[index] ?? null;
   const cozy = theme === 'cozy';
+  const nav = readerNav(index, sheets.length, rtl);
   const chrome = cozy
-    ? 'btn btn-ghost'
-    : 'btn border border-[#c9b8e8] bg-white/80 text-[#4a3a6b] hover:bg-white';
-  const arrow = cozy
-    ? 'text-lav-soft hover:bg-lav/10'
-    : 'text-[#5b4a7a] hover:bg-[#d9c9f0]/60';
+    ? 'btn border-night-line bg-night-2 text-canvas shadow-[0_3px_0_#C4B5FD]'
+    : 'btn border-ink bg-surface text-ink shadow-[0_3px_0_#2D1B4E]';
+  const arrow = cozy ? 'text-canvas hover:bg-night-2' : 'text-ink hover:bg-subtle';
+  const navLabel = (action: NavAction) =>
+    rtl ? (action === 'next' ? 'الصفحة التالية' : 'الصفحة السابقة') : action === 'next' ? 'Next page' : 'Previous page';
 
-  return (
-    <div className={`fixed inset-0 z-50 flex flex-col ${cozy ? 'bg-[#12081f]' : 'bg-[#efe4cd]'}`}>
-      <div className={`flex items-center gap-2 px-5 py-3 ${cozy ? 'text-lav-soft' : 'text-[#4a3a6b]'}`}>
-        <span className="flex-1 truncate text-sm font-semibold">{book.title}</span>
+  return createPortal(
+    <div className={`fixed inset-0 z-50 flex flex-col ${cozy ? 'bg-night' : 'bg-cream'}`}>
+      <div className={`flex items-center gap-2 px-5 py-3 ${cozy ? 'text-canvas' : 'text-ink'}`}>
+        <span className="flex-1 truncate text-sm font-semibold" dir={rtl ? 'rtl' : 'ltr'}>
+          {book.title}
+        </span>
         <button className={`${chrome} px-3 py-1 text-sm`} onClick={() => onFontScale(Math.max(0.8, +(fontScale - 0.15).toFixed(2)))}>
           A−
         </button>
@@ -68,7 +74,7 @@ export function FullScreenReader({
           A+
         </button>
         <button className={`${chrome} px-3 py-1 text-sm`} onClick={() => onTheme(cozy ? 'paper' : 'cozy')}>
-          {cozy ? '📄 Warm Cream' : '🌙 Dark Cozy'}
+          {cozy ? '📄 Cream' : '🌙 Night'}
         </button>
         <button className={`${chrome} px-3 py-1 text-sm`} onClick={onClose}>
           ✕ Esc
@@ -77,39 +83,43 @@ export function FullScreenReader({
 
       <div className="flex min-h-0 flex-1 items-stretch gap-2 px-4 pb-4">
         <button
-          className={`w-16 shrink-0 rounded-2xl text-3xl opacity-60 transition hover:opacity-100 disabled:opacity-10 ${arrow}`}
-          disabled={index === 0}
-          onClick={() => step(rtl ? 1 : -1)}
-          aria-label={rtl ? 'Next page' : 'Previous page'}
+          className={`w-16 shrink-0 rounded-2xl text-3xl opacity-80 transition hover:opacity-100 disabled:opacity-15 ${arrow}`}
+          disabled={nav.left.disabled}
+          onClick={() => step(navDelta(nav.left.action))}
+          aria-label={navLabel(nav.left.action)}
         >
-          {rtl ? '›' : '‹'}
+          ‹
         </button>
 
-        <div className="group relative mx-auto min-w-0 max-w-4xl flex-1 overflow-hidden rounded-2xl shadow-2xl">
+        <div
+          className={`group relative mx-auto min-w-0 max-w-5xl flex-1 overflow-hidden rounded-2xl border-[2.5px] ${cozy ? 'border-night-line shadow-[0_8px_0_#C4B5FD]' : 'border-ink shadow-[0_8px_0_#2D1B4E]'}`}
+        >
           <BookSheet
             book={book}
             sheet={sheet}
             theme={theme}
-            fontScale={fontScale * 1.35}
+            fontScale={fontScale * 1.25}
             busy={busy}
-            fit="contain"
             onRegenerate={onRegenerate}
           />
         </div>
 
         <button
-          className={`w-16 shrink-0 rounded-2xl text-3xl opacity-60 transition hover:opacity-100 disabled:opacity-10 ${arrow}`}
-          disabled={index >= sheets.length - 1}
-          onClick={() => step(rtl ? -1 : 1)}
-          aria-label={rtl ? 'Previous page' : 'Next page'}
+          className={`w-16 shrink-0 rounded-2xl text-3xl opacity-80 transition hover:opacity-100 disabled:opacity-15 ${arrow}`}
+          disabled={nav.right.disabled}
+          onClick={() => step(navDelta(nav.right.action))}
+          aria-label={navLabel(nav.right.action)}
         >
-          {rtl ? '‹' : '›'}
+          ›
         </button>
       </div>
 
-      <div className={`pb-3 text-center text-xs ${cozy ? 'text-lav-soft/60' : 'text-[#6b5b8a]'}`}>
-        {index + 1} / {sheets.length} · use ← → to turn, Esc to exit
+      <div className={`pb-3 text-center text-xs font-semibold ${cozy ? 'text-night-line' : 'text-ink-muted'}`}>
+        {rtl
+          ? `${localizeDigits(index + 1, 'ar')} / ${localizeDigits(sheets.length, 'ar')} · استخدم ← → للتقليب، Esc للخروج`
+          : `${index + 1} / ${sheets.length} · use ← → to turn, Esc to exit`}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

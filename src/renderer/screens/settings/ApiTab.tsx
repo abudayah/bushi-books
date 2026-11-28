@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DEFAULT_BASE_URL } from '../../../shared/catalog';
+import { REGION_PRESETS } from '../../../shared/catalog';
 import type { ConnectionTestResult, SafeConfig } from '../../../shared/types';
 import { api, errorMessage } from '../../lib/api';
 import { useApp } from '../../state/AppContext';
@@ -56,7 +56,7 @@ export function ApiTab({ token, config }: Props) {
   return (
     <div className="space-y-5">
       <div>
-        <label className="mb-1.5 block text-sm font-semibold text-lav-soft">Alibaba Token Plan API key</label>
+        <label className="mb-1.5 block text-sm font-bold text-ink">Alibaba Token Plan API key</label>
         <input
           className="field font-mono"
           type="password"
@@ -65,24 +65,40 @@ export function ApiTab({ token, config }: Props) {
           value={apiKey}
           onChange={(event) => setApiKey(event.target.value)}
         />
-        <p className="mt-1 text-xs text-lav-soft/60">
+        <p className="mt-1 text-xs font-semibold text-ink-muted">
           Stored only on this computer in config.json. Never committed, never sent anywhere except Alibaba.
         </p>
       </div>
 
       <div>
-        <label className="mb-1.5 block text-sm font-semibold text-lav-soft">Base URL (OpenAI-compatible)</label>
+        <label className="mb-1.5 block text-sm font-bold text-ink">Base URL (OpenAI-compatible)</label>
         <input className="field font-mono text-sm" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
-        <button className="mt-1 text-xs text-lav hover:underline" onClick={() => setBaseUrl(DEFAULT_BASE_URL)}>
-          Reset to default
-        </button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {REGION_PRESETS.map((preset) => {
+            const active = baseUrl.replace(/\/+$/, '') === preset.baseUrl;
+            return (
+              <button
+                key={preset.id}
+                onClick={() => setBaseUrl(preset.baseUrl)}
+                className={`rounded-full border-2 border-ink px-3 py-1 text-xs font-bold transition ${
+                  active ? 'bg-gold text-ink shadow-[0_3px_0_#2D1B4E]' : 'bg-surface text-ink-muted hover:bg-subtle'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-1.5 text-xs font-semibold text-ink-muted">
+          Singapore is the default: it answers reliably from outside China, where Beijing times out.
+        </p>
       </div>
 
-      <div className="rounded-2xl border border-lav/20 bg-ink/40 p-4">
-        <p className="mb-3 text-sm font-bold text-cream">Optional image API override</p>
+      <div className="rounded-2xl border-2 border-ink bg-subtle p-4">
+        <p className="mb-3 text-sm font-extrabold text-ink">Optional image API override</p>
         <div className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-lav-soft">Image API key (blank = reuse main key)</label>
+            <label className="mb-1.5 block text-xs font-bold text-ink">Image API key (blank = reuse main key)</label>
             <input
               className="field font-mono"
               type="password"
@@ -93,14 +109,14 @@ export function ApiTab({ token, config }: Props) {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-lav-soft">Image endpoint (blank = derive from Base URL)</label>
+            <label className="mb-1.5 block text-xs font-bold text-ink">Image endpoint (blank = derive from Base URL)</label>
             <input
               className="field font-mono text-sm"
               placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"
               value={imageBaseUrl}
               onChange={(event) => setImageBaseUrl(event.target.value)}
             />
-            <p className="mt-1 text-xs text-lav-soft/60">
+            <p className="mt-1 text-xs font-semibold text-ink-muted">
               Alibaba image models use the synchronous multimodal-generation API. A custom non-Alibaba endpoint is
               treated as OpenAI-compatible /images/generations.
             </p>
@@ -118,21 +134,21 @@ export function ApiTab({ token, config }: Props) {
       </div>
 
       {result ? (
-        <div className="space-y-2 rounded-2xl border border-lav/25 bg-ink/50 p-4 text-sm">
-          <p className={result.ok ? 'text-emerald-300' : 'text-rose-300'}>
+        <div className="space-y-2 rounded-2xl border-2 border-ink bg-surface p-4 text-sm font-semibold">
+          <p className={result.ok ? 'text-[#166534]' : 'text-[#BE123C]'}>
             {result.ok ? '✓' : '✕'} {result.message}
           </p>
           {result.imageOk !== null ? (
-            <p className={result.imageOk ? 'text-emerald-300' : 'text-gold'}>
+            <p className={result.imageOk ? 'text-[#166534]' : 'text-[#B45309]'}>
               {result.imageOk ? '✓' : '!'} {result.imageMessage}
             </p>
           ) : null}
           {result.models.length > 0 ? (
             <details>
-              <summary className="cursor-pointer text-xs text-lav-soft/70">
+              <summary className="cursor-pointer text-xs text-ink-muted">
                 {result.models.length} models reported by the endpoint
               </summary>
-              <p className="mt-2 break-words font-mono text-[11px] text-lav-soft/60">{result.models.join(', ')}</p>
+              <p className="mt-2 break-words font-mono text-[11px] text-ink-muted">{result.models.join(', ')}</p>
             </details>
           ) : null}
         </div>

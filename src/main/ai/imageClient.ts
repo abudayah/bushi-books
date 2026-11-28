@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import type { ApiConfig } from '../../shared/types';
 import { HttpError, httpBuffer, httpJson } from './http';
 
@@ -17,6 +18,55 @@ export interface ImageCallOptions {
 
 export function imageApiKey(api: ApiConfig): string {
   return api.imageApiKey || api.apiKey;
+}
+
+const PIXEL_SIZES: Record<string, string> = { '1K': '1024x1024', '2K': '2048x2048', '4K': '4096x4096' };
+
+/** DashScope tiers ("1K") are meaningless to OpenAI-compatible endpoints, which want pixels. */
+export function pixelSize(size: string): string {
+  return PIXEL_SIZES[size.toUpperCase()] ?? size;
+}
+
+interface NativeImage {
+  isEmpty(): boolean;
+  toJPEG(quality: number): Buffer;
+}
+
+interface NativeImageModule {
+  createFromBuffer(buffer: Buffer): NativeImage;
+}
+
+let nativeImageModule: NativeImageModule | null | undefined;
+
+/** Only Electron ships an image codec; under Vitest/Node the original bytes are kept. */
+function loadNativeImage(): NativeImageModule | null {
+  if (nativeImageModule !== undefined) return nativeImageModule;
+  nativeImageModule = null;
+  if (!process.versions.electron) return nativeImageModule;
+  try {
+    const require = createRequire(process.execPath);
+    const loaded = require('electron') as { nativeImage?: NativeImageModule };
+    if (typeof loaded.nativeImage?.createFromBuffer === 'function') nativeImageModule = loaded.nativeImage;
+  } catch {
+    nativeImageModule = null;
+  }
+  return nativeImageModule;
+}
+
+/** 2K PNGs make a 4-page PDF ~36 MB; a quality-88 JPEG keeps the whole book in a few MB. */
+export function compressImage(image: GeneratedImage): GeneratedImage {
+  if (image.ext === 'jpg') return image;
+  const nativeImage = loadNativeImage();
+  if (!nativeImage) return image;
+  try {
+    const decoded = nativeImage.createFromBuffer(image.buffer);
+    if (decoded.isEmpty()) return image;
+    const jpeg = decoded.toJPEG(88);
+    if (jpeg.length === 0 || jpeg.length >= image.buffer.length) return image;
+    return { ...image, buffer: jpeg, ext: 'jpg' };
+  } catch {
+    return image;
+  }
 }
 
 export function imageBaseUrl(api: ApiConfig): string {
@@ -74,7 +124,7 @@ async function viaOpenAi(
   prompt: string,
   options: ImageCallOptions,
 ): Promise<GeneratedImage> {
-  const size = options.size ?? '1024x1024';
+  const size = pixelSize(options.size ?? '1K');
   const data = await httpJson<OpenAiImageResponse>(
     `${imageBaseUrl(api)}/images/generations`,
     {
@@ -126,7 +176,7 @@ async function viaDashscopeMultimodal(
       body: JSON.stringify({
         model,
         input: { messages: [{ role: 'user', content: [{ text: prompt }] }] },
-        parameters: { size: options.size ?? '2K', n: 1, watermark: false },
+        parameters: { size: options.size ?? '1K', n: 1, watermark: false },
       }),
     },
     { timeoutMs: api.timeoutMs, signal: options.signal },
@@ -161,7 +211,7 @@ async function viaDashscopeText2Image(
   options: ImageCallOptions,
 ): Promise<GeneratedImage> {
   const root = dashscopeRoot(imageBaseUrl(api));
-  const size = (options.size ?? '1024x1024').replace('x', '*');
+  const size = pixelSize(options.size ?? '1K').replace('x', '*');
   const created = await httpJson<TaskCreateResponse>(
     `${root}/api/v1/services/aigc/text2image/image-synthesis`,
     {
@@ -241,7 +291,7 @@ export async function generateImage(
   const failures: string[] = [];
   for (const transport of transportOrder(api, model)) {
     try {
-      return await RUNNERS[transport](api, model, prompt, options);
+      return compressImage(await RUNNERS[transport](api, model, prompt, options));
     } catch (error) {
       if (options.signal?.aborted) throw error;
       failures.push(`${transport}: ${error instanceof Error ? error.message : String(error)}`);

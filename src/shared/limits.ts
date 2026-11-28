@@ -1,4 +1,4 @@
-import type { BookFormat, Genre } from './types';
+import type { BookFormat, BookLanguage, Genre } from './types';
 
 export const HARD_MAX_PAGES = 25;
 export const MIN_PAGES = 4;
@@ -54,25 +54,40 @@ export function ageStyle(age: number): AgeStyle {
   if (a <= 9) {
     return {
       band: 'middle',
-      wordsPerPage: '70-120',
-      sentencesPerPage: '4-7',
+      wordsPerPage: '45-65',
+      sentencesPerPage: '3-5',
       vocabulary: 'clear everyday language with a few new words explained in context',
       tashkeel: false,
-      panelsPerPage: '2-4',
+      panelsPerPage: '2-3',
     };
   }
   return {
     band: 'older',
-    wordsPerPage: '120-190',
-    sentencesPerPage: '6-10',
+    wordsPerPage: '60-80',
+    sentencesPerPage: '4-6',
     vocabulary: 'richer descriptive language, mild suspense, varied sentence rhythm',
     tashkeel: false,
-    panelsPerPage: '3-5',
+    panelsPerPage: '3-4',
   };
 }
 
-export function formatLabel(format: BookFormat): string {
+export function formatLabel(format: BookFormat, language: BookLanguage = 'en'): string {
+  if (language === 'ar') return format === 'graphic' ? 'رواية مصورة' : 'كتاب فصول';
   return format === 'graphic' ? 'Graphic Novel' : 'Chapter Book';
+}
+
+/** Compact form for the cover footer strip. */
+export function formatShort(format: BookFormat, language: BookLanguage = 'en'): string {
+  if (language === 'ar') return format === 'graphic' ? 'مصوّرة' : 'فصول';
+  return format === 'graphic' ? 'Graphic' : 'Chapter';
+}
+
+const ARABIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+
+export function localizeDigits(value: number | string, language: BookLanguage = 'en'): string {
+  const text = String(value);
+  if (language !== 'ar') return text;
+  return text.replace(/[0-9]/g, (digit) => ARABIC_DIGITS[Number(digit)]);
 }
 
 export function genreSeed(genre: Genre): string {

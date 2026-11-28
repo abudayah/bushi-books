@@ -24,7 +24,7 @@ export function Modal({ open, title, subtitle, onClose, children, wide }: ModalP
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
       <button
         aria-label="Close"
-        className="absolute inset-0 bg-[#0b0616]/80 backdrop-blur-sm"
+        className="absolute inset-0 bg-ink/45"
         onClick={onClose}
       />
       <div
@@ -32,8 +32,8 @@ export function Modal({ open, title, subtitle, onClose, children, wide }: ModalP
       >
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-xl font-bold text-cream">{title}</h2>
-            {subtitle ? <p className="mt-1 text-sm text-lav-soft/80">{subtitle}</p> : null}
+            <h2 className="text-xl font-extrabold text-ink">{title}</h2>
+            {subtitle ? <p className="mt-1 text-sm text-ink-muted">{subtitle}</p> : null}
           </div>
           <button className="btn btn-ghost px-3 py-1 text-sm" onClick={onClose}>
             ✕

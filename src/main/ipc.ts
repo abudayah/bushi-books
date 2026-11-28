@@ -1,6 +1,7 @@
 import { app, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
 import { MODEL_CATALOG } from '../shared/catalog';
+import { buildRuntimeInfo } from '../shared/runtime';
 import {
   PROGRESS_EVENT,
   UPDATE_EVENT,
@@ -115,6 +116,7 @@ export function registerIpc(services: Services): void {
   });
 
   handle('config:get', () => toSafeConfig(config.load()));
+  handle('config:runtimeInfo', () => buildRuntimeInfo(loadSkills(services.skillsDir)));
   handle('config:update', (req) => {
     session.require(req.token);
     return toSafeConfig(config.update(req.patch));

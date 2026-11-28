@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { localizeDigits } from '../../shared/limits';
 import type { Book } from '../../shared/types';
 import { api, errorMessage } from '../lib/api';
 import { useApp } from '../state/AppContext';
@@ -162,7 +163,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     aspectRatio: '1.44 / 1',
     height: '100%',
     maxWidth: '100%',
-    '--paper-bg': theme === 'cozy' ? '#1a0f2e' : '#fdf6e6',
+    '--paper-bg': theme === 'cozy' ? '#1F1336' : '#FFF9EC',
   } as CSSProperties;
 
   const sheetProps = { book, theme, fontScale, busy };
@@ -174,9 +175,12 @@ export function ReaderScreen({ bookId, onBack }: Props) {
           ← Bookshelf
         </button>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-bold text-cream">{book.title}</h1>
-          <p className="text-xs text-lav-soft/70">
-            {rtl ? `بقلم ${book.author}` : `Written by ${book.author}`} · spread {spread + 1} of {totalSpreads}
+          <h1 className="truncate text-lg font-extrabold text-ink">{book.title}</h1>
+          <p className="text-xs font-semibold text-ink-muted">
+            {rtl ? `بقلم ${book.author}` : `Written by ${book.author}`} ·{' '}
+            {rtl
+              ? `الصفحتان ${localizeDigits(spread + 1, 'ar')} من ${localizeDigits(totalSpreads, 'ar')}`
+              : `spread ${spread + 1} of ${totalSpreads}`}
           </p>
         </div>
         <div className="flex items-center gap-1.5">
@@ -190,7 +194,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
             className="btn btn-ghost px-3 py-1.5 text-sm"
             onClick={() => setTheme((value) => (value === 'paper' ? 'cozy' : 'paper'))}
           >
-            {theme === 'paper' ? '🌙 Cozy' : '📄 Paper'}
+            {theme === 'paper' ? '🌙 Night' : '📄 Cream'}
           </button>
           <button className="btn btn-ghost px-3 py-1.5 text-sm" onClick={() => setFullscreen(true)}>
             ⛶ Full screen
@@ -234,7 +238,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
 
       <div className="flex items-center justify-center gap-4">
         <button className="btn btn-ghost" disabled={spread === 0 || flip !== null} onClick={backward}>
-          {rtl ? 'Previous →' : '← Previous'}
+          {rtl ? 'السابق →' : '← Previous'}
         </button>
         <div className="flex gap-1.5">
           {Array.from({ length: totalSpreads }, (_, index) => (
@@ -242,12 +246,12 @@ export function ReaderScreen({ bookId, onBack }: Props) {
               key={index}
               aria-label={`Spread ${index + 1}`}
               onClick={() => !flip && setSpread(index)}
-              className={`h-2 rounded-full transition-all ${index === spread ? 'w-6 bg-gold' : 'w-2 bg-lav/40 hover:bg-lav'}`}
+              className={`h-2 rounded-full transition-all ${index === spread ? 'w-6 bg-gold' : 'w-2 bg-ink/20 hover:bg-purple'}`}
             />
           ))}
         </div>
         <button className="btn btn-ghost" disabled={spread >= totalSpreads - 1 || flip !== null} onClick={forward}>
-          {rtl ? '← Next' : 'Next →'}
+          {rtl ? '← التالي' : 'Next →'}
         </button>
       </div>
 

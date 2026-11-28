@@ -1,9 +1,9 @@
 import { useApp } from '../state/AppContext';
 
 const TONES: Record<string, string> = {
-  info: 'border-lav/40 bg-ink-2/95 text-lav-soft',
-  good: 'border-emerald-400/40 bg-emerald-950/90 text-emerald-200',
-  bad: 'border-rose-400/40 bg-rose-950/90 text-rose-200',
+  info: 'bg-surface text-ink',
+  good: 'bg-[#DCFCE7] text-[#166534]',
+  bad: 'bg-[#FFE4E6] text-[#BE123C]',
 };
 
 export function Toasts() {
@@ -14,7 +14,7 @@ export function Toasts() {
         <button
           key={toast.id}
           onClick={() => dismiss(toast.id)}
-          className={`fade-in pointer-events-auto rounded-2xl border px-4 py-3 text-left text-sm font-medium shadow-2xl backdrop-blur ${TONES[toast.tone]}`}
+          className={`fade-in pointer-events-auto rounded-2xl border-2 border-ink px-4 py-3 text-left text-sm font-bold shadow-[0_4px_0_#2D1B4E] ${TONES[toast.tone]}`}
         >
           {toast.text}
         </button>

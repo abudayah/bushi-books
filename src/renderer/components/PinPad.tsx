@@ -44,10 +44,8 @@ export function PinPad({ busy, error, onSubmit }: Props) {
         {[0, 1, 2, 3].map((index) => (
           <div
             key={index}
-            className={`h-14 w-12 rounded-2xl border text-center text-3xl leading-[3.2rem] transition ${
-              pin.length > index
-                ? 'border-gold bg-gold/20 text-gold glow-gold'
-                : 'border-lav/30 bg-ink/70 text-lav-soft/40'
+            className={`h-14 w-12 rounded-2xl border-2 border-ink text-center text-3xl leading-[3.2rem] transition ${
+              pin.length > index ? 'bg-gold text-ink shadow-[0_3px_0_#2D1B4E]' : 'bg-surface text-ink-muted'
             }`}
           >
             {pin.length > index ? '•' : ''}
@@ -61,15 +59,13 @@ export function PinPad({ busy, error, onSubmit }: Props) {
             type="button"
             disabled={busy}
             onClick={() => press(key)}
-            className={`rounded-2xl border border-lav/25 bg-ink/70 py-3.5 text-xl font-semibold text-cream transition hover:border-lav/70 hover:bg-lav/15 disabled:opacity-40 ${
-              key === 'clear' || key === 'back' ? 'text-sm text-lav-soft' : ''
-            }`}
+            className={`btn btn-ghost py-3.5 text-xl ${key === 'clear' || key === 'back' ? 'text-sm' : ''}`}
           >
             {key === 'clear' ? 'Clear' : key === 'back' ? '⌫' : key}
           </button>
         ))}
       </div>
-      <p className={`mt-4 min-h-5 text-center text-sm ${error ? 'text-rose-300' : 'text-lav-soft/60'}`}>
+      <p className={`mt-4 min-h-5 text-center text-sm font-semibold ${error ? 'text-[#BE123C]' : 'text-ink-muted'}`}>
         {error || 'Dad’s settings are PIN protected.'}
       </p>
     </div>
