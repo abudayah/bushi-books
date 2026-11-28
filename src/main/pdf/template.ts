@@ -44,13 +44,6 @@ export function buildPdfHtml(book: Book): string {
 
   sheets.push(`<section class="sheet cover">
     ${imageTag(book, book.cover.file, book.title, 'cover-art')}
-    <div class="cover-scrim"></div>
-    <div class="cover-type">
-      <h1>${titleText}</h1>
-      <p class="author">${escapeXml(writtenBy)}</p>
-      <p class="meta">${escapeXml(formatLabel(book.format, book.language))} · ${escapeXml(genreLabel(book.genre, book.language))}</p>
-    </div>
-    ${placeholderBadge(book.cover.source)}
   </section>`);
 
   sheets.push(`<section class="sheet title-page">
@@ -61,6 +54,7 @@ export function buildPdfHtml(book: Book): string {
     <p class="meta">${escapeXml(genreLabel(book.genre, book.language))} · ${escapeXml(formatLabel(book.format, book.language))}</p>
     <p class="meta">${rtl ? `${book.pageCount} صفحة` : `${book.pageCount} pages`} · ${rtl ? `العمر ${book.age}` : `Ages ${book.age}`}</p>
     <p class="imprint">Bushi Books</p>
+    ${placeholderBadge(book.cover.source)}
   </section>`);
 
   for (const page of book.pages) {
@@ -87,7 +81,7 @@ export function buildPdfHtml(book: Book): string {
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #140B24; }
   body {
-    font-family: ${rtl ? "'Noto Naskh Arabic', 'Geeza Pro', 'Al Bayan', 'Traditional Arabic', 'Tahoma', serif" : "'Iowan Old Style', 'Palatino Linotype', Georgia, serif"};
+    font-family: ${rtl ? "'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', 'Tahoma', sans-serif" : "'Iowan Old Style', 'Palatino Linotype', Georgia, serif"};
     color: #2A1B45;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;

@@ -53,19 +53,22 @@ export function RuntimeTab({ token }: { token: string }) {
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-ink bg-surface px-4 py-3 shadow-[0_4px_0_#2D1B4E]">
+      <section className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-300 bg-slate-50 px-4 py-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-extrabold text-ink">🐞 Dad Debug Mode</p>
-          <p className="mt-0.5 text-xs font-semibold text-ink-muted">
-            Show a live model &amp; generation log under the progress screen while a book is being made. Kids never see
-            it when it’s off.
+          <p className="text-sm font-semibold text-slate-800">Debug Mode</p>
+          <p className="mt-0.5 text-xs text-slate-600">
+            Show a plain live model &amp; generation output box below the progress screen. Hidden for kids when off.
           </p>
         </div>
         <button
           role="switch"
           aria-checked={debugOn}
           aria-label="Dad Debug Mode"
-          className={`tile px-5 py-2 text-sm font-extrabold ${debugOn ? 'tile-selected' : ''}`}
+          className={`rounded-md border px-3.5 py-1.5 text-xs font-semibold transition ${
+            debugOn
+              ? 'border-slate-800 bg-slate-800 text-white'
+              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+          }`}
           disabled={busy}
           onClick={() => void toggleDebug()}
         >

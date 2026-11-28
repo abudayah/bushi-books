@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { localizeDigits } from '../../shared/limits';
-import { navDelta, readerNav, type NavAction } from '../../shared/readerNav';
+import { navDelta, readerNav } from '../../shared/readerNav';
 import type { Book } from '../../shared/types';
 import { BookSheet, type ReaderTheme, type Sheet } from '../components/BookSheet';
 
@@ -11,11 +10,9 @@ interface Props {
   startIndex: number;
   theme: ReaderTheme;
   fontScale: number;
-  busy: boolean;
   onTheme: (theme: ReaderTheme) => void;
   onFontScale: (scale: number) => void;
   onClose: () => void;
-  onRegenerate: (pageIndex: number | null) => void;
 }
 
 export function FullScreenReader({
@@ -24,11 +21,9 @@ export function FullScreenReader({
   startIndex,
   theme,
   fontScale,
-  busy,
   onTheme,
   onFontScale,
   onClose,
-  onRegenerate,
 }: Props) {
   const [index, setIndex] = useState(startIndex);
   const rtl = book.language === 'ar';
@@ -57,8 +52,6 @@ export function FullScreenReader({
     ? 'btn border-night-line bg-night-2 text-canvas shadow-[0_3px_0_#C4B5FD]'
     : 'btn border-ink bg-surface text-ink shadow-[0_3px_0_#2D1B4E]';
   const arrow = cozy ? 'text-canvas hover:bg-night-2' : 'text-ink hover:bg-subtle';
-  const navLabel = (action: NavAction) =>
-    rtl ? (action === 'next' ? 'الصفحة التالية' : 'الصفحة السابقة') : action === 'next' ? 'Next page' : 'Previous page';
 
   return createPortal(
     <div className={`fixed inset-0 z-50 flex flex-col ${cozy ? 'bg-night' : 'bg-cream'}`}>
@@ -83,41 +76,32 @@ export function FullScreenReader({
 
       <div className="flex min-h-0 flex-1 items-stretch gap-2 px-4 pb-4">
         <button
-          className={`w-16 shrink-0 rounded-2xl text-3xl opacity-80 transition hover:opacity-100 disabled:opacity-15 ${arrow}`}
+          className={`w-16 shrink-0 rounded-2xl text-2xl font-bold opacity-80 transition hover:opacity-100 disabled:opacity-15 ${arrow}`}
           disabled={nav.left.disabled}
           onClick={() => step(navDelta(nav.left.action))}
-          aria-label={navLabel(nav.left.action)}
+          aria-label="Turn page left"
         >
-          ‹
+          ←
         </button>
 
         <div
-          className={`group relative mx-auto min-w-0 max-w-5xl flex-1 overflow-hidden rounded-2xl border-[2.5px] ${cozy ? 'border-night-line shadow-[0_8px_0_#C4B5FD]' : 'border-ink shadow-[0_8px_0_#2D1B4E]'}`}
+          className={`relative mx-auto min-w-0 max-w-5xl flex-1 overflow-hidden rounded-2xl border-[2.5px] ${cozy ? 'border-night-line shadow-[0_8px_0_#C4B5FD]' : 'border-ink shadow-[0_8px_0_#2D1B4E]'}`}
         >
-          <BookSheet
-            book={book}
-            sheet={sheet}
-            theme={theme}
-            fontScale={fontScale * 1.25}
-            busy={busy}
-            onRegenerate={onRegenerate}
-          />
+          <BookSheet book={book} sheet={sheet} theme={theme} fontScale={fontScale * 1.25} />
         </div>
 
         <button
-          className={`w-16 shrink-0 rounded-2xl text-3xl opacity-80 transition hover:opacity-100 disabled:opacity-15 ${arrow}`}
+          className={`w-16 shrink-0 rounded-2xl text-2xl font-bold opacity-80 transition hover:opacity-100 disabled:opacity-15 ${arrow}`}
           disabled={nav.right.disabled}
           onClick={() => step(navDelta(nav.right.action))}
-          aria-label={navLabel(nav.right.action)}
+          aria-label="Turn page right"
         >
-          ›
+          →
         </button>
       </div>
 
       <div className={`pb-3 text-center text-xs font-semibold ${cozy ? 'text-night-line' : 'text-ink-muted'}`}>
-        {rtl
-          ? `${localizeDigits(index + 1, 'ar')} / ${localizeDigits(sheets.length, 'ar')} · استخدم ← → للتقليب، Esc للخروج`
-          : `${index + 1} / ${sheets.length} · use ← → to turn, Esc to exit`}
+        {index + 1} / {sheets.length} · use ← → to turn, Esc to exit
       </div>
     </div>,
     document.body,

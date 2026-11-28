@@ -37,7 +37,7 @@ export function ageStyle(age: number): AgeStyle {
       wordsPerPage: '10-25',
       sentencesPerPage: '1-2',
       vocabulary: 'tiny everyday words, lots of repetition and sound words',
-      tashkeel: true,
+      tashkeel: false,
       panelsPerPage: '1-2',
     };
   }
@@ -47,7 +47,7 @@ export function ageStyle(age: number): AgeStyle {
       wordsPerPage: '30-60',
       sentencesPerPage: '2-4',
       vocabulary: 'simple concrete words, short sentences, one idea per sentence',
-      tashkeel: true,
+      tashkeel: false,
       panelsPerPage: '2-3',
     };
   }

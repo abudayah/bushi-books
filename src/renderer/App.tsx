@@ -90,12 +90,12 @@ export function App() {
         <ProfileSwitcher />
         {config?.debugMode ? (
           <button
-            className="chip chip-gold cursor-pointer"
+            className="cursor-pointer rounded border border-slate-300 bg-slate-100 px-2.5 py-1 font-mono text-xs font-medium text-slate-700 hover:bg-slate-200"
             onClick={() => setView('settings')}
             title="Debug Mode is on — open Dad's settings"
             aria-label="Debug Mode is on — open Dad's settings"
           >
-            🐞 Debug
+            Debug
           </button>
         ) : null}
         <button

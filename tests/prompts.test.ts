@@ -18,19 +18,19 @@ function book(overrides: Partial<Book> = {}): Book {
 }
 
 describe('cover illustration prompt', () => {
-  it('forbids every kind of lettering so the app can overlay its own title', () => {
+  it('forbids every kind of lettering in any language including Arabic', () => {
     const prompt = coverPrompt(book()).toLowerCase();
-    for (const banned of ['no text', 'no title', 'no letters', 'no words', 'no numbers', 'no watermark', 'no signature']) {
+    for (const banned of ['no text', 'no title', 'no letters', 'no arabic script', 'no numbers', 'no watermark', 'no signature']) {
       expect(prompt).toContain(banned);
     }
     expect(prompt).toContain('any language or script');
   });
 
-  it('asks for clean breathing room at the top and the bottom for the HTML/PDF overlay', () => {
+  it('asks for a simple uncluttered composition with 1 to 2 characters', () => {
     const prompt = coverPrompt(book()).toLowerCase();
-    expect(prompt).toContain('top');
-    expect(prompt).toContain('bottom');
-    expect(prompt).toContain('breathing room');
+    expect(prompt).toContain('simple');
+    expect(prompt).toContain('uncluttered');
+    expect(prompt).toContain('1 to 2 characters');
   });
 
   it('keeps page illustrations wordless too', () => {

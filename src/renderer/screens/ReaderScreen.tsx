@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { localizeDigits } from '../../shared/limits';
 import type { Book } from '../../shared/types';
 import { api, errorMessage } from '../lib/api';
 import { useApp } from '../state/AppContext';
@@ -166,7 +165,11 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     '--paper-bg': theme === 'cozy' ? '#1F1336' : '#FFF9EC',
   } as CSSProperties;
 
-  const sheetProps = { book, theme, fontScale, busy };
+  const sheetProps = { book, theme, fontScale };
+  const leftAction = rtl ? forward : backward;
+  const rightAction = rtl ? backward : forward;
+  const leftDisabled = flip !== null || (rtl ? spread >= totalSpreads - 1 : spread === 0);
+  const rightDisabled = flip !== null || (rtl ? spread === 0 : spread >= totalSpreads - 1);
 
   return (
     <div className="fade-in flex h-full flex-col gap-4">
@@ -177,13 +180,20 @@ export function ReaderScreen({ bookId, onBack }: Props) {
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-extrabold text-ink">{book.title}</h1>
           <p className="text-xs font-semibold text-ink-muted">
-            {rtl ? `بقلم ${book.author}` : `Written by ${book.author}`} ·{' '}
-            {rtl
-              ? `الصفحتان ${localizeDigits(spread + 1, 'ar')} من ${localizeDigits(totalSpreads, 'ar')}`
-              : `spread ${spread + 1} of ${totalSpreads}`}
+            Written by {book.author} · spread {spread + 1} of {totalSpreads}
           </p>
         </div>
         <div className="flex items-center gap-1.5">
+          {spread === 0 ? (
+            <button
+              className="btn btn-ghost px-3 py-1.5 text-sm"
+              title="Regenerate cover artwork"
+              disabled={busy}
+              onClick={() => void regenerate(null)}
+            >
+              {busy ? '…' : '🎨'}
+            </button>
+          ) : null}
           <button className="btn btn-ghost px-3 py-1.5 text-sm" onClick={() => setFontScale((v) => Math.max(0.8, +(v - 0.1).toFixed(2)))}>
             A−
           </button>
@@ -207,11 +217,11 @@ export function ReaderScreen({ bookId, onBack }: Props) {
 
       <div className="book-stage flex min-h-0 flex-1 items-center justify-center">
         <div className="book-shell" style={shellStyle}>
-          <div className="leaf leaf-left group">
-            <BookSheet {...sheetProps} sheet={leftSheet} onRegenerate={(index) => void regenerate(index)} />
+          <div className="leaf leaf-left">
+            <BookSheet {...sheetProps} sheet={leftSheet} />
           </div>
-          <div className="leaf leaf-right group">
-            <BookSheet {...sheetProps} sheet={rightSheet} onRegenerate={(index) => void regenerate(index)} />
+          <div className="leaf leaf-right">
+            <BookSheet {...sheetProps} sheet={rightSheet} />
           </div>
           <div className="spine" />
           {flip ? (
@@ -237,8 +247,8 @@ export function ReaderScreen({ bookId, onBack }: Props) {
       </div>
 
       <div className="flex items-center justify-center gap-4">
-        <button className="btn btn-ghost" disabled={spread === 0 || flip !== null} onClick={backward}>
-          {rtl ? 'السابق →' : '← Previous'}
+        <button className="btn btn-ghost px-5 text-lg" disabled={leftDisabled} onClick={leftAction} aria-label="Turn page left">
+          ←
         </button>
         <div className="flex gap-1.5">
           {Array.from({ length: totalSpreads }, (_, index) => (
@@ -250,8 +260,8 @@ export function ReaderScreen({ bookId, onBack }: Props) {
             />
           ))}
         </div>
-        <button className="btn btn-ghost" disabled={spread >= totalSpreads - 1 || flip !== null} onClick={forward}>
-          {rtl ? '← التالي' : 'Next →'}
+        <button className="btn btn-ghost px-5 text-lg" disabled={rightDisabled} onClick={rightAction} aria-label="Turn page right">
+          →
         </button>
       </div>
 
@@ -265,8 +275,6 @@ export function ReaderScreen({ bookId, onBack }: Props) {
           onTheme={setTheme}
           onFontScale={setFontScale}
           onClose={() => setFullscreen(false)}
-          onRegenerate={(index) => void regenerate(index)}
-          busy={busy}
         />
       ) : null}
     </div>

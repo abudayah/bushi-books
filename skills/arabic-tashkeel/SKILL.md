@@ -1,16 +1,15 @@
 ---
 name: arabic-tashkeel
-description: Produces natural, warm Modern Standard Arabic children's stories with age-appropriate tashkeel (vowel diacritics) and RTL-aware pacing.
+description: Produces clean, natural Modern Standard Arabic children's stories with light/minimal tashkeel and airy multi-paragraph formatting.
 enabledByDefault: true
 ---
 
-# Arabic & Tashkeel Helper
+# Arabic Story & Light Tashkeel Helper
 
 Apply these rules whenever `language === "ar"`:
 
-- **Natural Arabic:** Write warm, idiomatic Modern Standard Arabic (*Fusha*) crafted for children—never stiff literal translations from English.
-- **Tashkeel (Diacritics):**
-  - For ages **1–7**: Include clear, accurate *tashkeel* (حركات) on words so young readers and parents reading aloud can read effortlessly.
-  - For ages **8–12**: Include essential *tashkeel* where needed for clarity and pronunciation, keeping reading flow clean and comfortable.
+- **Natural, Warm Arabic:** Write clear, idiomatic Modern Standard Arabic (*Fusha*) that flows naturally for children—never stiff literal translations from English.
+- **Light or No Tashkeel:** Do **NOT** put full *tashkeel* (حركات) on every word—over-vocalized text is cluttered and hard to read. Write clean plain Arabic and add a single diacritic **only** on a rare word that would otherwise be ambiguous.
+- **Clean Paragraph Formatting:** Break each page into **2 to 3 short, airy paragraphs** separated by blank lines (`\n\n`). Put dialogue on its own short paragraph so the page is inviting and easy to read—never a single dense wall of text.
 - **Names & Greetings:** Use warm, culturally familiar Arabic/Muslim names and natural expressions (e.g., السلام عليكم، بسم الله، ما شاء الله، الحمد لله) where appropriate.
-- **Illustration Prompts:** Always write the internal `illustrationPrompt` in **English** (for maximum accuracy with Wan/Qwen image models) while keeping all visible story text, title, chapter headings, and speech bubbles in **Arabic**.
+- **Illustration Prompts:** Always write the internal `illustrationPrompt` in **English** (and forbid any Arabic or English text inside the artwork).

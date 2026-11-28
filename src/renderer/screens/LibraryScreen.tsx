@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { genreLabel, type BookSummary } from '../../shared/types';
+import { formatShort } from '../../shared/limits';
+import { GENRE_LABELS, type BookSummary } from '../../shared/types';
 import { api, errorMessage, formatDate, summaryCoverUrl } from '../lib/api';
 import { useApp } from '../state/AppContext';
 import { BookCover } from '../components/BookCover';
@@ -126,22 +127,28 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
             </button>
 
             {books.map((book) => (
-              <div key={book.id}>
+              <div key={book.id} className="group flex flex-col">
                 <BookCover
                   src={summaryCoverUrl(book)}
                   title={book.title}
-                  author={book.author}
-                  language={book.language}
-                  format={book.format}
-                  age={book.age}
-                  pageCount={book.pageCount}
-                  favorite={book.favorite}
-                  status={book.status}
-                  placeholder={book.coverSource === 'placeholder'}
                   onOpen={() => onOpen(book.id)}
-                >
-                  <div className="pointer-events-none absolute inset-x-1 bottom-12 flex translate-y-1 justify-center gap-1 opacity-0 transition duration-150 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100">
-                    <button className="btn btn-primary px-2 py-1 text-[11px]" onClick={() => onOpen(book.id)}>
+                />
+                <div className="mt-4 px-1 text-center">
+                  <p
+                    className={`story-text line-clamp-2 text-sm font-bold text-ink ${book.language === 'ar' ? 'arabic' : ''}`}
+                    dir={book.language === 'ar' ? 'rtl' : 'ltr'}
+                  >
+                    {book.title}
+                  </p>
+                  <p className="mt-0.5 text-[11px] font-semibold text-ink-muted">
+                    By {book.author} · Age {book.age} · {book.pageCount}p · {formatShort(book.format)} · {book.language === 'ar' ? 'AR' : 'EN'}
+                  </p>
+                  <p className="mt-0.5 text-[10px] font-medium text-ink-muted/80">
+                    {GENRE_LABELS[book.genre]} · {formatDate(book.createdAt)}
+                    {book.status !== 'complete' ? ` · ${book.status === 'generating' ? 'Writing…' : book.status === 'cancelled' ? 'Stopped' : 'Retry'}` : ''}
+                  </p>
+                  <div className="mt-2 flex items-center justify-center gap-1 opacity-75 transition group-hover:opacity-100">
+                    <button className="btn btn-primary px-2.5 py-1 text-[11px]" onClick={() => onOpen(book.id)}>
                       Read
                     </button>
                     <button
@@ -167,10 +174,7 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
                       🗑
                     </button>
                   </div>
-                </BookCover>
-                <p className="mt-5 text-center text-[11px] font-semibold text-ink-muted">
-                  {genreLabel(book.genre, book.language)} · {formatDate(book.createdAt)}
-                </p>
+                </div>
               </div>
             ))}
           </div>

@@ -139,8 +139,8 @@ ${cast}
 Language for reader-facing text: ${language}
 Reader age: ${book.age} (${style.band}) — ${style.vocabulary}
 Word budget per page: ${style.wordsPerPage}. Sentences per page: ${style.sentencesPerPage}.
-${graphic ? `Panels per page: ${style.panelsPerPage}.` : 'Format: chapter book prose, panels must be an empty array.'}
-${book.language === 'ar' ? (style.tashkeel ? 'Add FULL tashkeel to every Arabic word.' : 'Use tashkeel only on ambiguous words.') : ''}
+${graphic ? `Panels per page: ${style.panelsPerPage}.` : 'Format: chapter book prose, panels must be an empty array. Split each page text into 2 to 3 short, airy paragraphs separated by a blank line (\\n\\n), with dialogue on its own line — never one dense wall of text.'}
+${book.language === 'ar' ? 'Arabic formatting: write clean, plain Modern Standard Arabic. Do NOT put full tashkeel on every word; only add a single light diacritic on a rare ambiguous word if truly needed.' : ''}
 
 Page plan:
 ${beatList}
@@ -162,18 +162,19 @@ Rules:
 }
 
 const NO_TEXT_RULE =
-  'the artwork must contain absolutely no text of any kind: no title, no letters, no words, no numbers, no captions, no lettering on signs, books or clothing, no logos, no watermark, no signature, in any language or script';
+  'the artwork must contain absolutely no text of any kind: no title, no letters, no Arabic script, no English words, no calligraphy, no numbers, no captions, no lettering on signs, books or clothing, no logos, no watermark, no signature, in any language or script';
 
 function styleSuffix(book: Book): string {
   const palette = book.bible.palette.length > 0 ? book.bible.palette.join(', ') : '#A855F7, #F5C451, #F472B6, #34D399';
   const cast = book.bible.characters.map((c) => `${c.name} (${c.description})`).join('; ');
   return [
-    book.bible.style || 'warm storybook illustration, soft shading, clean friendly shapes',
+    book.bible.style || 'simple, clean 2D children storybook illustration, bold friendly shapes, soft flat shading, uncluttered background',
     `colour palette: ${palette}`,
     cast ? `characters, kept perfectly consistent: ${cast}` : '',
     `setting: ${book.bible.setting}`,
+    'keep the composition simple and uncluttered with at most 1 to 2 main characters and a calm, open background — never busy or overly detailed',
     'all characters wear modest loose clothing with long sleeves and longer hemlines; girls and women may wear a soft headscarf',
-    'cheerful, wholesome, high contrast, vibrant saturated colours, child-friendly',
+    'cheerful, wholesome, warm pastel and vibrant storybook colours, child-friendly',
     NO_TEXT_RULE,
     'never depict prophets, messengers or religious figures',
   ]
@@ -182,21 +183,21 @@ function styleSuffix(book: Book): string {
 }
 
 export function coverPrompt(book: Book): string {
-  return `Wordless children's book cover illustration — artwork only, never typography.
-Show the hero of "${book.title}" in a joyful, inviting moment that captures the whole story. ${book.outline}
-Composition: square 1:1, poster-quality, magical glow. Keep the top quarter and the bottom fifth of the frame as calm open background — sky, soft gradient or simple scenery — with no faces, props or busy detail there, because the app overlays its own crisp title, author line and metadata strip on those bands.
+  return `Pure wordless 2D children's book cover illustration — artwork ONLY, absolutely ZERO text or typography.
+Depict the main hero of "${book.title}" in one simple, iconic, joyful moment from the story: ${book.outline}
+Composition: vertical/square storybook cover, simple uncluttered scene with 1 to 2 characters centered cleanly against a soft, open, charming background (gentle sky, cozy hills, or simple storybook backdrop — NO crowded details, NO busy patterns).
 ${styleSuffix(book)}.
-Strict final check: ${NO_TEXT_RULE}. Leave that clean breathing room at the top and bottom empty.`;
+Strict final check: ${NO_TEXT_RULE}. Pure illustration only — no book title, no author name, no Arabic or English letters anywhere.`;
 }
 
 export function pagePrompt(book: Book, page: BookPage): string {
   const base = page.image.prompt || page.text || page.title;
   if (book.format === 'graphic') {
-    return `Graphic novel page illustration. ${base}
-Panel layout with clear gutters, expressive characters, speech bubbles left EMPTY and unlettered so text can be added later. ${styleSuffix(book)}. Square 1:1 composition.`;
+    return `Simple 2D graphic novel illustration. ${base}
+Clean bold shapes, expressive characters, uncluttered background, NO text or lettering anywhere. ${styleSuffix(book)}. Square 1:1 composition.`;
   }
-  return `Children's storybook page illustration. ${base}
-One clear focal moment, uncluttered background, room for the story text. ${styleSuffix(book)}. Square 1:1 composition.`;
+  return `Simple, uncluttered 2D children's storybook illustration. ${base}
+One clear focal moment with 1 to 2 characters and a calm, simple background. ${styleSuffix(book)}. Square 1:1 composition.`;
 }
 
 export function batchSize(age: number): number {

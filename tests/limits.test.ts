@@ -64,7 +64,7 @@ describe('age clamping and style', () => {
     const older = ageStyle(11);
     expect(toddler.band).toBe('toddler');
     expect(older.band).toBe('older');
-    expect(toddler.tashkeel).toBe(true);
+    expect(toddler.tashkeel).toBe(false);
     expect(older.tashkeel).toBe(false);
     expect(Number(older.wordsPerPage.split('-')[0])).toBeGreaterThan(Number(toddler.wordsPerPage.split('-')[1]));
   });

@@ -10,10 +10,11 @@ const shippedSkills = fileURLToPath(new URL('../skills', import.meta.url));
 describe('shipped skills', () => {
   const skills = loadSkills(shippedSkills);
 
-  it('loads all four built-in SKILL.md files', () => {
+  it('loads all five built-in SKILL.md files', () => {
     expect(skills.map((s) => s.id).sort()).toEqual([
       'age-adaptive-writer',
       'arabic-tashkeel',
+      'book-cover-designer',
       'format-pacer',
       'muslim-kids-values',
     ]);

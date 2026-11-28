@@ -19,7 +19,7 @@
   --color-night-line: #c4b5fd;
   --font-ui: 'Fredoka', 'Nunito', 'Quicksand', ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
   --font-story: 'Iowan Old Style', 'Georgia', serif;
-  --font-arabic: 'Geeza Pro', 'Noto Naskh Arabic', 'Al Bayan', Tahoma, serif;
+  --font-arabic: 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', 'Tahoma', sans-serif;
 }
 
 html,
