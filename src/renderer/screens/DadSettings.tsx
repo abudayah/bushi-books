@@ -48,6 +48,23 @@ export function DadSettings({ onBack }: Props) {
     [refreshConfig],
   );
 
+  const [debugBusy, setDebugBusy] = useState(false);
+
+  const toggleDebug = useCallback(async () => {
+    if (!token || !config) return;
+    setDebugBusy(true);
+    try {
+      const next = !config.debugMode;
+      await api.invoke('config:update', { token, patch: { debugMode: next } });
+      await refreshConfig();
+      notify(next ? 'Debug Mode ON — live output will show during book creation.' : 'Debug Mode OFF.', 'good');
+    } catch (error) {
+      notify(errorMessage(error), 'bad');
+    } finally {
+      setDebugBusy(false);
+    }
+  }, [token, config, refreshConfig, notify]);
+
   const relock = useCallback(() => {
     if (token) void api.invoke('pin:lock', { token });
     setToken(null);
@@ -82,6 +99,19 @@ export function DadSettings({ onBack }: Props) {
           ← Books
         </button>
         <h1 className="flex-1 text-xl font-extrabold text-ink">Dad’s settings</h1>
+        <button
+          role="switch"
+          aria-checked={config.debugMode}
+          disabled={debugBusy}
+          onClick={() => void toggleDebug()}
+          className={`rounded-md border px-3 py-1.5 font-mono text-xs font-semibold transition ${
+            config.debugMode
+              ? 'border-slate-800 bg-slate-800 text-white'
+              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          Debug: {config.debugMode ? 'ON' : 'OFF'}
+        </button>
         <button className="btn btn-ghost" onClick={relock}>
           🔒 Lock
         </button>
