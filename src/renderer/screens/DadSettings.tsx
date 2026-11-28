@@ -4,6 +4,7 @@ import { useApp } from '../state/AppContext';
 import { PinPad } from '../components/PinPad';
 import { ApiTab } from './settings/ApiTab';
 import { LimitsTab } from './settings/LimitsTab';
+import { RuntimeTab } from './settings/RuntimeTab';
 import { UpdatesTab } from './settings/UpdatesTab';
 
 interface Props {
@@ -14,6 +15,7 @@ const TABS = [
   { id: 'api', label: 'API & Endpoints', icon: '🔑' },
   { id: 'limits', label: 'Safety & Limits', icon: '🛡' },
   { id: 'updates', label: 'Updates', icon: '⬆' },
+  { id: 'runtime', label: 'Under the Hood', icon: '🧰' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -58,10 +60,10 @@ export function DadSettings({ onBack }: Props) {
   if (!token) {
     return (
       <div className="fade-in mx-auto max-w-md space-y-6 py-6 text-center">
-        <img src="./icon.png" alt="Bushi" className="mx-auto h-20 w-20 rounded-2xl" />
+        <img src="./icon.png" alt="Bushi" className="mx-auto h-20 w-20 rounded-2xl border-2 border-ink shadow-[0_4px_0_#2D1B4E]" />
         <div>
-          <h1 className="text-2xl font-bold text-cream">Dad’s settings</h1>
-          <p className="mt-1 text-sm text-lav-soft/80">Enter the 4-digit PIN to continue.</p>
+          <h1 className="text-2xl font-extrabold text-ink">Dad’s settings</h1>
+          <p className="mt-1 text-sm font-semibold text-ink-muted">Enter the 4-digit PIN to continue.</p>
         </div>
         <div className="card p-6">
           <PinPad busy={busy} error={pinError} onSubmit={(pin) => void verify(pin)} />
@@ -79,7 +81,7 @@ export function DadSettings({ onBack }: Props) {
         <button className="btn btn-ghost" onClick={onBack}>
           ← Books
         </button>
-        <h1 className="flex-1 text-xl font-bold text-cream">Dad’s settings</h1>
+        <h1 className="flex-1 text-xl font-extrabold text-ink">Dad’s settings</h1>
         <button className="btn btn-ghost" onClick={relock}>
           🔒 Lock
         </button>
@@ -102,9 +104,10 @@ export function DadSettings({ onBack }: Props) {
         {tab === 'api' ? <ApiTab token={token} config={config} /> : null}
         {tab === 'limits' ? <LimitsTab token={token} config={config} onRelock={relock} /> : null}
         {tab === 'updates' ? <UpdatesTab /> : null}
+        {tab === 'runtime' ? <RuntimeTab /> : null}
       </div>
 
-      <p className="text-xs text-lav-soft/55">
+      <p className="text-xs font-semibold text-ink-muted">
         Skills, steering commands, MCP servers and smart model routing live in the app code and arrive with each GitHub
         release — nothing to configure here.
       </p>

@@ -27,6 +27,12 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
   const [pageCount, setPageCount] = useState(Math.min(8, maxPages));
   const [age, setAge] = useState(activeProfile?.age ?? 7);
   const [busy, setBusy] = useState(false);
+  const [ideaIndex, setIdeaIndex] = useState(0);
+
+  const surprise = () => {
+    setIdea(IDEAS[ideaIndex % IDEAS.length]);
+    setIdeaIndex((value) => value + 1);
+  };
 
   const limitReached = usage?.remaining !== null && usage?.remaining !== undefined && usage.remaining <= 0;
 
@@ -57,31 +63,33 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
   };
 
   return (
-    <div className="fade-in mx-auto max-w-3xl space-y-6">
-      <div className="flex items-center gap-4">
-        <img src="./icon.png" alt="Bushi" className="pulse-glow h-16 w-16 rounded-2xl" />
-        <div>
-          <h1 className="text-2xl font-bold text-cream">Let’s make a book!</h1>
-          <p className="text-sm text-lav-soft/80">
-            Bushi picks the best models automatically — you just choose the story.
-          </p>
-        </div>
-      </div>
-
+    <div className="fade-in mx-auto max-w-2xl space-y-4">
       {!config?.api.hasApiKey ? (
-        <div className="rounded-2xl border border-gold/40 bg-gold/10 px-4 py-3 text-sm text-gold">
+        <div className="rounded-2xl border-2 border-ink bg-gold px-4 py-3 text-sm font-bold text-ink">
           Dad hasn’t added the Alibaba API key yet. Ask Dad to open Settings (PIN) → API &amp; Endpoints.
         </div>
       ) : null}
       {limitReached ? (
-        <div className="rounded-2xl border border-rose-400/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <div className="rounded-2xl border-2 border-ink bg-[#FFE4E6] px-4 py-3 text-sm font-bold text-[#BE123C]">
           Today’s book limit is reached. Dad can raise it in Settings → Limits.
         </div>
       ) : null}
 
       <div className="card space-y-5 p-6">
+        <div className="flex items-center gap-4">
+          <img
+            src="./icon.png"
+            alt="Bushi"
+            className="h-14 w-14 rounded-2xl border-2 border-ink shadow-[0_3px_0_#2D1B4E]"
+          />
+          <div>
+            <h1 className="text-2xl font-extrabold text-ink">Let’s make a book!</h1>
+            <p className="text-sm text-ink-muted">Bushi picks the best models automatically — you just choose the story.</p>
+          </div>
+        </div>
+
         <div>
-          <label className="mb-1.5 block text-sm font-semibold text-lav-soft">Book title</label>
+          <label className="mb-1.5 block text-sm font-bold text-ink">Book title</label>
           <input
             className="field text-lg"
             placeholder="The Moon That Forgot to Sleep"
@@ -93,9 +101,14 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
         </div>
 
         <div>
-          <label className="mb-1.5 block text-sm font-semibold text-lav-soft">
-            Story idea <span className="font-normal text-lav-soft/50">(optional)</span>
-          </label>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label className="text-sm font-bold text-ink">
+              Story idea <span className="font-medium text-ink-muted">(optional)</span>
+            </label>
+            <button type="button" className="chip chip-gold cursor-pointer" onClick={surprise}>
+              ✨ Surprise me
+            </button>
+          </div>
           <textarea
             className="field min-h-20 resize-y"
             placeholder="One or two sentences — or leave it blank and let Bushi imagine it."
@@ -103,23 +116,11 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
             maxLength={400}
             onChange={(event) => setIdea(event.target.value)}
           />
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {IDEAS.map((sample) => (
-              <button
-                key={sample}
-                className="chip cursor-pointer hover:border-gold/60 hover:text-gold"
-                onClick={() => setIdea(sample)}
-                type="button"
-              >
-                {sample.slice(0, 34)}…
-              </button>
-            ))}
-          </div>
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
-            <label className="mb-2 block text-sm font-semibold text-lav-soft">Format</label>
+            <label className="mb-2 block text-sm font-bold text-ink">Format</label>
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
@@ -131,21 +132,17 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
                   key={option.value}
                   type="button"
                   onClick={() => setFormat(option.value)}
-                  className={`rounded-2xl border p-3 text-center transition ${
-                    format === option.value
-                      ? 'border-gold bg-gold/15 text-gold'
-                      : 'border-lav/25 bg-ink/60 text-lav-soft hover:border-lav/60'
-                  }`}
+                  className={`tile p-3 text-center ${format === option.value ? 'tile-selected' : ''}`}
                 >
                   <span className="block text-2xl">{option.emoji}</span>
-                  <span className="mt-1 block text-xs font-bold">{option.label}</span>
+                  <span className="mt-1 block text-xs font-extrabold">{option.label}</span>
                 </button>
               ))}
             </div>
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-semibold text-lav-soft">Language</label>
+            <label className="mb-2 block text-sm font-bold text-ink">Language</label>
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
@@ -157,14 +154,10 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
                   key={option.value}
                   type="button"
                   onClick={() => setLanguage(option.value)}
-                  className={`rounded-2xl border p-3 text-center transition ${
-                    language === option.value
-                      ? 'border-gold bg-gold/15 text-gold'
-                      : 'border-lav/25 bg-ink/60 text-lav-soft hover:border-lav/60'
-                  }`}
+                  className={`tile p-3 text-center ${language === option.value ? 'tile-selected' : ''}`}
                 >
-                  <span className="block text-lg font-bold">{option.label}</span>
-                  <span className="mt-0.5 block text-[11px] opacity-70">{option.hint}</span>
+                  <span className="block text-lg font-extrabold">{option.label}</span>
+                  <span className="mt-0.5 block text-[11px] font-semibold text-ink-muted">{option.hint}</span>
                 </button>
               ))}
             </div>
@@ -172,7 +165,7 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
         </div>
 
         <div>
-          <label className="mb-1.5 block text-sm font-semibold text-lav-soft">Genre</label>
+          <label className="mb-1.5 block text-sm font-bold text-ink">Genre</label>
           <select className="field" value={genre} onChange={(event) => setGenre(event.target.value as Genre)}>
             {GENRES.map((option) => (
               <option key={option} value={option}>
@@ -184,44 +177,44 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
 
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-lav-soft">
-              Pages <span className="text-gold">{pageCount}</span>
+            <label className="mb-1.5 block text-sm font-bold text-ink">
+              Pages <span className="text-purple-dark">{pageCount}</span>
             </label>
             <input
               type="range"
               min={MIN_PAGES}
               max={maxPages}
               value={pageCount}
-              className="w-full accent-[#A855F7]"
+              className="w-full accent-[#8B5CF6]"
               onChange={(event) => setPageCount(Number(event.target.value))}
             />
-            <div className="mt-1 flex justify-between text-xs text-lav-soft/60">
+            <div className="mt-1 flex justify-between text-xs font-semibold text-ink-muted">
               <span>{MIN_PAGES}</span>
               <span>{maxPages} max</span>
             </div>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-lav-soft">
-              Reader age <span className="text-gold">{age}</span>
+            <label className="mb-1.5 block text-sm font-bold text-ink">
+              Reader age <span className="text-purple-dark">{age}</span>
             </label>
             <input
               type="range"
               min={1}
               max={12}
               value={age}
-              className="w-full accent-[#A855F7]"
+              className="w-full accent-[#8B5CF6]"
               onChange={(event) => setAge(Number(event.target.value))}
             />
-            <div className="mt-1 flex justify-between text-xs text-lav-soft/60">
+            <div className="mt-1 flex justify-between text-xs font-semibold text-ink-muted">
               <span>1</span>
               <span>12</span>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-lav/20 pt-4">
-          <p className="text-sm text-lav-soft/70">
-            Written by <span className="font-bold text-gold">{activeProfile?.name ?? '—'}</span>
+        <div className="flex items-center justify-between gap-3 border-t-2 border-subtle pt-4">
+          <p className="text-sm text-ink-muted">
+            Written by <span className="font-extrabold text-ink">{activeProfile?.name ?? '—'}</span>
           </p>
           <div className="flex gap-2">
             <button className="btn btn-ghost" onClick={onCancel} disabled={busy}>

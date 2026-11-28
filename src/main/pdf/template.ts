@@ -1,6 +1,6 @@
 import { assetUrl } from '../../shared/ipc';
 import { formatLabel } from '../../shared/limits';
-import { GENRE_LABELS, type Book, type BookPage } from '../../shared/types';
+import { genreLabel, type Book, type BookPage } from '../../shared/types';
 import { escapeXml } from '../ai/placeholder';
 
 function imageTag(book: Book, file: string | null, alt: string, className: string): string {
@@ -48,7 +48,7 @@ export function buildPdfHtml(book: Book): string {
     <div class="cover-type">
       <h1>${titleText}</h1>
       <p class="author">${escapeXml(writtenBy)}</p>
-      <p class="meta">${escapeXml(formatLabel(book.format))} · ${escapeXml(GENRE_LABELS[book.genre])}</p>
+      <p class="meta">${escapeXml(formatLabel(book.format, book.language))} · ${escapeXml(genreLabel(book.genre, book.language))}</p>
     </div>
     ${placeholderBadge(book.cover.source)}
   </section>`);
@@ -58,7 +58,7 @@ export function buildPdfHtml(book: Book): string {
     <h2>${titleText}</h2>
     <p class="author">${escapeXml(writtenBy)}</p>
     <div class="rule"></div>
-    <p class="meta">${escapeXml(GENRE_LABELS[book.genre])} · ${escapeXml(formatLabel(book.format))}</p>
+    <p class="meta">${escapeXml(genreLabel(book.genre, book.language))} · ${escapeXml(formatLabel(book.format, book.language))}</p>
     <p class="meta">${rtl ? `${book.pageCount} صفحة` : `${book.pageCount} pages`} · ${rtl ? `العمر ${book.age}` : `Ages ${book.age}`}</p>
     <p class="imprint">Bushi Books</p>
   </section>`);

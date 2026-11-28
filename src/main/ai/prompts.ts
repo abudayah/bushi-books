@@ -161,6 +161,9 @@ Rules:
   ];
 }
 
+const NO_TEXT_RULE =
+  'the artwork must contain absolutely no text of any kind: no title, no letters, no words, no numbers, no captions, no lettering on signs, books or clothing, no logos, no watermark, no signature, in any language or script';
+
 function styleSuffix(book: Book): string {
   const palette = book.bible.palette.length > 0 ? book.bible.palette.join(', ') : '#A855F7, #F5C451, #F472B6, #34D399';
   const cast = book.bible.characters.map((c) => `${c.name} (${c.description})`).join('; ');
@@ -171,7 +174,7 @@ function styleSuffix(book: Book): string {
     `setting: ${book.bible.setting}`,
     'all characters wear modest loose clothing with long sleeves and longer hemlines; girls and women may wear a soft headscarf',
     'cheerful, wholesome, high contrast, vibrant saturated colours, child-friendly',
-    'absolutely no text, no letters, no words, no watermark, no signature inside the image',
+    NO_TEXT_RULE,
     'never depict prophets, messengers or religious figures',
   ]
     .filter(Boolean)
@@ -179,8 +182,11 @@ function styleSuffix(book: Book): string {
 }
 
 export function coverPrompt(book: Book): string {
-  return `Children's book cover illustration for "${book.title}". ${book.outline}
-Show the hero character in a joyful, inviting moment that captures the whole story, with generous open space near the top for a title to be added later. ${styleSuffix(book)}. Square 1:1 composition, poster-quality, magical glow.`;
+  return `Wordless children's book cover illustration — artwork only, never typography.
+Show the hero of "${book.title}" in a joyful, inviting moment that captures the whole story. ${book.outline}
+Composition: square 1:1, poster-quality, magical glow. Keep the top quarter and the bottom fifth of the frame as calm open background — sky, soft gradient or simple scenery — with no faces, props or busy detail there, because the app overlays its own crisp title, author line and metadata strip on those bands.
+${styleSuffix(book)}.
+Strict final check: ${NO_TEXT_RULE}. Leave that clean breathing room at the top and bottom empty.`;
 }
 
 export function pagePrompt(book: Book, page: BookPage): string {

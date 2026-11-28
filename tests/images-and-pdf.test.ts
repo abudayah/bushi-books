@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  compressImage,
   dashscopeRoot,
   hasCustomImageEndpoint,
   imageApiKey,
   imageBaseUrl,
+  pixelSize,
   transportOrder,
 } from '../src/main/ai/imageClient';
 import { placeholderSvg } from '../src/main/ai/placeholder';
@@ -15,7 +17,7 @@ import type { ApiConfig, Book } from '../src/shared/types';
 function api(overrides: Partial<ApiConfig> = {}): ApiConfig {
   return {
     apiKey: 'sk-main',
-    baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+    baseUrl: 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1',
     imageApiKey: '',
     imageBaseUrl: '',
     timeoutMs: 180000,
@@ -23,9 +25,30 @@ function api(overrides: Partial<ApiConfig> = {}): ApiConfig {
   };
 }
 
+describe('image size and storage weight', () => {
+  it('translates DashScope size tiers into pixels for OpenAI-compatible endpoints', () => {
+    expect(pixelSize('1K')).toBe('1024x1024');
+    expect(pixelSize('2K')).toBe('2048x2048');
+    expect(pixelSize('1024x1024')).toBe('1024x1024');
+  });
+
+  it('keeps the original bytes when no Electron image codec is available (Vitest/Node)', () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const image = { buffer: png, ext: 'png' as const, model: 'wan2.7-image', transport: 'dashscope-multimodal' as const };
+    expect(compressImage(image)).toBe(image);
+  });
+
+  it('never re-encodes a JPEG that is already compressed', () => {
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    const image = { buffer: jpg, ext: 'jpg' as const, model: 'wan2.7-image', transport: 'openai' as const };
+    expect(compressImage(image)).toBe(image);
+  });
+});
+
 describe('Alibaba image endpoint resolution', () => {
   it('derives the native origin from the compatible-mode base URL', () => {
-    expect(dashscopeRoot(api().baseUrl)).toBe('https://token-plan.cn-beijing.maas.aliyuncs.com');
+    expect(dashscopeRoot(api().baseUrl)).toBe('https://token-plan.ap-southeast-1.maas.aliyuncs.com');
+    expect(dashscopeRoot('https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1')).toBe('https://token-plan.cn-beijing.maas.aliyuncs.com');
     expect(dashscopeRoot('https://dashscope.aliyuncs.com/compatible-mode/v1')).toBe('https://dashscope.aliyuncs.com');
     expect(dashscopeRoot('https://dashscope-intl.aliyuncs.com/compatible-mode/v1/')).toBe('https://dashscope-intl.aliyuncs.com');
   });

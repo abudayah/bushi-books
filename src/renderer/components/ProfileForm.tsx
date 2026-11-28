@@ -30,7 +30,7 @@ export function ProfileForm({ initial, submitLabel, busy, onSubmit }: Props) {
       }}
     >
       <div>
-        <label className="mb-1.5 block text-sm font-semibold text-lav-soft">What is your name?</label>
+        <label className="mb-1.5 block text-sm font-bold text-ink">What is your name?</label>
         <input
           className="field text-lg"
           value={name}
@@ -42,35 +42,33 @@ export function ProfileForm({ initial, submitLabel, busy, onSubmit }: Props) {
       </div>
 
       <div>
-        <label className="mb-1.5 block text-sm font-semibold text-lav-soft">
-          How old are you? <span className="text-gold">{age}</span>
+        <label className="mb-1.5 block text-sm font-bold text-ink">
+          How old are you? <span className="text-purple-dark">{age}</span>
         </label>
         <input
           type="range"
           min={MIN_AGE}
           max={MAX_AGE}
           value={age}
-          className="w-full accent-[#A855F7]"
+          className="w-full accent-[#8B5CF6]"
           onChange={(event) => setAge(Number(event.target.value))}
         />
-        <div className="mt-1 flex justify-between text-xs text-lav-soft/60">
+        <div className="mt-1 flex justify-between text-xs font-semibold text-ink-muted">
           <span>{MIN_AGE}</span>
           <span>{MAX_AGE}</span>
         </div>
       </div>
 
       <div>
-        <label className="mb-2 block text-sm font-semibold text-lav-soft">Pick your buddy</label>
+        <label className="mb-2 block text-sm font-bold text-ink">Pick your buddy</label>
         <div className="grid grid-cols-6 gap-2">
           {AVATARS.map((option) => (
             <button
               key={option}
               type="button"
               onClick={() => setAvatar(option)}
-              className={`rounded-2xl border py-2 text-2xl transition ${
-                avatar === option
-                  ? 'border-gold bg-gold/20 glow-gold'
-                  : 'border-lav/25 bg-ink/60 hover:border-lav/60'
+              className={`rounded-2xl border-2 border-ink py-2 text-2xl transition ${
+                avatar === option ? 'bg-gold shadow-[0_3px_0_#2D1B4E]' : 'bg-subtle hover:bg-surface'
               }`}
             >
               {option}

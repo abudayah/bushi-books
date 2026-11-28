@@ -293,7 +293,7 @@ export class BookGenerator {
         this.guard(job);
         const page = book.pages[i];
         this.emit(job, 'page', `Illustrating page ${page.index}…`, 60 + (i / book.pageCount) * 38, page.index, book);
-        const image = await this.paint(job, book, pagePrompt(book, page), `page-${String(page.index).padStart(2, '0')}`, routes.page);
+        const image = await this.paint(job, book, pagePrompt(book, page), `page-${String(page.index).padStart(2, '0')}`, routes.page, '1K');
         const pages = [...book.pages];
         pages[i] = { ...page, image };
         book = this.persist({ ...book, pages, modelsUsed: { ...book.modelsUsed, page: image.model ?? book.modelsUsed.page } });
@@ -349,7 +349,7 @@ export class BookGenerator {
 
   private async paintCover(job: Job, book: Book, models: string[]): Promise<Book> {
     const prompt = coverPrompt(book);
-    const image = await this.paint(job, book, prompt, 'cover', models);
+    const image = await this.paint(job, book, prompt, 'cover', models, '2K');
     return this.persist({
       ...book,
       cover: { ...image, prompt },
@@ -364,12 +364,13 @@ export class BookGenerator {
     prompt: string,
     baseName: string,
     models: string[],
+    size: string,
   ): Promise<BookImage> {
     const config = this.deps.config.load();
     try {
       const result = await runWithFallback(
         models,
-        (model) => generateImage(config.api, model, prompt, { signal: job.controller.signal }),
+        (model) => generateImage(config.api, model, prompt, { signal: job.controller.signal, size }),
         () => undefined,
       );
       this.guard(job);
@@ -402,7 +403,7 @@ export class BookGenerator {
     const index = book.pages.findIndex((p) => p.index === pageIndex);
     if (index < 0) throw new Error('That page does not exist.');
     const page = book.pages[index];
-    const image = await this.paint(job, book, pagePrompt(book, page), `page-${String(page.index).padStart(2, '0')}`, routes.page);
+    const image = await this.paint(job, book, pagePrompt(book, page), `page-${String(page.index).padStart(2, '0')}`, routes.page, '1K');
     const pages = [...book.pages];
     pages[index] = { ...page, image };
     return this.persist({ ...book, pages });

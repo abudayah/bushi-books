@@ -171,7 +171,7 @@ export class LibraryStore {
     return this.save({ ...book, favorite });
   }
 
-  /** Writes a PNG into library/<id>/assets and returns the stored relative path. */
+  /** Writes an image into library/<id>/assets and returns the stored relative path. */
   writeAsset(bookId: string, fileName: string, data: Buffer): string {
     const relative = `assets/${safeSegment(fileName)}`;
     const target = this.assetPath(bookId, relative);

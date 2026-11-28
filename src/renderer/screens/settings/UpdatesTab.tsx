@@ -43,22 +43,22 @@ export function UpdatesTab() {
 
   const tone =
     status?.state === 'ready' || status?.state === 'current'
-      ? 'text-emerald-300'
+      ? 'text-[#166534]'
       : status?.state === 'error'
-        ? 'text-gold'
-        : 'text-lav-soft';
+        ? 'text-[#B45309]'
+        : 'text-ink-muted';
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl border border-lav/20 bg-ink/40 p-4">
-        <p className="text-sm font-bold text-cream">Bushi Books {status?.currentVersion ?? info?.version ?? '1.0.0'}</p>
-        <p className={`mt-1 text-sm ${tone}`}>{status?.message ?? 'Checking…'}</p>
+      <div className="rounded-2xl border-2 border-ink bg-subtle p-4">
+        <p className="text-sm font-extrabold text-ink">Bushi Books {status?.currentVersion ?? info?.version ?? '1.0.0'}</p>
+        <p className={`mt-1 text-sm font-semibold ${tone}`}>{status?.message ?? 'Checking…'}</p>
         {status?.newVersion ? (
-          <p className="mt-1 text-xs text-lav-soft/70">New version available: {status.newVersion}</p>
+          <p className="mt-1 text-xs font-semibold text-ink-muted">New version available: {status.newVersion}</p>
         ) : null}
         {status?.state === 'downloading' ? (
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-ink">
-            <div className="shimmer h-full rounded-full" style={{ width: `${status.percent}%` }} />
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full border-2 border-ink bg-surface">
+            <div className="h-full rounded-full bg-purple" style={{ width: `${status.percent}%` }} />
           </div>
         ) : null}
       </div>
@@ -77,7 +77,7 @@ export function UpdatesTab() {
         </button>
       </div>
 
-      <p className="text-xs text-lav-soft/60">
+      <p className="text-xs font-semibold text-ink-muted">
         Updates come from <span className="font-mono">abudayah/bushi-books</span> GitHub Releases. Skills, steering
         commands, MCP configuration and the smart model routing all ship inside those releases. If an unsigned macOS
         build cannot install itself, use “Open GitHub Releases” to download the new .dmg.

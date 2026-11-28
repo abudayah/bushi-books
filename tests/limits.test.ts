@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { ageStyle, clampAge, clampPages, HARD_MAX_PAGES, MIN_PAGES } from '../src/shared/limits';
+import {
+  ageStyle,
+  clampAge,
+  clampPages,
+  formatLabel,
+  formatShort,
+  HARD_MAX_PAGES,
+  localizeDigits,
+  MIN_PAGES,
+} from '../src/shared/limits';
+import { genreLabel } from '../src/shared/types';
 import { normalizeBook } from '../src/main/store/libraryStore';
 import { normalizeConfig } from '../src/main/store/configStore';
 
@@ -57,5 +67,28 @@ describe('age clamping and style', () => {
     expect(toddler.tashkeel).toBe(true);
     expect(older.tashkeel).toBe(false);
     expect(Number(older.wordsPerPage.split('-')[0])).toBeGreaterThan(Number(toddler.wordsPerPage.split('-')[1]));
+  });
+});
+
+describe('Arabic book chrome', () => {
+  it('localizes format labels', () => {
+    expect(formatLabel('chapter')).toBe('Chapter Book');
+    expect(formatLabel('graphic')).toBe('Graphic Novel');
+    expect(formatLabel('chapter', 'ar')).toBe('كتاب فصول');
+    expect(formatLabel('graphic', 'ar')).toBe('رواية مصورة');
+    expect(formatShort('chapter', 'ar')).toBe('فصول');
+    expect(formatShort('chapter')).toBe('Chapter');
+  });
+
+  it('localizes genre labels', () => {
+    expect(genreLabel('bedtime')).toBe('Bedtime');
+    expect(genreLabel('bedtime', 'ar')).toBe('حكايات النوم');
+    expect(genreLabel('history', 'ar')).toBe('تاريخ العصر الذهبي');
+  });
+
+  it('renders Arabic-Indic digits on Arabic books only', () => {
+    expect(localizeDigits(8, 'ar')).toBe('٨');
+    expect(localizeDigits(12, 'ar')).toBe('١٢');
+    expect(localizeDigits(12)).toBe('12');
   });
 });

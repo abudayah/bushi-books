@@ -32,7 +32,7 @@ export function ProgressScreen({ progress, onCancel, onOpen, onDismiss }: Props)
         <img
           src="./icon.png"
           alt="Bushi"
-          className={`h-28 w-28 rounded-3xl ${finished ? '' : 'pulse-glow'}`}
+          className={`h-28 w-28 rounded-3xl border-2 border-ink shadow-[0_4px_0_#2D1B4E] ${finished ? '' : 'bounce-soft'}`}
         />
         {!finished ? (
           <span className="sparkle-float absolute -right-3 -top-3 text-2xl">✨</span>
@@ -40,7 +40,7 @@ export function ProgressScreen({ progress, onCancel, onOpen, onDismiss }: Props)
       </div>
 
       <div>
-        <h1 className="text-2xl font-bold text-cream">
+        <h1 className="text-2xl font-extrabold text-ink">
           {progress.phase === 'done'
             ? 'Your book is ready!'
             : progress.phase === 'cancelled'
@@ -49,17 +49,17 @@ export function ProgressScreen({ progress, onCancel, onOpen, onDismiss }: Props)
                 ? 'The magic hiccupped'
                 : PHASE_LABEL[progress.phase]}
         </h1>
-        <p className="mt-2 min-h-6 max-w-xl text-sm text-lav-soft/85">{progress.message}</p>
+        <p className="mt-2 min-h-6 max-w-xl text-sm font-semibold text-ink-muted">{progress.message}</p>
       </div>
 
       <div className="w-full max-w-xl">
-        <div className="h-3 w-full overflow-hidden rounded-full bg-ink/80 ring-1 ring-lav/25">
+        <div className="h-3 w-full overflow-hidden rounded-full border-2 border-ink bg-subtle">
           <div
-            className={`h-full rounded-full transition-all duration-500 ${finished && progress.phase === 'error' ? 'bg-rose-400' : 'shimmer'}`}
+            className={`h-full rounded-full transition-all duration-500 ${finished && progress.phase === 'error' ? 'bg-coral' : 'bg-purple'}`}
             style={{ width: `${progress.percent}%` }}
           />
         </div>
-        <div className="mt-2 flex justify-between text-xs text-lav-soft/70">
+        <div className="mt-2 flex justify-between text-xs font-semibold text-ink-muted">
           <span>{progress.percent}%</span>
           <span>
             {book ? `${book.pages.length}/${book.pageCount} pages` : ''}
@@ -69,17 +69,17 @@ export function ProgressScreen({ progress, onCancel, onOpen, onDismiss }: Props)
 
       {preview ? (
         <div className="card overflow-hidden p-3">
-          <img src={preview} alt="Latest artwork" className="h-56 w-56 rounded-xl object-cover" />
-          <p className="mt-2 text-xs text-lav-soft/70">Fresh off the easel</p>
+          <img src={preview} alt="Latest artwork" className="h-56 w-56 rounded-xl border-2 border-ink object-cover" />
+          <p className="mt-2 text-xs font-semibold text-ink-muted">Fresh off the easel</p>
         </div>
       ) : null}
 
       {book && book.warnings.length > 0 ? (
-        <details className="w-full max-w-xl rounded-2xl border border-gold/30 bg-gold/5 px-4 py-3 text-left">
-          <summary className="cursor-pointer text-sm font-semibold text-gold">
+        <details className="w-full max-w-xl rounded-2xl border-2 border-ink bg-cream px-4 py-3 text-left">
+          <summary className="cursor-pointer text-sm font-bold text-ink">
             {book.warnings.length} note{book.warnings.length === 1 ? '' : 's'} from Bushi
           </summary>
-          <ul className="mt-2 space-y-1 text-xs text-lav-soft/80">
+          <ul className="mt-2 space-y-1 text-xs text-ink-muted">
             {book.warnings.slice(-8).map((warning, index) => (
               <li key={index}>• {warning}</li>
             ))}

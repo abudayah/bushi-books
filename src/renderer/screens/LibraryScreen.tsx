@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { formatLabel } from '../../shared/limits';
-import { GENRE_LABELS, type BookSummary } from '../../shared/types';
+import { genreLabel, type BookSummary } from '../../shared/types';
 import { api, errorMessage, formatDate, summaryCoverUrl } from '../lib/api';
 import { useApp } from '../state/AppContext';
 import { BookCover } from '../components/BookCover';
@@ -12,7 +11,7 @@ interface Props {
 }
 
 export function LibraryScreen({ onOpen, onCreate }: Props) {
-  const { activeProfile, activeProfileId, notify } = useApp();
+  const { activeProfile, activeProfileId, profiles, notify } = useApp();
   const [books, setBooks] = useState<BookSummary[]>([]);
   const [search, setSearch] = useState('');
   const [scope, setScope] = useState<'mine' | 'all'>('mine');
@@ -74,113 +73,122 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
     }
   };
 
+  const showSearch = books.length >= 4 || search.trim().length > 0;
+  const showScope = profiles.length > 1;
+
   return (
-    <div className="fade-in space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-56 flex-1">
-          <input
-            className="field pl-10"
-            placeholder="Search your bookshelf…"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-lav-soft/60">⌕</span>
+    <div className="fade-in space-y-6">
+      {showSearch || showScope ? (
+        <div className="flex flex-wrap items-center gap-3">
+          {showSearch ? (
+            <div className="relative min-w-56 flex-1">
+              <input
+                className="field pl-10"
+                placeholder="Search your bookshelf…"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-lg text-ink-muted">⌕</span>
+            </div>
+          ) : null}
+          {showScope ? (
+            <div className="flex rounded-full border-2 border-ink bg-subtle p-1">
+              {(['mine', 'all'] as const).map((option) => (
+                <button
+                  key={option}
+                  onClick={() => setScope(option)}
+                  className={`rounded-full px-4 py-1.5 text-sm font-bold transition ${
+                    scope === option ? 'bg-purple text-surface' : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  {option === 'mine' ? (activeProfile?.name ?? 'Mine') : 'Everyone'}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
-        <div className="flex rounded-full border border-lav/30 bg-ink/60 p-1">
-          {(['mine', 'all'] as const).map((option) => (
-            <button
-              key={option}
-              onClick={() => setScope(option)}
-              className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${
-                scope === option ? 'bg-lav text-white' : 'text-lav-soft hover:text-cream'
-              }`}
-            >
-              {option === 'mine' ? (activeProfile?.name ?? 'Mine') : 'Everyone'}
-            </button>
-          ))}
-        </div>
-        <button className="btn btn-gold" onClick={onCreate}>
-          ✨ Make a new book
-        </button>
-      </div>
+      ) : null}
 
       {loading ? (
-        <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {Array.from({ length: 5 }, (_, i) => (
-            <div key={i} className="card h-72 animate-pulse opacity-40" />
+        <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="aspect-[3/4] animate-pulse rounded-[6px_18px_18px_6px] border-2 border-ink/20 bg-subtle" />
           ))}
         </div>
-      ) : books.length === 0 ? (
-        <div className="card flex flex-col items-center gap-4 px-6 py-16 text-center">
-          <img src="./icon.png" alt="Bushi" className="sparkle-float h-24 w-24 rounded-3xl" />
-          <h2 className="text-2xl font-bold text-cream">Your bookshelf is waiting</h2>
-          <p className="max-w-md text-lav-soft/80">
-            {search
-              ? 'No books match that search yet.'
-              : 'Bushi will write and illustrate a brand-new story just for you. Pick a title and let the magic begin.'}
-          </p>
-          <button className="btn btn-primary" onClick={onCreate}>
-            Create my first book
-          </button>
-        </div>
       ) : (
-        <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {books.map((book) => (
-            <div key={book.id} className="card group flex flex-col overflow-hidden p-3 transition hover:border-lav/60">
-              <button onClick={() => onOpen(book.id)} className="block text-left">
+        <>
+          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-4">
+            <button className="hardcover-new aspect-[3/4]" onClick={onCreate}>
+              <span className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-purple bg-subtle text-3xl font-extrabold text-purple-dark">
+                +
+              </span>
+              <span className="px-3 text-center text-sm font-extrabold text-purple-dark">Make a new book</span>
+            </button>
+
+            {books.map((book) => (
+              <div key={book.id}>
                 <BookCover
                   src={summaryCoverUrl(book)}
                   title={book.title}
                   author={book.author}
+                  language={book.language}
+                  format={book.format}
+                  age={book.age}
+                  pageCount={book.pageCount}
+                  favorite={book.favorite}
+                  status={book.status}
                   placeholder={book.coverSource === 'placeholder'}
-                  className="aspect-square w-full transition group-hover:scale-[1.02]"
-                />
-              </button>
-              <div className="mt-3 flex flex-1 flex-col">
-                <p className="line-clamp-2 text-sm font-bold text-cream">{book.title}</p>
-                <p className="mt-0.5 text-xs text-lav-soft/70">
-                  {book.author} · {formatDate(book.createdAt)}
+                  onOpen={() => onOpen(book.id)}
+                >
+                  <div className="pointer-events-none absolute inset-x-1 bottom-12 flex translate-y-1 justify-center gap-1 opacity-0 transition duration-150 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                    <button className="btn btn-primary px-2 py-1 text-[11px]" onClick={() => onOpen(book.id)}>
+                      Read
+                    </button>
+                    <button
+                      className="btn btn-gold px-2 py-1 text-[11px]"
+                      title="Download PDF"
+                      disabled={exporting === book.id}
+                      onClick={() => void exportPdf(book)}
+                    >
+                      {exporting === book.id ? '…' : 'PDF'}
+                    </button>
+                    <button
+                      className={`btn px-2 py-1 text-[11px] ${book.favorite ? 'btn-gold' : 'btn-ghost'}`}
+                      title="Favourite"
+                      onClick={() => void toggleFavorite(book)}
+                    >
+                      {book.favorite ? '★' : '☆'}
+                    </button>
+                    <button
+                      className="btn btn-danger px-2 py-1 text-[11px]"
+                      title="Delete"
+                      onClick={() => setPendingDelete(book)}
+                    >
+                      🗑
+                    </button>
+                  </div>
+                </BookCover>
+                <p className="mt-5 text-center text-[11px] font-semibold text-ink-muted">
+                  {genreLabel(book.genre, book.language)} · {formatDate(book.createdAt)}
                 </p>
-                <div className="mt-2 flex flex-wrap gap-1">
-                  <span className="chip">{formatLabel(book.format)}</span>
-                  <span className="chip chip-gold">{book.language === 'ar' ? 'عربي' : 'EN'}</span>
-                  <span className="chip">
-                    {book.readyPages}/{book.pageCount} pages
-                  </span>
-                </div>
-                <p className="mt-1 text-[11px] text-lav-soft/50">{GENRE_LABELS[book.genre]}</p>
-                {book.status !== 'complete' ? (
-                  <p className="mt-1 text-[11px] font-semibold text-gold">
-                    {book.status === 'generating' ? 'Still writing…' : book.status === 'cancelled' ? 'Stopped early' : 'Needs another try'}
-                  </p>
-                ) : null}
-                <div className="mt-3 flex items-center gap-1">
-                  <button className="btn btn-primary min-w-0 flex-1 px-2 py-1.5 text-xs" onClick={() => onOpen(book.id)}>
-                    Read
-                  </button>
-                  <button
-                    className="btn btn-ghost px-2 py-1.5 text-xs"
-                    title="Download PDF"
-                    disabled={exporting === book.id}
-                    onClick={() => void exportPdf(book)}
-                  >
-                    {exporting === book.id ? '…' : 'PDF'}
-                  </button>
-                  <button
-                    className={`btn px-2 py-1.5 text-xs ${book.favorite ? 'btn-gold' : 'btn-ghost'}`}
-                    title="Favourite"
-                    onClick={() => void toggleFavorite(book)}
-                  >
-                    {book.favorite ? '★' : '☆'}
-                  </button>
-                  <button className="btn btn-danger px-2 py-1.5 text-xs" title="Delete" onClick={() => setPendingDelete(book)}>
-                    🗑
-                  </button>
-                </div>
               </div>
+            ))}
+          </div>
+
+          {books.length === 0 ? (
+            <div className="card mx-auto flex max-w-xl flex-col items-center gap-3 px-6 py-8 text-center">
+              <img src="./icon.png" alt="Bushi" className="sparkle-float h-20 w-20 rounded-2xl border-2 border-ink" />
+              <h2 className="text-xl font-extrabold text-ink">
+                {search ? 'No books match that search yet' : 'Your bookshelf is waiting'}
+              </h2>
+              <p className="text-sm text-ink-muted">
+                {search
+                  ? 'Try another word, or make a brand-new story.'
+                  : 'Tap “Make a new book” and Bushi will write and illustrate a story just for you.'}
+              </p>
             </div>
-          ))}
-        </div>
+          ) : null}
+        </>
       )}
 
       <Modal
