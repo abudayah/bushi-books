@@ -7,6 +7,7 @@ interface Props {
   progress: GenerationProgress;
   onCancel: () => void;
   onOpen: (bookId: string) => void;
+  onBack: () => void;
   onDismiss: () => void;
 }
 
@@ -21,7 +22,7 @@ const PHASE_LABEL: Record<string, string> = {
   error: 'Something went wrong',
 };
 
-export function ProgressScreen({ progress, onCancel, onOpen, onDismiss }: Props) {
+export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss }: Props) {
   const { config } = useApp();
   const finished = progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error';
   const book = progress.book;
@@ -103,9 +104,14 @@ export function ProgressScreen({ progress, onCancel, onOpen, onDismiss }: Props)
             ) : null}
           </>
         ) : (
-          <button className="btn btn-danger" onClick={onCancel}>
-            Stop (keep what’s made)
-          </button>
+          <>
+            <button className="btn btn-ghost" onClick={onBack}>
+              ← Back to bookshelf
+            </button>
+            <button className="btn btn-danger" onClick={onCancel}>
+              Stop (keep what’s made)
+            </button>
+          </>
         )}
       </div>
 

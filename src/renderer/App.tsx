@@ -11,7 +11,7 @@ import { ReaderScreen } from './screens/ReaderScreen';
 import { DadSettings } from './screens/DadSettings';
 import { WelcomeScreen } from './screens/WelcomeScreen';
 
-type View = 'library' | 'wizard' | 'reader' | 'settings';
+type View = 'library' | 'wizard' | 'progress' | 'reader' | 'settings';
 
 export function App() {
   const { ready, profiles, config, notify } = useApp();
@@ -29,10 +29,12 @@ export function App() {
 
   const openBook = useCallback((id: string) => {
     setBookId(id);
-    setJobId(null);
-    setProgress(null);
+    if (progress && (progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error')) {
+      setJobId(null);
+      setProgress(null);
+    }
     setView('reader');
-  }, []);
+  }, [progress]);
 
   const cancelJob = useCallback(async () => {
     if (!jobId) return;
@@ -75,10 +77,7 @@ export function App() {
       >
         <button
           className="flex items-center gap-2.5"
-          onClick={() => {
-            setView('library');
-            setJobId(null);
-          }}
+          onClick={() => setView('library')}
         >
           <img src="./icon.png" alt="" className="h-[38px] w-[38px] rounded-xl border-2 border-ink" />
           <span className="text-lg font-extrabold tracking-tight text-ink">
@@ -87,6 +86,21 @@ export function App() {
         </button>
 
         <div className="flex-1" />
+        {activeProgress && view !== 'progress' ? (
+          <button
+            className="btn btn-gold px-3 py-1.5 text-xs"
+            onClick={() => setView('progress')}
+            title="Return to book generation progress"
+          >
+            {activeProgress.phase === 'done'
+              ? '✨ Book ready!'
+              : activeProgress.phase === 'error'
+                ? '⚠ Generation issue'
+                : activeProgress.phase === 'cancelled'
+                  ? 'Stopped'
+                  : `✨ Writing… ${activeProgress.percent}%`}
+          </button>
+        ) : null}
         <ProfileSwitcher />
         {config?.debugMode ? (
           <button
@@ -126,11 +140,12 @@ export function App() {
       <main className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
         {profiles.length === 0 ? (
           <WelcomeScreen />
-        ) : activeProgress ? (
+        ) : view === 'progress' && activeProgress ? (
           <ProgressScreen
             progress={activeProgress}
             onCancel={() => void cancelJob()}
             onOpen={openBook}
+            onBack={() => setView('library')}
             onDismiss={() => {
               setJobId(null);
               setProgress(null);
@@ -141,7 +156,11 @@ export function App() {
           <LibraryScreen onOpen={openBook} onCreate={() => setView('wizard')} />
         ) : view === 'wizard' ? (
           <WizardScreen
-            onStarted={(id) => setJobId(id)}
+            onStarted={(id) => {
+              setJobId(id);
+              setProgress(null);
+              setView('progress');
+            }}
             onCancel={() => setView('library')}
           />
         ) : view === 'reader' && bookId ? (
