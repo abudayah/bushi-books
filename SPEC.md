@@ -1,7 +1,7 @@
-# StoryForge — Product & Technical Specification
+# Bushi Books — Product & Technical Specification
 
 ## 1. Overview
-**StoryForge** is a local-first Electron desktop application where children (ages 1–12) can create, read, and export original illustrated **Chapter Books** and **Graphic Novels** powered by Alibaba Cloud's Token Plan AI models.
+**Bushi Books** is a local-first Electron desktop application where children (ages 1–12) can create, read, and export original illustrated **Chapter Books** and **Graphic Novels** powered by Alibaba Cloud's Token Plan AI models.
 
 - **Audience:** Kids (ages 1–12) with zero login required; Dad manages API keys, model catalog/routing, skills, steering commands, and limits behind a PIN-protected settings screen (default PIN: `1308`).
 - **Aesthetic:** Magical **Dark Purple** theme (`#140B24` / `#1E1136` base, `#A855F7` lavender accents, `#F5C451` warm gold highlights) with a custom colourful app icon.
@@ -82,5 +82,6 @@
   4. **Remote MCP Servers (Optional):** Toggle/add remote HTTP MCP endpoints (optional presets `https://mcp.quran.ai` and `https://mcp.tafsir.net/mcp`, off by default).
   5. **Safety & Limits:** Max pages (up to 25), optional daily book generation limit, Change PIN.
 
-## 4. App Icon
-- Custom colourful **StoryForge** icon (open glowing purple/gold storybook with stars and sparkle quill) provided as SVG + generated PNGs (`icon.png`, `icon.icns`/`icon.ico` ready for `electron-builder`).
+## 4. App Icon & Mascot
+- **Bushi** is a cheerful little girl with cute glasses who loves reading.
+- Custom colourful **Bushi Books** icon (little girl with glasses happily reading a glowing open storybook surrounded by purple & gold sparkles on a dark-purple background) provided as `build/icon.png` (1024x1024) + `public/icon.png` / `icon.icns` / `icon.ico` ready for `electron-builder`.
