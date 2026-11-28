@@ -41,18 +41,19 @@
   3. **Colourful Cover Art** (vibrant illustrated cover + title & author typography)
   4. **Page Illustrations** (saved incrementally to disk after each page so progress is never lost; supports cancel and per-page / cover regeneration)
 
-### 3.3 Smart Alibaba Model Routing & Editable Model Catalog
-- Uses the user's **Alibaba Token Plan** API key & OpenAI-compatible base URL (with optional separate Image API endpoint/key override if needed).
-- Pre-populated **Available Models Catalog** (fully editable/updatable in Dad Settings):
+### 3.3 Smart Alibaba Model Routing (In Code)
+- Uses the user's **Alibaba Token Plan** API key & OpenAI-compatible base URL configured locally in Dad Settings (never committed to git).
+- **Available Models Catalog & Routing live in code** (updated via GitHub Releases auto-update):
   - **Text / Reasoning:** `qwen4-max`, `qwen3.8-max`, `qwen3.8-flash`, `qwen3.7-plus`, `qwen3.7-max`, `qwen3.6-flash`, `auto`, `deepseek-v4.1-flash-1017`, `deepseek-v4.1-flash`, `deepseek-v4-pro-0813`, `deepseek-v4-pro`, `deepseek-v4-flash-0731`, `glm-5.3`, `glm-5.2`
   - **Image Generation:** `qwen-image-3.0-pro`, `wan2.7-image-pro`, `wan2.7-image`
   - **Audio / TTS (cataloged for future read-aloud):** `qwen-audio-3.0-tts-plus`, `qwen-audio-3.0-asr-flash`, `qwen-audio-3.0-realtime-plus`
   - **Video (cataloged):** `wan3.0-video`, `happyhorse-1.1-r2v`, `happyhorse-1.1-t2v`, `happyhorse-1.1-i2v`
-- **Default Smart Routing (editable by Dad):**
+- **Smart Routing (managed in code):**
   - Outline & Character Bible: `qwen3.8-flash` (fallback `qwen4-max`)
   - Story Writing: `qwen4-max` (fallback `qwen3.8-max`, `auto`)
   - Cover Illustration: `wan2.7-image-pro` (fallback `qwen-image-3.0-pro`)
   - Inner Page Illustrations: `wan2.7-image` (fallback `wan2.7-image-pro`, `qwen-image-3.0-pro`)
+- **Skills (`SKILL.md`), Steering Commands, and Optional Remote MCPs** also live in code and ship automatically via GitHub Releases.
 
 ### 3.4 Private Library
 - Beautiful dark-purple bookshelf displaying colourful covers, title, author, format badge, language badge, page count, and creation date.
@@ -71,16 +72,12 @@
 - One-click **Download PDF** via native Electron `printToPDF()`.
 - Renders colourful cover, title page, all story pages/graphic-novel panels with embedded illustrations, page numbers, and proper English LTR or Arabic RTL layout.
 
-### 3.7 Dad's PIN-Protected Settings (Default PIN: `1308`)
+### 3.7 Slim Dad Settings (Default PIN: `1308`)
 - Protected by a 4-digit PIN pad (default `1308`, changeable by Dad).
-- Sections:
-  1. **Alibaba API Config:** Token Plan API Key, Base URL, optional Image Endpoint override, Test Connection button.
-  2. **Smart Model Routing & Catalog:** Add/remove/update models in the catalog and assign default/fallback models per task.
-  3. **Skills & Steering Commands:**
-     - Built-in default `SKILL.md` skills (toggleable): *Muslim Kids Values & Adab*, *Age-Adaptive Writer (1–12)*, *Chapter Book & Graphic Novel Pacer*, *Arabic & Tashkeel Helper*.
-     - Add/edit custom steering commands, paste/upload new `SKILL.md` files, or download from a URL.
-  4. **Remote MCP Servers (Optional):** Toggle/add remote HTTP MCP endpoints (optional presets `https://mcp.quran.ai` and `https://mcp.tafsir.net/mcp`, off by default).
-  5. **Safety & Limits:** Max pages (up to 25), optional daily book generation limit, Change PIN.
+- Kept intentionally minimal (Skills, Steering Commands, MCPs, and Model Routing live in code and update via GitHub Releases):
+  1. **Alibaba API Config:** Token Plan API Key, Base URL, optional Image Endpoint override, and Test Connection button.
+  2. **Safety & Limits:** Max pages (hard max 25), optional daily book generation limit, and Change PIN.
+  3. **Updates:** Shows current app version and "Check for Updates" button (backed by `electron-updater` + GitHub Releases `abudayah/bushi-books`).
 
 ## 4. App Icon & Mascot
 - **Bushi** is a cheerful little girl with cute glasses who loves reading.
