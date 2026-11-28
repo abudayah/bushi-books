@@ -1,0 +1,205 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ProfileStore } from '../src/main/store/profileStore';
+import { LibraryStore, normalizeBook, toSummary } from '../src/main/store/libraryStore';
+import { ConfigStore, defaultConfig, toSafeConfig } from '../src/main/store/configStore';
+import { StateStore } from '../src/main/store/stateStore';
+import type { Book } from '../src/shared/types';
+
+let root = '';
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'bushi-test-'));
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+function sampleBook(id: string, profileId: string): Book {
+  const now = new Date().toISOString();
+  return {
+    id,
+    profileId,
+    title: 'The Moon That Forgot to Sleep',
+    idea: '',
+    author: 'Layla',
+    format: 'chapter',
+    genre: 'bedtime',
+    language: 'en',
+    age: 6,
+    pageCount: 4,
+    favorite: false,
+    status: 'complete',
+    createdAt: now,
+    updatedAt: now,
+    outline: 'A gentle bedtime arc.',
+    bible: { setting: 'a rooftop', style: 'watercolour', palette: ['#A855F7'], characters: [] },
+    cover: { file: null, prompt: '', source: 'none', model: null },
+    pages: [],
+    modelsUsed: {},
+    warnings: [],
+  };
+}
+
+describe('ProfileStore', () => {
+  it('creates, reads, updates and removes profiles', () => {
+    const store = new ProfileStore(root);
+    const created = store.create({ name: '  Layla  ', age: 6, avatar: '🦊' });
+    expect(created.name).toBe('Layla');
+    expect(store.list()).toHaveLength(1);
+
+    const updated = store.update({ id: created.id, age: 9 });
+    expect(updated.age).toBe(9);
+    expect(updated.name).toBe('Layla');
+
+    store.remove(created.id);
+    expect(store.list()).toHaveLength(0);
+  });
+
+  it('clamps age into 1..12 and requires a name', () => {
+    const store = new ProfileStore(root);
+    expect(store.create({ name: 'Omar', age: 40, avatar: '' }).age).toBe(12);
+    expect(store.create({ name: 'Nour', age: 0, avatar: '🌙' }).age).toBe(1);
+    expect(() => store.create({ name: '   ', age: 5, avatar: '🦉' })).toThrow();
+  });
+
+  it('persists across store instances', () => {
+    new ProfileStore(root).create({ name: 'Yusuf', age: 8, avatar: '🐼' });
+    const reopened = new ProfileStore(root);
+    expect(reopened.list()[0].name).toBe('Yusuf');
+    expect(existsSync(join(root, 'profiles.json'))).toBe(true);
+  });
+
+  it('rejects updating a missing profile', () => {
+    expect(() => new ProfileStore(root).update({ id: 'nope', age: 5 })).toThrow();
+  });
+});
+
+describe('LibraryStore', () => {
+  it('saves a book and reads it back', () => {
+    const library = new LibraryStore(root);
+    library.save(sampleBook('book_1', 'kid_1'));
+    const loaded = library.get('book_1');
+    expect(loaded?.title).toBe('The Moon That Forgot to Sleep');
+    expect(existsSync(join(root, 'library', 'book_1', 'book.json'))).toBe(true);
+  });
+
+  it('filters by profile and searches titles', () => {
+    const library = new LibraryStore(root);
+    library.save(sampleBook('b1', 'kid_1'));
+    library.save({ ...sampleBook('b2', 'kid_2'), title: 'A Kind Camel' });
+    expect(library.summaries({ profileId: 'kid_1' })).toHaveLength(1);
+    expect(library.summaries({ search: 'camel' })).toHaveLength(1);
+    expect(library.summaries()).toHaveLength(2);
+  });
+
+  it('toggles favourite and deletes the whole book folder', () => {
+    const library = new LibraryStore(root);
+    library.save(sampleBook('b1', 'kid_1'));
+    expect(library.setFavorite('b1', true).favorite).toBe(true);
+    library.remove('b1');
+    expect(library.get('b1')).toBeNull();
+    expect(existsSync(join(root, 'library', 'b1'))).toBe(false);
+  });
+
+  it('writes assets incrementally into library/<id>/assets', () => {
+    const library = new LibraryStore(root);
+    library.save(sampleBook('b1', 'kid_1'));
+    const relative = library.writeAsset('b1', 'page-01.png', Buffer.from('fake-png'));
+    expect(relative).toBe('assets/page-01.png');
+    expect(readFileSync(join(root, 'library', 'b1', 'assets', 'page-01.png'), 'utf8')).toBe('fake-png');
+  });
+
+  it('refuses asset paths that escape the library', () => {
+    const library = new LibraryStore(root);
+    expect(() => library.assetPath('b1', '../../etc/passwd')).toThrow();
+    expect(() => library.assetPath('b1', 'assets/../../../secret')).toThrow();
+    expect(() => library.assetPath('../evil', 'assets/cover.png')).toThrow();
+    expect(() => library.writeAsset('b1', '../escape.png', Buffer.from('x'))).toThrow();
+  });
+
+  it('summarises ready pages for the bookshelf', () => {
+    const book = sampleBook('b1', 'kid_1');
+    book.pages = [
+      { index: 1, title: 'One', text: 'a', panels: [], image: { file: 'assets/page-01.png', prompt: '', source: 'ai', model: 'wan2.7-image' } },
+      { index: 2, title: 'Two', text: 'b', panels: [], image: { file: null, prompt: '', source: 'none', model: null } },
+    ];
+    expect(toSummary(book).readyPages).toBe(1);
+  });
+
+  it('drops corrupt book files instead of crashing', () => {
+    const library = new LibraryStore(root);
+    library.save(sampleBook('b1', 'kid_1'));
+    writeFileSync(join(root, 'library', 'b1', 'book.json'), '{ not json', 'utf8');
+    expect(library.list()).toHaveLength(0);
+    expect(normalizeBook(null)).toBeNull();
+    expect(normalizeBook({ title: 'no id' })).toBeNull();
+  });
+});
+
+describe('ConfigStore', () => {
+  it('writes a default config with the default PIN and no API key', () => {
+    const store = new ConfigStore(root);
+    const config = store.load();
+    expect(config.api.apiKey).toBe('');
+    expect(config.limits.maxPages).toBe(25);
+    expect(existsSync(join(root, 'config.json'))).toBe(true);
+  });
+
+  it('never exposes the PIN hash or raw keys to the renderer', () => {
+    const store = new ConfigStore(root);
+    store.update({ api: { apiKey: 'sk-secret-value-1234' } });
+    const safe = toSafeConfig(store.load());
+    const serialized = JSON.stringify(safe);
+    expect(serialized).not.toContain('sk-secret-value-1234');
+    expect(serialized).not.toContain(store.load().pin.hash);
+    expect(safe.api.hasApiKey).toBe(true);
+    expect(safe.api.apiKeyHint).toBe('••••1234');
+  });
+
+  it('keeps the existing key when a patch omits it', () => {
+    const store = new ConfigStore(root);
+    store.update({ api: { apiKey: 'sk-keep-me' } });
+    store.update({ api: { baseUrl: 'https://example.com/v1' } });
+    expect(store.load().api.apiKey).toBe('sk-keep-me');
+    expect(store.load().api.baseUrl).toBe('https://example.com/v1');
+  });
+
+  it('persists limits and reloads them', () => {
+    new ConfigStore(root).update({ limits: { maxPages: 12, dailyBookLimit: 3 } });
+    const reloaded = new ConfigStore(root).load();
+    expect(reloaded.limits.maxPages).toBe(12);
+    expect(reloaded.limits.dailyBookLimit).toBe(3);
+  });
+
+  it('falls back to defaults for a corrupt config file', () => {
+    writeFileSync(join(root, 'config.json'), 'not json at all', 'utf8');
+    expect(new ConfigStore(root).load().limits.maxPages).toBe(defaultConfig().limits.maxPages);
+  });
+});
+
+describe('StateStore daily limit', () => {
+  it('counts books and blocks once the limit is reached', () => {
+    const state = new StateStore(root);
+    expect(state.usage(2).count).toBe(0);
+    state.consumeBook(2);
+    state.consumeBook(2);
+    expect(state.usage(2).remaining).toBe(0);
+    expect(() => state.consumeBook(2)).toThrow(/limit/);
+  });
+
+  it('allows unlimited books when no limit is set', () => {
+    const state = new StateStore(root);
+    for (let i = 0; i < 5; i += 1) state.consumeBook(null);
+    expect(state.usage(null).count).toBe(5);
+    expect(state.usage(null).remaining).toBeNull();
+  });
+
+  it('remembers the active profile', () => {
+    new StateStore(root).setActiveProfile('kid_9');
+    expect(new StateStore(root).activeProfileId()).toBe('kid_9');
+  });
+});

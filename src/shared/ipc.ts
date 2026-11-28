@@ -1,0 +1,107 @@
+import type {
+  AppInfo,
+  Book,
+  BookSummary,
+  ConnectionTestResult,
+  DailyUsage,
+  GenerateRequest,
+  GenerationProgress,
+  Limits,
+  PdfExportRequest,
+  PdfExportResult,
+  Profile,
+  SafeConfig,
+  UpdateStatus,
+} from './types';
+
+export interface ApiConfigPatch {
+  apiKey?: string;
+  baseUrl?: string;
+  imageApiKey?: string;
+  imageBaseUrl?: string;
+  timeoutMs?: number;
+}
+
+export interface ConfigPatch {
+  api?: ApiConfigPatch;
+  limits?: Limits;
+}
+
+export interface UnlockResult {
+  ok: boolean;
+  token: string | null;
+  message: string;
+  attemptsLeft: number;
+}
+
+export interface OperationResult {
+  ok: boolean;
+  message: string;
+}
+
+export interface StartGenerationResult {
+  jobId: string;
+  bookId: string;
+}
+
+export interface IpcMap {
+  'profiles:list': { req: void; res: Profile[] };
+  'profiles:create': { req: { name: string; age: number; avatar: string }; res: Profile };
+  'profiles:update': { req: { id: string; name?: string; age?: number; avatar?: string }; res: Profile };
+  'profiles:remove': { req: { id: string }; res: OperationResult };
+  'profiles:active': { req: void; res: string | null };
+  'profiles:setActive': { req: { id: string | null }; res: OperationResult };
+
+  'pin:verify': { req: { pin: string }; res: UnlockResult };
+  'pin:change': { req: { token: string; currentPin: string; newPin: string }; res: OperationResult };
+  'pin:lock': { req: { token: string }; res: OperationResult };
+
+  'config:get': { req: void; res: SafeConfig };
+  'config:update': { req: { token: string; patch: ConfigPatch }; res: SafeConfig };
+  'config:test': { req: { token: string; api?: ApiConfigPatch }; res: ConnectionTestResult };
+
+  'library:list': { req: { profileId?: string | null; search?: string } | void; res: BookSummary[] };
+  'library:get': { req: { id: string }; res: Book | null };
+  'library:remove': { req: { id: string }; res: OperationResult };
+  'library:favorite': { req: { id: string; favorite: boolean }; res: BookSummary };
+  'library:regenerate': { req: { bookId: string; pageIndex: number | null }; res: Book };
+
+  'generate:start': { req: GenerateRequest; res: StartGenerationResult };
+  'generate:cancel': { req: { jobId: string }; res: OperationResult };
+  'usage:today': { req: void; res: DailyUsage };
+
+  'pdf:export': { req: PdfExportRequest; res: PdfExportResult };
+
+  'updates:status': { req: void; res: UpdateStatus };
+  'updates:check': { req: void; res: UpdateStatus };
+  'updates:install': { req: void; res: OperationResult };
+  'updates:openRelease': { req: void; res: OperationResult };
+
+  'app:info': { req: void; res: AppInfo };
+  'app:openUserData': { req: void; res: OperationResult };
+}
+
+export type IpcChannel = keyof IpcMap;
+export type IpcRequest<K extends IpcChannel> = IpcMap[K]['req'];
+export type IpcResponse<K extends IpcChannel> = IpcMap[K]['res'];
+
+export const PROGRESS_EVENT = 'generate:progress';
+export const UPDATE_EVENT = 'updates:changed';
+export type ProgressListener = (progress: GenerationProgress) => void;
+export type UpdateListener = (status: UpdateStatus) => void;
+
+export const ASSET_SCHEME = 'bushi';
+
+export type InvokeArgs<K extends IpcChannel> = IpcRequest<K> extends void ? [] : [request: IpcRequest<K>];
+
+export interface BushiApi {
+  invoke<K extends IpcChannel>(channel: K, ...args: InvokeArgs<K>): Promise<IpcResponse<K>>;
+  onProgress(listener: ProgressListener): () => void;
+  onUpdate(listener: UpdateListener): () => void;
+  platform: string;
+}
+
+/** Local library asset URL served by the main process from app.getPath('userData'). */
+export function assetUrl(bookId: string, file: string): string {
+  return `${ASSET_SCHEME}://app/library/${encodeURIComponent(bookId)}/${file}`;
+}

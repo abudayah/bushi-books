@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Bushi Books">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2A1450"/>
+      <stop offset="1" stop-color="#140B24"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.72" r="0.45">
+      <stop offset="0" stop-color="#FFF3CF" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#F5C451" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="scarf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5EEAD4"/>
+      <stop offset="1" stop-color="#2FA8A0"/>
+    </linearGradient>
+    <linearGradient id="book" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#C084FC"/>
+      <stop offset="1" stop-color="#7C3AED"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <circle cx="128" cy="180" r="96" fill="url(#glow)"/>
+
+  <g fill="#F5C451">
+    <path d="M44 62 l4 11 11 4 -11 4 -4 11 -4 -11 -11 -4 11 -4z"/>
+    <path d="M212 74 l3.5 9 9 3.5 -9 3.5 -3.5 9 -3.5 -9 -9 -3.5 9 -3.5z"/>
+    <path d="M196 148 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z" opacity="0.85"/>
+  </g>
+  <g fill="#C4B5FD">
+    <circle cx="60" cy="120" r="3.5"/>
+    <circle cx="34" cy="158" r="2.5"/>
+    <circle cx="222" cy="118" r="3"/>
+    <path d="M52 96 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z" opacity="0.9"/>
+  </g>
+
+  <!-- headscarf -->
+  <path d="M128 44c-34 0-58 24-58 56 0 20 4 34 10 46l-14 34h124l-14-34c6-12 10-26 10-46 0-32-24-56-58-56z" fill="url(#scarf)"/>
+  <path d="M128 44c-34 0-58 24-58 56 0 6 0 11 1 16 10-26 30-40 57-40s47 14 57 40c1-5 1-10 1-16 0-32-24-56-58-56z" fill="#F0846C"/>
+  <!-- face -->
+  <ellipse cx="128" cy="112" rx="40" ry="43" fill="#FBD9B8"/>
+  <!-- glasses -->
+  <g fill="#FFFFFF" fill-opacity="0.22" stroke="#A855F7" stroke-width="6">
+    <circle cx="110" cy="110" r="17"/>
+    <circle cx="146" cy="110" r="17"/>
+  </g>
+  <path d="M127 110h2" stroke="#A855F7" stroke-width="6" stroke-linecap="round"/>
+  <path d="M93 106l-11-4M163 106l11-4" stroke="#A855F7" stroke-width="6" stroke-linecap="round"/>
+  <!-- eyes -->
+  <circle cx="110" cy="111" r="6.5" fill="#3B2314"/>
+  <circle cx="146" cy="111" r="6.5" fill="#3B2314"/>
+  <circle cx="112" cy="109" r="2.2" fill="#FFFFFF"/>
+  <circle cx="148" cy="109" r="2.2" fill="#FFFFFF"/>
+  <!-- smile + cheeks -->
+  <path d="M118 132q10 10 20 0" stroke="#B4643F" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+  <ellipse cx="96" cy="126" rx="7" ry="4.5" fill="#F4A0A0" opacity="0.65"/>
+  <ellipse cx="160" cy="126" rx="7" ry="4.5" fill="#F4A0A0" opacity="0.65"/>
+
+  <!-- glowing open book -->
+  <g transform="translate(128 196)">
+    <path d="M-72 14 L-72 -24 Q-36 -42 0 -24 L0 14 Q-36 -4 -72 14Z" fill="#FFF8E7" stroke="#F5C451" stroke-width="4"/>
+    <path d="M72 14 L72 -24 Q36 -42 0 -24 L0 14 Q36 -4 72 14Z" fill="#FFFDF5" stroke="#F5C451" stroke-width="4"/>
+    <path d="M-72 14 Q-36 -4 0 14 Q36 -4 72 14 L72 24 Q36 6 0 24 Q-36 6 -72 24Z" fill="url(#book)"/>
+    <g stroke="#DDD1F5" stroke-width="3.5" stroke-linecap="round">
+      <path d="M-58 -14 L-14 -4"/><path d="M-58 -2 L-14 8"/>
+      <path d="M14 -4 L58 -14"/><path d="M14 8 L58 -2"/>
+    </g>
+  </g>
+</svg>
