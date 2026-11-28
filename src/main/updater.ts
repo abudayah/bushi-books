@@ -2,7 +2,8 @@ import { app, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import type { UpdateStatus } from '../shared/types';
 
-export const RELEASE_URL = 'https://github.com/abudayah/bushi-books/releases/latest';
+export const RELEASES_BASE_URL = 'https://github.com/abudayah/bushi-books/releases';
+export const RELEASE_URL = `${RELEASES_BASE_URL}/latest`;
 
 export class Updater {
   private status: UpdateStatus;
@@ -95,7 +96,7 @@ export class Updater {
   }
 
   async openRelease(): Promise<{ ok: boolean; message: string }> {
-    await shell.openExternal(this.status.newVersion ? `${RELEASE_URL}/tag/v${this.status.newVersion}` : RELEASE_URL);
+    await shell.openExternal(this.status.newVersion ? `${RELEASES_BASE_URL}/tag/v${this.status.newVersion}` : RELEASE_URL);
     return { ok: true, message: 'Opened the download page.' };
   }
 }
