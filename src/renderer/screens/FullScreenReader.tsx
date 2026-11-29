@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { navDelta, readerNav } from '../../shared/readerNav';
 import type { Book } from '../../shared/types';
+import { api, errorMessage } from '../lib/api';
 import { BookSheet, type ReaderTheme, type Sheet } from '../components/BookSheet';
 
 interface Props {
@@ -28,6 +29,9 @@ export function FullScreenReader({
   const [index, setIndex] = useState(startIndex);
   const [speaking, setSpeaking] = useState(false);
   const [bookmarked, setBookmarked] = useState(false);
+  const [selectedWord, setSelectedWord] = useState('');
+  const [wordExplanation, setWordExplanation] = useState('');
+  const [explainingWord, setExplainingWord] = useState(false);
   const rtl = book.language === 'ar';
   const bookmarkKey = `bushi-books:bookmark:${book.id}`;
 
@@ -58,6 +62,33 @@ export function FullScreenReader({
       setBookmarked(true);
     }
   }, [bookmarkKey, bookmarked, index]);
+
+  const explainSelection = useCallback(async () => {
+    if (!selectedWord) return;
+    setExplainingWord(true);
+    setWordExplanation('');
+    try {
+      const page = sheet?.kind === 'page' ? sheet.page : null;
+      const context = page ? `${page.title}\n${page.text}` : '';
+      const result = await api.invoke('reader:explainWord', {
+        word: selectedWord,
+        context,
+        language: rtl ? 'ar' : 'en',
+      });
+      setWordExplanation(result.explanation);
+    } catch (error) {
+      setWordExplanation(errorMessage(error));
+    } finally {
+      setExplainingWord(false);
+    }
+  }, [rtl, selectedWord, sheet]);
+
+  const captureSelection = useCallback(() => {
+    const value = window.getSelection()?.toString().trim() ?? '';
+    const words = value.split(/\s+/).filter(Boolean);
+    setSelectedWord(words.length === 1 ? value.slice(0, 48) : '');
+    if (words.length !== 1) setWordExplanation('');
+  }, []);
 
   const toggleReadAloud = useCallback(() => {
     if (speaking) {
@@ -144,9 +175,24 @@ export function FullScreenReader({
 
         <div
           className={`relative mx-auto min-w-0 max-w-5xl flex-1 overflow-hidden rounded-2xl border-[2.5px] ${cozy ? 'border-night-line shadow-[0_8px_0_#C4B5FD]' : 'border-ink shadow-[0_8px_0_#2D1B4E]'}`}
+          onMouseUp={captureSelection}
+          onTouchEnd={captureSelection}
         >
           <BookSheet book={book} sheet={sheet} theme={theme} fontScale={fontScale * 1.25} />
         </div>
+
+        {selectedWord ? (
+          <div className={`absolute bottom-14 left-1/2 z-10 w-[min(30rem,calc(100%-8rem))] -translate-x-1/2 rounded-2xl border-2 p-3 shadow-[0_5px_0_#2D1B4E] ${cozy ? 'border-night-line bg-night-2 text-canvas' : 'border-ink bg-surface text-ink'}`}>
+            <div className="flex items-center gap-2">
+              <span className="flex-1 text-sm font-bold">“{selectedWord}”</span>
+              <button className={`${chrome} px-3 py-1 text-xs`} disabled={explainingWord} onClick={() => void explainSelection()}>
+                {explainingWord ? 'Thinking…' : '✨ Explain'}
+              </button>
+              <button className={`${chrome} px-2 py-1 text-xs`} onClick={() => { setSelectedWord(''); setWordExplanation(''); }} aria-label="Close vocabulary helper">✕</button>
+            </div>
+            {wordExplanation ? <p className={`mt-2 text-xs leading-5 ${cozy ? 'text-canvas' : 'text-ink-muted'}`}>{wordExplanation}</p> : null}
+          </div>
+        ) : null}
 
         <button
           className={`w-16 shrink-0 rounded-2xl text-2xl font-bold opacity-80 transition hover:opacity-100 disabled:opacity-15 ${arrow}`}
