@@ -333,7 +333,9 @@ export class BookGenerator {
       const beats = this.normalizeBeats(outline.value.pages, book.pageCount);
       book = this.persist({
         ...book,
-        title: job.generateTitle ? (outline.value.title?.trim().slice(0, 90) || book.title) : book.title,
+        title: job.generateTitle
+          ? (outline.value.title?.trim().slice(0, 90) || book.idea.trim().split(/[.!?؟\\n]/)[0].trim().slice(0, 90) || 'A story for you')
+          : book.title,
         outline: outline.value.outline?.trim() || book.idea || book.title,
         bible: normalizeBible(outline.value.bible),
         modelsUsed: { ...book.modelsUsed, outline: outline.model },
