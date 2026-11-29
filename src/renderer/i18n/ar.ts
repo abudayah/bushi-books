@@ -73,6 +73,7 @@ export const ar: Record<TranslationKey, string> = {
   'library.statusWriting': 'جارٍ الكتابة…',
   'library.statusStopped': 'توقف',
   'library.statusRetry': 'إعادة المحاولة',
+  'library.retryBook': 'أكمل كتابة هذا الكتاب من حيث توقّف',
   'library.read': 'اقرأ',
   'library.pdf': 'PDF',
   'library.downloadPdf': 'حفظ كملف PDF',
@@ -292,6 +293,9 @@ export const ar: Record<TranslationKey, string> = {
   'progress.latestArtAlt': 'أحدث رسمة',
   'progress.notesFromBushi': '{count} ملاحظة من بوشي',
   'progress.backToShelf': 'العودة إلى المكتبة',
+  'progress.retry': 'إعادة المحاولة',
+  'progress.retryHint':
+    'فكرتك وشخصياتك وخطة القصة محفوظة. إعادة المحاولة تكمل من الملخّص الذي كُتب سابقاً.',
   'progress.readBook': '📖 اقرأ كتابي',
   'progress.stopKeep': 'إيقاف (حفظ ما تم إنشاؤه)',
   'progress.debugOutput': 'مخرجات التصحيح',

@@ -71,6 +71,7 @@ export const en = {
   'library.statusWriting': 'Writing…',
   'library.statusStopped': 'Stopped',
   'library.statusRetry': 'Retry',
+  'library.retryBook': 'Continue writing this book from where it stopped',
   'library.read': 'Read',
   'library.pdf': 'PDF',
   'library.downloadPdf': 'Download PDF',
@@ -290,6 +291,9 @@ export const en = {
   'progress.latestArtAlt': 'Latest artwork',
   'progress.notesFromBushi': '{count} note(s) from Bushi',
   'progress.backToShelf': 'Back to bookshelf',
+  'progress.retry': 'Retry',
+  'progress.retryHint':
+    'Your idea, characters and story plan are saved. Retry picks up from the outline that was already written.',
   'progress.readBook': '📖 Read my book',
   'progress.stopKeep': 'Stop (keep what’s made)',
   'progress.debugOutput': 'Debug Output',

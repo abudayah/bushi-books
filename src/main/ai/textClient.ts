@@ -98,7 +98,7 @@ function buildGeminiRequestBody(
       parts: [{ text: m.content }],
     }));
 
-  const supportsThinkingBudget = /gemini-2\.5/i.test(model) || options.thinkingBudget !== undefined;
+  const supportsThinkingBudget = /^gemini-/i.test(model) || options.thinkingBudget !== undefined;
   const thinkingBudget = supportsThinkingBudget
     ? options.thinkingBudget !== undefined
       ? (/gemini-2\.5-pro/i.test(model) ? Math.max(128, Math.floor(options.thinkingBudget)) : Math.max(0, Math.floor(options.thinkingBudget)))

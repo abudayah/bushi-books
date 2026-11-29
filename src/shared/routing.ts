@@ -1,4 +1,4 @@
-import { GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL, MODEL_CATALOG, SMART_ROUTING } from './catalog';
+import { GEMINI_FLASH_MODEL, GEMINI_LEGACY_FLASH_MODEL, GEMINI_PRO_MODEL, MODEL_CATALOG, SMART_ROUTING } from './catalog';
 import type { ApiConfig, BookFormat, ModelEntry, ModelKind, RouteTask, RoutingConfig, StoryProvider } from './types';
 import { ROUTE_TASKS } from './types';
 
@@ -67,18 +67,20 @@ export function resolveGeminiRoute(
   const override = typeof preferredModel === 'string' ? preferredModel.trim() : '';
   if (override && override !== 'auto') {
     if (override === GEMINI_FLASH_MODEL) {
-      return [GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL];
+      return [GEMINI_FLASH_MODEL, GEMINI_LEGACY_FLASH_MODEL, GEMINI_PRO_MODEL];
     }
     return [override, GEMINI_FLASH_MODEL];
   }
   if (task === 'outline') {
-    return [GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL];
+    return [GEMINI_FLASH_MODEL, GEMINI_LEGACY_FLASH_MODEL, GEMINI_PRO_MODEL];
   }
   const age = context.age ?? 7;
   const pageCount = context.pageCount ?? 8;
   const format = context.format ?? 'chapter';
   const needsPro = age >= 8 || pageCount >= 10 || (format === 'chapter' && age >= 7);
-  return needsPro ? [GEMINI_PRO_MODEL, GEMINI_FLASH_MODEL] : [GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL];
+  return needsPro
+    ? [GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL, GEMINI_LEGACY_FLASH_MODEL]
+    : [GEMINI_FLASH_MODEL, GEMINI_LEGACY_FLASH_MODEL, GEMINI_PRO_MODEL];
 }
 
 export const TASK_KIND: Record<RouteTask, ModelKind> = {

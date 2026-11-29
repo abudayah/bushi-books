@@ -10,9 +10,10 @@ import { useApp } from '../state/AppContext';
 interface Props {
   onOpen: (bookId: string) => void;
   onCreate: () => void;
+  onRetry: (bookId: string) => void;
 }
 
-export function LibraryScreen({ onOpen, onCreate }: Props) {
+export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
   const { activeProfile, activeProfileId, profiles, notify } = useApp();
   const { t, lang } = useI18n();
   const [books, setBooks] = useState<BookSummary[]>([]);
@@ -159,6 +160,15 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
                       : ''}
                   </p>
                   <div className="mt-2 flex items-center justify-center gap-1 opacity-75 transition group-hover:opacity-100">
+                    {book.status === 'failed' || book.status === 'cancelled' ? (
+                      <button
+                        className="btn btn-primary px-2.5 py-1 text-[11px]"
+                        title={t('library.retryBook')}
+                        onClick={() => onRetry(book.id)}
+                      >
+                        {t('progress.retry')}
+                      </button>
+                    ) : null}
                     <button className="btn btn-primary px-2.5 py-1 text-[11px]" onClick={() => onOpen(book.id)}>
                       {t('library.read')}
                     </button>

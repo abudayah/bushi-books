@@ -107,3 +107,109 @@ describe('BookGenerator lifecycle', () => {
     await expect(generator.regenerate(bookId, 99)).rejects.toThrow(/page does not exist/);
   });
 });
+
+describe('Retry keeps the prompts and the paid outline', () => {
+  it('re-runs the same book id without creating a second library entry', async () => {
+    const { bookId } = generator.start(request({ idea: 'a lantern that whispers', title: 'The Whispering Lantern' }));
+    await settle();
+    expect(library.get(bookId)!.status).toBe('failed');
+
+    events = [];
+    const retried = generator.retry(bookId);
+    expect(retried.bookId).toBe(bookId);
+    expect(retried.jobId).not.toBe('');
+    expect(library.list().filter((b) => b.id === bookId)).toHaveLength(1);
+    expect(library.get(bookId)!.idea).toBe('a lantern that whispers');
+    expect(events[0].phase).toBe('queued');
+    await settle();
+  });
+
+  it('does not consume another daily book slot', async () => {
+    config.update({ limits: { maxPages: 25, dailyBookLimit: 1 } });
+    const { bookId } = generator.start(request());
+    await settle();
+    expect(() => generator.start(request())).toThrow(/limit/);
+    expect(() => generator.retry(bookId)).not.toThrow();
+    await settle();
+  });
+
+  it('refuses unknown, bundled, finished and already-running books', async () => {
+    expect(() => generator.retry('missing')).toThrow(/not in the library/);
+
+    const { bookId } = generator.start(request());
+    expect(() => generator.retry(bookId)).toThrow(/already being written/);
+    await settle();
+
+    library.save({ ...library.get(bookId)!, status: 'complete' });
+    expect(() => generator.retry(bookId)).toThrow(/already finished/);
+
+    library.save({ ...library.get(bookId)!, status: 'failed', bundled: true });
+    expect(() => generator.retry(bookId)).toThrow(/Starter books/);
+  });
+
+  it('reuses saved beats instead of paying for a second outline', async () => {
+    config.update({ api: { apiKey: 'sk-test' } });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error('fetch failed'); }) as typeof fetch;
+    const { bookId } = generator.start(request());
+    await settle();
+    const failed = library.get(bookId)!;
+    library.save({
+      ...failed,
+      status: 'failed',
+      outline: 'A lantern learns to share its light.',
+      beats: [
+        { title: 'Page 1', beat: 'The lantern wakes.' },
+        { title: 'Page 2', beat: 'It meets a moth.' },
+      ],
+    });
+
+    events = [];
+    generator.retry(bookId);
+    await settle();
+    const titles = events.flatMap((e) => e.debugLog.map((d) => d.title));
+    expect(titles).toContain('Reusing the saved outline');
+    expect(titles).not.toContain('Outline & Style Bible request');
+    globalThis.fetch = originalFetch;
+  });
+
+  it('falls back to a fresh outline when the saved plan is missing', async () => {
+    config.update({ api: { apiKey: 'sk-test' } });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error('fetch failed'); }) as typeof fetch;
+    const { bookId } = generator.start(request());
+    await settle();
+    events = [];
+    generator.retry(bookId);
+    await settle();
+    const titles = events.flatMap((e) => e.debugLog.map((d) => d.title));
+    expect(titles).not.toContain('Reusing the saved outline');
+    expect(titles).toContain('Outline & Style Bible request');
+    globalThis.fetch = originalFetch;
+  });
+
+  it('blames the connection, not the API key, when every model fails at the network level', async () => {
+    config.update({ api: { apiKey: 'sk-test' } });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error('fetch failed'); }) as typeof fetch;
+    const { bookId } = generator.start(request());
+    await settle();
+    const last = events[events.length - 1];
+    expect(last.phase).toBe('error');
+    expect(last.error).toMatch(/internet connection dropped/i);
+    expect(last.error).toMatch(/Retry/);
+    expect(last.error).not.toMatch(/API key/);
+    expect(library.get(bookId)!.status).toBe('failed');
+    globalThis.fetch = originalFetch;
+  });
+
+  it('keeps beats through a save/load round trip and drops malformed ones', () => {
+    const { bookId } = generator.start(request());
+    const book = library.get(bookId)!;
+    library.save({ ...book, beats: [{ title: 'P1', beat: 'Wake up', layout: 'top-banner' }] });
+    expect(library.get(bookId)!.beats).toEqual([{ title: 'P1', beat: 'Wake up', layout: 'top-banner' }]);
+
+    library.save({ ...library.get(bookId)!, beats: [{ title: 'P1' } as never] });
+    expect(library.get(bookId)!.beats).toBeUndefined();
+  });
+});

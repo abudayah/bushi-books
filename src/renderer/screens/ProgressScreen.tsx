@@ -10,9 +10,10 @@ interface Props {
   onOpen: (bookId: string) => void;
   onBack: () => void;
   onDismiss: () => void;
+  onRetry: (bookId: string) => void;
 }
 
-export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss }: Props) {
+export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, onRetry }: Props) {
   const { config } = useApp();
   const { t, isRtl } = useI18n();
   const finished = progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error';
@@ -81,12 +82,23 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss }
         </details>
       ) : null}
 
+      {book && (progress.phase === 'error' || progress.phase === 'cancelled') ? (
+        <p className="w-full max-w-xl text-center text-xs font-semibold text-ink-muted">
+          {t('progress.retryHint')}
+        </p>
+      ) : null}
+
       <div className="flex flex-wrap justify-center gap-3">
         {finished ? (
           <>
             <button className="btn btn-ghost" onClick={onDismiss}>
               {t('progress.backToShelf')}
             </button>
+            {book && (progress.phase === 'error' || progress.phase === 'cancelled') ? (
+              <button className="btn btn-primary" onClick={() => onRetry(book.id)}>
+                {t('progress.retry')}
+              </button>
+            ) : null}
             {book && book.pages.length > 0 ? (
               <button className="btn btn-gold" onClick={() => onOpen(book.id)}>
                 {t('progress.readBook')}

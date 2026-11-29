@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_BASE_URL,
   GEMINI_FLASH_MODEL,
+  GEMINI_LEGACY_FLASH_MODEL,
   GEMINI_NATIVE_BASE_URL,
   GEMINI_PRO_MODEL,
   MODEL_CATALOG,
@@ -173,39 +174,46 @@ describe('Gemini config defaults & backwards compatibility', () => {
 });
 
 describe('Gemini smart automatic storyteller routing & thinkingBudget', () => {
-  it('routes fast outlines to gemini-2.5-flash first with pro fallback', () => {
+  it('leads every outline route with the current flash model, keeping retired ids as fallbacks', () => {
     expect(resolveGeminiRoute('outline', { format: 'chapter', age: 10, pageCount: 20 })).toEqual([
       GEMINI_FLASH_MODEL,
+      GEMINI_LEGACY_FLASH_MODEL,
       GEMINI_PRO_MODEL,
     ]);
   });
 
-  it('routes richer chapter books, ages 8+, and long books to gemini-2.5-pro with flash fallback', () => {
+  it('still prefers pro ahead of legacy flash for richer chapter books, ages 8+, and long books', () => {
     expect(resolveGeminiRoute('story', { format: 'chapter', age: 8, pageCount: 8 })).toEqual([
-      GEMINI_PRO_MODEL,
       GEMINI_FLASH_MODEL,
+      GEMINI_PRO_MODEL,
+      GEMINI_LEGACY_FLASH_MODEL,
     ]);
     expect(resolveGeminiRoute('story', { format: 'graphic', age: 9, pageCount: 6 })).toEqual([
-      GEMINI_PRO_MODEL,
       GEMINI_FLASH_MODEL,
+      GEMINI_PRO_MODEL,
+      GEMINI_LEGACY_FLASH_MODEL,
     ]);
     expect(resolveGeminiRoute('story', { format: 'graphic', age: 5, pageCount: 12 })).toEqual([
-      GEMINI_PRO_MODEL,
       GEMINI_FLASH_MODEL,
+      GEMINI_PRO_MODEL,
+      GEMINI_LEGACY_FLASH_MODEL,
     ]);
     expect(resolveGeminiRoute('story', { format: 'chapter', age: 7, pageCount: 8 })).toEqual([
-      GEMINI_PRO_MODEL,
       GEMINI_FLASH_MODEL,
+      GEMINI_PRO_MODEL,
+      GEMINI_LEGACY_FLASH_MODEL,
     ]);
   });
 
-  it('routes younger / shorter books to gemini-2.5-flash first', () => {
+  it('routes younger / shorter books through legacy flash before pro', () => {
     expect(resolveGeminiRoute('story', { format: 'chapter', age: 4, pageCount: 6 })).toEqual([
       GEMINI_FLASH_MODEL,
+      GEMINI_LEGACY_FLASH_MODEL,
       GEMINI_PRO_MODEL,
     ]);
     expect(resolveGeminiRoute('story', { format: 'graphic', age: 6, pageCount: 6 })).toEqual([
       GEMINI_FLASH_MODEL,
+      GEMINI_LEGACY_FLASH_MODEL,
       GEMINI_PRO_MODEL,
     ]);
   });
@@ -235,8 +243,8 @@ describe('Gemini smart automatic storyteller routing & thinkingBudget', () => {
     const geminiRoutes = planRoutesForProvider('gemini', { format: 'chapter', age: 9, pageCount: 12 });
     const alibabaImageIds = MODEL_CATALOG.filter((m) => m.kind === 'image').map((m) => m.id);
 
-    expect(geminiRoutes.outline).toEqual([GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL]);
-    expect(geminiRoutes.story).toEqual([GEMINI_PRO_MODEL, GEMINI_FLASH_MODEL]);
+    expect(geminiRoutes.outline).toEqual([GEMINI_FLASH_MODEL, GEMINI_LEGACY_FLASH_MODEL, GEMINI_PRO_MODEL]);
+    expect(geminiRoutes.story).toEqual([GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL, GEMINI_LEGACY_FLASH_MODEL]);
     expect(geminiRoutes.cover.every((id) => alibabaImageIds.includes(id))).toBe(true);
     expect(geminiRoutes.page.every((id) => alibabaImageIds.includes(id))).toBe(true);
     expect(geminiRoutes.cover[0]).toBe('wan2.7-image-pro');
@@ -266,8 +274,8 @@ describe('Gemini smart automatic storyteller routing & thinkingBudget', () => {
       },
     ]);
     const byTask = Object.fromEntries(info.routing.map((r) => [r.task, r.models]));
-    expect(byTask.outline).toEqual([GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL]);
-    expect(byTask.story).toEqual([GEMINI_PRO_MODEL, GEMINI_FLASH_MODEL]);
+    expect(byTask.outline).toEqual([GEMINI_FLASH_MODEL, GEMINI_LEGACY_FLASH_MODEL, GEMINI_PRO_MODEL]);
+    expect(byTask.story).toEqual([GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL, GEMINI_LEGACY_FLASH_MODEL]);
     expect(byTask.cover[0]).toBe('wan2.7-image-pro');
     expect(byTask.page[0]).toBe('wan2.7-image');
     expect(info.recentUsage).toHaveLength(1);
@@ -620,7 +628,7 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
     throw new Error('generation timed out');
   }
 
-  it('tracks per-book tokens (input, output, cached, thinking) & AI imageCount while falling back Pro -> Flash on 429 and keeping illustrations on Alibaba', async () => {
+  it('tracks per-book tokens (input, output, cached, thinking) & AI imageCount while falling back to the next model on 429 and keeping illustrations on Alibaba', async () => {
     const config = new ConfigStore(root);
     const profiles = new ProfileStore(root);
     const library = new LibraryStore(root);
@@ -658,7 +666,7 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
         });
         expect(headers['x-goog-api-key']).toBe(GEMINI_SECRET);
 
-        // Outline uses gemini-2.5-flash first
+        // Outline leads with the current flash model
         if (geminiCalls.length === 1) {
           return jsonResponse(
             geminiCandidate(JSON.stringify(outlinePayload), {
@@ -669,8 +677,8 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
             }),
           );
         }
-        // Story tries gemini-2.5-pro first -> simulate 429 quota error so it falls back to gemini-2.5-flash
-        if (model === GEMINI_PRO_MODEL) {
+        // First story attempt hits a 429 so the route falls through to the next model
+        if (geminiCalls.length === 2) {
           return jsonResponse({ error: { message: 'RESOURCE_EXHAUSTED quota exceeded' } }, 429);
         }
         return jsonResponse(
@@ -727,8 +735,8 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
     expect(final.phase).toBe('done');
     expect(geminiCalls).toEqual([
       { model: GEMINI_FLASH_MODEL, thinkingBudget: 256 },
-      { model: GEMINI_PRO_MODEL, thinkingBudget: 1024 },
       { model: GEMINI_FLASH_MODEL, thinkingBudget: 768 },
+      { model: GEMINI_PRO_MODEL, thinkingBudget: 1024 },
     ]);
 
     // Cover + 4 pages must all go to Alibaba DashScope with Alibaba key
@@ -884,7 +892,7 @@ describe('Gemini connection test IPC handler', () => {
     expect(services.config.load().api.geminiApiKey).toBe('');
   });
 
-  it('falls back to a lightweight gemini-2.5-flash ping with thinkingBudget=0 when models endpoint returns 404', async () => {
+  it('falls back to a lightweight flash ping with thinkingBudget=0 when models endpoint returns 404', async () => {
     const calls: string[] = [];
     let pingThinkingBudget = -1;
     globalThis.fetch = vi.fn(async (input, init) => {

@@ -41,6 +41,20 @@ export function App() {
     [progress],
   );
 
+  const retryBook = useCallback(
+    async (id: string) => {
+      try {
+        const started = await api.invoke('generate:retry', { bookId: id });
+        setJobId(started.jobId);
+        setProgress(null);
+        setView('progress');
+      } catch (error) {
+        notify(errorMessage(error), 'bad');
+      }
+    },
+    [notify],
+  );
+
   const cancelJob = useCallback(async () => {
     if (!jobId) return;
     try {
@@ -160,9 +174,10 @@ export function App() {
               setProgress(null);
               setView('library');
             }}
+            onRetry={(id) => void retryBook(id)}
           />
         ) : view === 'library' ? (
-          <LibraryScreen onOpen={openBook} onCreate={() => setView('wizard')} />
+          <LibraryScreen onOpen={openBook} onCreate={() => setView('wizard')} onRetry={(id) => void retryBook(id)} />
         ) : view === 'wizard' ? (
           <WizardScreen
             onStarted={(id) => {
@@ -177,7 +192,7 @@ export function App() {
         ) : view === 'settings' ? (
           <DadSettings onBack={() => setView('library')} />
         ) : (
-          <LibraryScreen onOpen={openBook} onCreate={() => setView('wizard')} />
+          <LibraryScreen onOpen={openBook} onCreate={() => setView('wizard')} onRetry={(id) => void retryBook(id)} />
         )}
       </main>
 

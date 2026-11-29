@@ -9,7 +9,7 @@ import {
   normalizeSetting,
 } from '../../shared/creative';
 import { clampAge, clampPages, isImageAspect, isPageLayout } from '../../shared/limits';
-import { GENRES, type Book, type BookImage, type BookPage, type BookSummary, type Genre } from '../../shared/types';
+import { GENRES, type Book, type BookImage, type BookPage, type BookSummary, type Genre, type PlannedBeat } from '../../shared/types';
 import { ensureDir, readJson, safeSegment, writeJson } from './json';
 
 const ASSET_PATTERN = /^assets\/[A-Za-z0-9._-]+$/;
@@ -51,6 +51,22 @@ function normalizePage(input: unknown, index: number): BookPage {
   };
 }
 
+function normalizeBeats(input: unknown): PlannedBeat[] | undefined {
+  if (!Array.isArray(input) || input.length === 0) return undefined;
+  const beats: PlannedBeat[] = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const beat = raw as Partial<PlannedBeat>;
+    if (typeof beat.title !== 'string' || typeof beat.beat !== 'string') return undefined;
+    beats.push({
+      title: beat.title,
+      beat: beat.beat,
+      ...(isPageLayout(beat.layout) ? { layout: beat.layout } : {}),
+    });
+  }
+  return beats;
+}
+
 export function normalizeBook(input: unknown): Book | null {
   if (!input || typeof input !== 'object') return null;
   const raw = input as Partial<Book>;
@@ -87,6 +103,7 @@ export function normalizeBook(input: unknown): Book | null {
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString(),
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
     outline: typeof raw.outline === 'string' ? raw.outline : '',
+    ...(normalizeBeats(raw.beats) ? { beats: normalizeBeats(raw.beats) } : {}),
     bible: {
       setting: typeof bible?.setting === 'string' ? bible.setting : '',
       palette: Array.isArray(bible?.palette) ? bible.palette.filter((c): c is string => typeof c === 'string') : [],
