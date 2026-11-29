@@ -253,9 +253,19 @@ export function registerIpc(services: Services): void {
       throw new Error(`Voice transcription failed (HTTP ${response.status}). Please try again or type your idea.`);
     }
     const payload = await response.json() as {
-      output?: { text?: string; sentence?: { text?: string } };
+      output?: {
+        text?: string;
+        sentence?: { text?: string };
+        choices?: { message?: { content?: string | { text?: string }[] } }[];
+      };
     };
-    const text = (payload.output?.text ?? payload.output?.sentence?.text ?? '').trim().slice(0, 400);
+    const choiceContent = payload.output?.choices?.[0]?.message?.content;
+    const choiceText = Array.isArray(choiceContent)
+      ? choiceContent.map((part) => part?.text ?? '').join(' ')
+      : typeof choiceContent === 'string'
+        ? choiceContent
+        : '';
+    const text = (choiceText || payload.output?.text || payload.output?.sentence?.text || '').trim().slice(0, 400);
     if (!text) throw new Error('I couldn’t hear any words. Please try again or type your idea.');
     return { text };
   });

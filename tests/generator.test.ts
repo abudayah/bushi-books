@@ -55,9 +55,10 @@ afterEach(() => {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
 
 describe('BookGenerator lifecycle', () => {
-  it('requires a real profile and a title', () => {
+  it('requires a real profile and invents a placeholder title when blank', () => {
     expect(() => generator.start(request({ profileId: 'nobody' }))).toThrow(/reader profile/);
-    expect(() => generator.start(request({ title: '   ' }))).toThrow(/title/);
+    const { bookId } = generator.start(request({ title: '   ' }));
+    expect(library.get(bookId)?.title).toBe('A story for you');
   });
 
   it('hard-caps the page count at 25 and uses the profile name as author', () => {
