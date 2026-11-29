@@ -41,8 +41,12 @@ export function BookCover({ src, thumbSrc, title, className, onOpen, children }:
             <img
               src={activeSrc}
               alt={title}
-              loading="lazy"
+              // Covers are primary library content and must be available after route/tab remounts.
+              // Chromium can defer native lazy images in a hidden Electron view, leaving the cover blank
+              // when the library becomes visible again. Keep async decoding, but load the small cover eagerly.
+              loading="eager"
               decoding="async"
+              fetchPriority="high"
               onLoad={() => setLoaded(true)}
               onError={handleError}
               className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-200 ${
