@@ -12,7 +12,7 @@
 - **Realistic Book Reader & Full-Screen Reading Mode:** Two-page open spread with realistic page-flip animation (LTR for English, RTL for Arabic), plus a distraction-free Full-Screen Reading Mode with `A-`/`A+` font sizing and Dark Purple Cozy / Warm Cream Paper themes.
 - **Offline PDF Export:** Save any book as a print-ready PDF with cover, title page, illustrations, and page numbers.
 - **Slim Dad Settings (PIN `1308`):** Configure the local Alibaba Token Plan API key & endpoint (+ Test Connection), set daily/page caps (max 25), change PIN, and check for updates. Skills, steering commands, MCP configs, and smart model routing live in code and ship automatically via GitHub Releases.
-- **Auto-Updates via GitHub Releases:** Checks `abudayah/bushi-books` releases on launch and notifies when a new version is available.
+- **Auto-Updates via GitHub Releases:** Checks `abudayah/bushi-books` releases on launch. Windows can download and install updates; macOS shows the release download page so the user can install the new `.dmg` manually.
 
 ## Development
 
@@ -48,20 +48,91 @@ npm run icons         # regenerate icon.icns / icon.ico from build/icon.png (mac
 
 Nothing is uploaded anywhere except the Alibaba API calls needed to transcribe an optional voice idea and to write and illustrate a book. Voice recordings are processed for transcription and are not stored by Bushi.
 
-## Releasing Updates (Auto-Update)
+## Releasing Updates
 
-1. Bump `"version"` in `package.json` (e.g., `1.0.1`).
-2. Commit and push a matching git tag:
+1. Bump `version` in `package.json`.
+2. Commit and push the version change.
+3. Create and push the matching tag. The tag must match the package version exactly:
    ```bash
-   git tag v1.0.1
-   git push origin main --tags
+   git tag v1.0.8
+   git push origin v1.0.8
    ```
-3. GitHub Actions (`.github/workflows/release.yml`) automatically builds the macOS (`.dmg`/`.zip`) and Windows (`.exe`) installers and publishes a GitHub Release. Bushi Books will detect the update automatically on next launch.
+4. GitHub Actions runs typechecking and tests, builds macOS (Apple Silicon + Intel) and Windows installers, creates SHA-256 checksums, and generates GitHub build-provenance attestations.
+5. Once every build and attestation succeeds, the workflow creates or updates the GitHub Release and uploads all installers, updater metadata, blockmaps, and checksum files. The installed app checks GitHub Releases for updates on its next check.
 
-### Windows Code Signing (SignPath Foundation)
+### Optional Windows self-signing
 
-`.github/workflows/release.yml` is pre-wired for **SignPath** (`signpath/github-action-submit-signing-request@v3`). Until SignPath secrets are added, Windows builds publish unsigned. Once approved by SignPath Foundation:
+The workflow can sign the Windows installer with a self-signed Authenticode certificate. This is free, but it does **not** make Windows trust the publisher or remove Microsoft SmartScreen warnings. It is useful for attaching a consistent signer identity to the executable, not as a replacement for a trusted code-signing certificate.
 
-1. Create a SignPath project with slug `bushi-books` and signing policy `release-signing` linked to `abudayah/bushi-books`.
-2. Add `SIGNPATH_API_TOKEN` and `SIGNPATH_ORGANIZATION_ID` to **GitHub → Settings → Secrets and variables → Actions**.
-3. Push a new `v*` tag — CI will automatically sign the `.exe`, update `latest.yml` SHA-512, and publish the verified installer.
+Create the certificate once on a Windows machine using PowerShell. Keep the PFX and password private, and do not regenerate the certificate for every release:
+
+```powershell
+$cert = New-SelfSignedCertificate `
+  -Type CodeSigningCert `
+  -Subject "CN=Bushi Books" `
+  -CertStoreLocation "Cert:\CurrentUser\My" `
+  -KeyAlgorithm RSA `
+  -KeyLength 3072 `
+  -HashAlgorithm SHA256 `
+  -NotAfter (Get-Date).AddYears(5)
+
+$pfxPath = Join-Path $HOME "bushi-books-codesign.pfx"
+$password = Read-Host "Choose a strong PFX password"
+$securePassword = ConvertTo-SecureString -String $password -Force -AsPlainText
+Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $securePassword
+
+$base64Path = Join-Path $HOME "bushi-books-codesign-base64.txt"
+[Convert]::ToBase64String([IO.File]::ReadAllBytes($pfxPath)) |
+  Set-Content -Path $base64Path -NoNewline
+Write-Host "PFX base64 saved to $base64Path"
+```
+
+Add these repository secrets under **Settings → Secrets and variables → Actions**:
+
+| Secret | Value |
+| --- | --- |
+| `WINDOWS_CERTIFICATE_PFX_BASE64` | Entire contents of `bushi-books-codesign-base64.txt` |
+| `WINDOWS_CERTIFICATE_PASSWORD` | The PFX password entered above |
+
+Both secrets must be set. When they are absent, the workflow still builds Windows, but the installer is unsigned. The certificate should be kept stable across releases. Losing it or replacing it changes the signing identity.
+
+**Windows update verification:** Because a self-signed certificate is not trusted on a user's machine, the packaged Windows updater is configured to use the SHA-512 hashes in GitHub's HTTPS-hosted update metadata rather than requiring a trusted Authenticode certificate chain. This is a deliberate trade-off. When a trusted code-signing certificate is available, enable `win.verifyUpdateCodeSignature` and set `win.sign.publisherName` to the certificate's exact subject before publishing a release.
+
+### First launch on macOS
+
+The macOS build is ad-hoc signed and is not notarized. This avoids the cost of an Apple Developer ID certificate, but macOS may still block the first launch because the app does not have Apple's notarized developer identity.
+
+1. Open the downloaded DMG and move **Bushi Books** to Applications.
+2. Try opening the app once. If macOS blocks it, open **System Settings → Privacy & Security** and choose **Open Anyway** for Bushi Books, then confirm the prompt.
+3. Only when you have verified the download checksum and still receive a damaged/quarantine error, you can remove the quarantine attribute for this app from Terminal:
+
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/Bushi Books.app"
+   ```
+
+Do not disable Gatekeeper globally. Ad-hoc signing and this per-app override do not provide the same trust or security assurances as Developer ID signing and notarization.
+
+### Verify release downloads
+
+Download `SHA256SUMS.txt` from the same GitHub Release as the installer, then verify the file before opening it.
+
+macOS:
+
+```bash
+shasum -a 256 -c SHA256SUMS.txt
+```
+
+Windows PowerShell:
+
+```powershell
+Get-FileHash .\BushiBooks-Setup-1.0.8.exe -Algorithm SHA256
+```
+
+For stronger provenance verification, install the [GitHub CLI](https://cli.github.com/) and verify the downloaded installer against this repository's attestation:
+
+```bash
+gh attestation verify BushiBooks-1.0.8-arm64.dmg --repo abudayah/bushi-books
+gh attestation verify BushiBooks-Setup-1.0.8.exe --repo abudayah/bushi-books
+```
+
+Replace the example filenames with the exact assets downloaded from the release. GitHub artifact attestations establish which workflow and source revision produced an asset; they do not make an ad-hoc macOS signature or a self-signed Windows certificate trusted by the operating system.
