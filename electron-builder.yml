@@ -29,6 +29,9 @@ publish:
   releaseType: release
 
 mac:
+  # Ad-hoc signing gives the app a consistent code signature, but is not Developer ID signing or notarization.
+  identity: "-"
+  notarize: false
   extendInfo:
     NSMicrophoneUsageDescription: Bushi Books uses the microphone to turn a child’s spoken story idea into editable text.
   icon: build/icon.icns
@@ -50,6 +53,9 @@ dmg:
 
 win:
   icon: build/icon.ico
+  # A self-signed certificate is not trusted by Windows on users' machines.
+  # Keep updater SHA-512 verification enabled, but do not require a trusted Authenticode chain.
+  verifyUpdateCodeSignature: false
   target:
     - target: nsis
       arch:
