@@ -1,4 +1,4 @@
-import { app, BrowserWindow, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, net, protocol, session, shell } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { ASSET_SCHEME } from '../shared/ipc';
@@ -115,6 +115,15 @@ if (!gotLock) {
     services = createServices(root, builtInSkillsPath(), () => mainWindow);
     registerAssetProtocol(services);
     registerIpc(services);
+    session.defaultSession.setPermissionCheckHandler((webContents, permission, _origin, details) => {
+      const mediaType = (details as { mediaType?: string }).mediaType;
+      return permission === 'media' && webContents === mainWindow?.webContents && mediaType === 'audio';
+    });
+    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+      const mediaTypes = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
+      const audioOnly = mediaTypes.includes('audio') && !mediaTypes.includes('video');
+      callback(permission === 'media' && webContents === mainWindow?.webContents && audioOnly);
+    });
     if (process.platform === 'darwin' && app.dock) {
       try {
         app.dock.setIcon(iconPath());
