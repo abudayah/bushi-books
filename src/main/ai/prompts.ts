@@ -55,7 +55,7 @@ export function outlineMessages(request: GenerateRequest, author: string, contex
 Title: ${generateTitle ? '(invent a short, delightful title that fits the story idea and genre)' : request.title}
 Author (the child): ${author}
 Genre: ${GENRE_LABELS[request.genre]} — ${genreSeed(request.genre)}
-Story idea: ${request.idea || '(invent something delightful that fits the title and genre)'}
+Story idea: ${request.idea || (generateTitle ? '(invent something delightful based on the selected genre and reader age)' : '(invent something delightful that fits the title and genre)')}
 Language for all reader-facing text: ${language}
 Exact page count: ${request.pageCount}
 Age band: ${style.band} (${style.vocabulary})
