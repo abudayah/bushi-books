@@ -46,6 +46,7 @@ class CancelledError extends Error {
 interface Job {
   id: string;
   bookId: string;
+  generateTitle: boolean;
   controller: AbortController;
   cancelled: boolean;
   activeModel: string | null;
@@ -115,7 +116,6 @@ export class BookGenerator {
     const profile = this.deps.profiles.get(request.profileId);
     if (!profile) throw new Error('Pick a reader profile first.');
     const title = request.title.trim().slice(0, 90);
-    if (!title) throw new Error('Your book needs a title.');
 
     const config = this.deps.config.load();
     const pageCount = clampPages(request.pageCount, Math.min(config.limits.maxPages, HARD_MAX_PAGES));
@@ -125,7 +125,7 @@ export class BookGenerator {
     const book: Book = {
       id: newId('book'),
       profileId: profile.id,
-      title,
+      title: title || 'A story for you',
       idea: request.idea.trim().slice(0, 400),
       author: profile.name,
       format: request.format === 'graphic' ? 'graphic' : 'chapter',
@@ -149,6 +149,7 @@ export class BookGenerator {
     const job: Job = {
       id: newId('job'),
       bookId: book.id,
+      generateTitle: !title,
       controller: new AbortController(),
       cancelled: false,
       activeModel: null,
@@ -297,7 +298,7 @@ export class BookGenerator {
             const value = await chatJson<OutlineResponse>(
               config.api,
               model,
-              outlineMessages(this.toRequest(book), book.author, context),
+              outlineMessages(this.toRequest(book), book.author, context, job.generateTitle),
               { signal, temperature: 0.9 },
             );
             const bible = normalizeBible(value.bible);
@@ -332,6 +333,9 @@ export class BookGenerator {
       const beats = this.normalizeBeats(outline.value.pages, book.pageCount);
       book = this.persist({
         ...book,
+        title: job.generateTitle
+          ? (outline.value.title?.trim().slice(0, 90) || book.idea.trim().split(/[.!?؟\n]/)[0].trim().slice(0, 90) || 'A story for you')
+          : book.title,
         outline: outline.value.outline?.trim() || book.idea || book.title,
         bible: normalizeBible(outline.value.bible),
         modelsUsed: { ...book.modelsUsed, outline: outline.model },
@@ -606,6 +610,7 @@ export class BookGenerator {
     const job: Job = {
       id: newId('regen'),
       bookId,
+      generateTitle: false,
       controller: new AbortController(),
       cancelled: false,
       activeModel: null,

@@ -5,7 +5,8 @@
 ## Features
 
 - **Kid-Friendly & Local-First (No Sign-In):** Create local profiles with just a Name, Age (1–12), and cute avatar. The child's name automatically appears as the Book Author.
-- **Chapter Books & Graphic Novels:** Choose title, optional story idea, format, genre, language (English or Arabic), age (1–12), and length (up to 25 pages).
+- **Chapter Books & Graphic Novels:** Choose a format, genre, language (English or Arabic), age (1–12), and length (up to 25 pages). Titles are optional, and Bushi can invent one for the child.
+- **Speak Your Story:** Children can dictate an idea in English or Arabic, review and edit the transcript, or type instead. Voice clips are sent to Alibaba Cloud Token Plan for transcription and are not saved by Bushi.
 - **Smart Automatic Model Routing:** Kids never see model dropdowns or API settings — the app automatically picks the best configured Alibaba models for outlining, writing, colourful cover art, and page illustrations.
 - **Muslim Kids Cultural Respect:** Ships with four built-in `SKILL.md` skills (*Muslim Kids Values & Adab*, *Age-Adaptive Writer*, *Chapter Book & Graphic Novel Pacer*, *Arabic & Tashkeel*) in `skills/`, each injected into every generation prompt.
 - **Realistic Book Reader & Full-Screen Reading Mode:** Two-page open spread with realistic page-flip animation (LTR for English, RTL for Arabic), plus a distraction-free Full-Screen Reading Mode with `A-`/`A+` font sizing and Dark Purple Cozy / Warm Cream Paper themes.
@@ -45,7 +46,7 @@ npm run icons         # regenerate icon.icns / icon.ico from build/icon.png (mac
 | Books and illustrations | `userData/library/<bookId>/book.json` + `assets/` |
 | Skills, steering commands, MCP servers, model catalog & routing | in code (`skills/`, `src/shared/catalog.ts`) |
 
-Nothing is uploaded anywhere except the Alibaba API calls needed to write and illustrate a book.
+Nothing is uploaded anywhere except the Alibaba API calls needed to transcribe an optional voice idea and to write and illustrate a book. Voice recordings are processed for transcription and are not stored by Bushi.
 
 ## Releasing Updates (Auto-Update)
 

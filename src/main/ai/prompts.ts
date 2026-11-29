@@ -36,6 +36,7 @@ export function systemPrompt(context: PromptContext): string {
 }
 
 export interface OutlineResponse {
+  title?: string;
   outline?: string;
   bible?: {
     setting?: string;
@@ -46,21 +47,22 @@ export interface OutlineResponse {
   pages?: { title?: string; beat?: string }[];
 }
 
-export function outlineMessages(request: GenerateRequest, author: string, context: PromptContext): ChatMessage[] {
+export function outlineMessages(request: GenerateRequest, author: string, context: PromptContext, generateTitle = false): ChatMessage[] {
   const style = ageStyle(request.age);
   const language = request.language === 'ar' ? 'Arabic (Modern Standard Arabic)' : 'English';
   const user = `Plan a ${request.format === 'graphic' ? 'graphic novel' : 'chapter book'} for a ${request.age}-year-old.
 
-Title: ${request.title}
+Title: ${generateTitle ? '(invent a short, delightful title that fits the story idea and genre)' : request.title}
 Author (the child): ${author}
 Genre: ${GENRE_LABELS[request.genre]} — ${genreSeed(request.genre)}
-Story idea: ${request.idea || '(invent something delightful that fits the title and genre)'}
+Story idea: ${request.idea || (generateTitle ? '(invent something delightful based on the selected genre and reader age)' : '(invent something delightful that fits the title and genre)')}
 Language for all reader-facing text: ${language}
 Exact page count: ${request.pageCount}
 Age band: ${style.band} (${style.vocabulary})
 
 Return JSON with exactly this shape:
 {
+  "title": "a short, delightful title in the story language",
   "outline": "one warm paragraph describing the whole story arc",
   "bible": {
     "setting": "where the story happens, in vivid concrete detail",
@@ -72,6 +74,7 @@ Return JSON with exactly this shape:
 }
 
 Rules:
+- If a title was supplied, preserve it exactly. Otherwise, create a short title from the child’s idea (or from your own invented story if no idea was supplied).
 - "pages" MUST contain exactly ${request.pageCount} entries, in story order.
 - 2 to 4 named characters maximum. Character descriptions must be specific enough that an artist could draw them identically on every page.
 - The palette must be bright, cheerful and high contrast.

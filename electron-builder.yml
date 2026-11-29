@@ -29,6 +29,8 @@ publish:
   releaseType: release
 
 mac:
+  extendInfo:
+    NSMicrophoneUsageDescription: Bushi Books uses the microphone to turn a child’s spoken story idea into editable text.
   icon: build/icon.icns
   category: public.app-category.education
   target:
