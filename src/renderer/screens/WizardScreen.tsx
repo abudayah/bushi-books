@@ -99,6 +99,7 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
             autoFocus
             onChange={(event) => setTitle(event.target.value)}
           />
+          <p className="mt-1 text-xs text-ink-muted">Bushi can invent a title for you, too.</p>
         </div>
 
         <div>
@@ -229,7 +230,7 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
             <button className="btn btn-ghost" onClick={onCancel} disabled={busy}>
               Back
             </button>
-            <button className="btn btn-gold" disabled={busy || !title.trim() || limitReached} onClick={() => void start()}>
+            <button className="btn btn-gold" disabled={busy || limitReached} onClick={() => void start()}>
               {busy ? 'Starting…' : '✨ Create my book'}
             </button>
           </div>
