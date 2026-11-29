@@ -71,7 +71,7 @@ function ChapterOrTextPage({
 }) {
   const paragraphs = splitParagraphs(page.text);
   return (
-    <div className={`reading-page ${dark ? 'paper-cozy' : 'paper'} ${rtl ? 'rtl-page' : ''}`} dir={rtl ? 'rtl' : 'ltr'}>
+    <div className={`reading-page ${dark ? 'paper-cozy' : 'paper'} ${rtl ? 'rtl-page' : ''}`} dir={rtl ? 'rtl' : 'ltr'} style={{ '--page-scale': fontScale } as CSSProperties}>
       <div className="reading-page-inner">
         <div className={`reading-kicker ${dark ? 'text-night-line' : 'text-purple-dark'}`}>
           {page.index === 1 ? 'Once upon a time' : `Chapter ${page.index}`}
@@ -143,7 +143,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
 
   if (layout === 'chapter-opener') {
     return (
-      <div className={`reading-page chapter-opener ${dark ? 'paper-cozy' : 'paper'}`} dir={rtl ? 'rtl' : 'ltr'}>
+      <div className={`reading-page chapter-opener ${dark ? 'paper-cozy' : 'paper'}`} dir={rtl ? 'rtl' : 'ltr'} style={{ '--page-scale': fontScale } as CSSProperties}>
         <div className="chapter-art">
           <Illustration book={book} page={page} />
         </div>
@@ -178,7 +178,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
 
   if (layout === 'comic') {
     return (
-      <div className={`comic-page ${dark ? 'paper-cozy' : 'paper'}`} dir={rtl ? 'rtl' : 'ltr'}>
+      <div className={`comic-page ${dark ? 'paper-cozy' : 'paper'}`} dir={rtl ? 'rtl' : 'ltr'} style={{ '--page-scale': fontScale } as CSSProperties}>
         {page.title ? <h3 className={`story-text comic-title ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic text-right' : ''}`}>{page.title}</h3> : null}
         <div className="comic-grid">
           {page.panels.length > 0 ? page.panels.map((panel, index) => (
@@ -205,7 +205,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
   const imageRight = layout === 'illustration-right';
   return (
     <div className={`reading-page ${dark ? 'paper-cozy' : 'paper'} ${rtl ? 'rtl-page' : ''}`} dir={rtl ? 'rtl' : 'ltr'}>
-      <div className={`reading-page-inner spread-layout ${imageRight ? 'image-right' : 'image-left'}`}>
+      <div className={`reading-page-inner spread-layout ${imageRight ? 'image-right' : 'image-left'}`} style={{ '--page-scale': fontScale } as CSSProperties}>
         <div className="story-column">
           {page.title ? <h3 className={`story-text page-title reading-heading ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic' : ''}`}>{page.title}</h3> : null}
           <div className="chapter-rule"><span>✦</span></div>
