@@ -26,12 +26,59 @@ export function FullScreenReader({
   onClose,
 }: Props) {
   const [index, setIndex] = useState(startIndex);
+  const [speaking, setSpeaking] = useState(false);
+  const [bookmarked, setBookmarked] = useState(false);
   const rtl = book.language === 'ar';
+  const bookmarkKey = `bushi-books:bookmark:${book.id}`;
 
   const step = useCallback(
     (delta: number) => setIndex((current) => Math.min(sheets.length - 1, Math.max(0, current + delta))),
     [sheets.length],
   );
+
+  useEffect(() => {
+    try {
+      setBookmarked(window.localStorage.getItem(bookmarkKey) === String(Math.floor((index - 2) / 2)));
+    } catch {
+      setBookmarked(false);
+    }
+  }, [bookmarkKey, index]);
+
+  useEffect(() => {
+    return () => window.speechSynthesis.cancel();
+  }, []);
+
+  const toggleBookmark = useCallback(() => {
+    const spread = Math.max(0, Math.floor((index - 2) / 2));
+    if (bookmarked) {
+      window.localStorage.removeItem(bookmarkKey);
+      setBookmarked(false);
+    } else {
+      window.localStorage.setItem(bookmarkKey, String(spread));
+      setBookmarked(true);
+    }
+  }, [bookmarkKey, bookmarked, index]);
+
+  const toggleReadAloud = useCallback(() => {
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    const page = sheet?.kind === 'page' ? sheet.page : null;
+    if (!page) return;
+    const text = [page.title, page.text, ...page.panels.map((panel) => [panel.speaker, panel.text, panel.caption].filter(Boolean).join(': '))]
+      .filter(Boolean)
+      .join('\n');
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = rtl ? 'ar' : 'en-US';
+    utterance.rate = 0.9;
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
+    setSpeaking(true);
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+  }, [rtl, sheet, speaking]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -69,6 +116,12 @@ export function FullScreenReader({
         <span className="hidden w-16 text-center text-xs font-bold tabular-nums sm:inline">{index + 1} / {sheets.length}</span>
         <button className={`${chrome} px-3 py-1 text-sm`} onClick={() => onFontScale(Math.min(2.2, +(fontScale + 0.15).toFixed(2)))}>
           A+
+        </button>
+        <button className={`${chrome} px-3 py-1 text-sm`} onClick={toggleBookmark} title="Bookmark current page">
+          {bookmarked ? '🔖 Saved' : '🔖 Bookmark'}
+        </button>
+        <button className={`${chrome} px-3 py-1 text-sm`} onClick={toggleReadAloud} title="Read current page aloud">
+          {speaking ? '⏹ Stop' : '🔊 Read aloud'}
         </button>
         <button className={`${chrome} px-3 py-1 text-sm`} onClick={() => onTheme(cozy ? 'paper' : 'cozy')}>
           {cozy ? '📄 Cream' : '🌙 Night'}
