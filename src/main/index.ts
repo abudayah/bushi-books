@@ -116,11 +116,11 @@ if (!gotLock) {
     registerAssetProtocol(services);
     registerIpc(services);
     session.defaultSession.setPermissionCheckHandler((webContents, permission, _origin, details) => {
-      const mediaType = (details as { mediaType?: string }).mediaType;
+      const mediaType = (details as { mediaType?: string } | undefined)?.mediaType;
       return permission === 'media' && webContents === mainWindow?.webContents && mediaType === 'audio';
     });
     session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
-      const mediaTypes = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
+      const mediaTypes = (details as { mediaTypes?: string[] } | undefined)?.mediaTypes ?? [];
       const audioOnly = mediaTypes.includes('audio') && !mediaTypes.includes('video');
       callback(permission === 'media' && webContents === mainWindow?.webContents && audioOnly);
     });
