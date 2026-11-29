@@ -777,3 +777,25 @@ body {
     transition: none !important;
   }
 }
+
+
+/* Reader progress stays deliberately quiet so it never competes with the page. */
+.reader-progress {
+  position: absolute;
+  left: 1.25rem;
+  right: 1.25rem;
+  top: 0;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(45, 27, 78, 0.12);
+}
+.reader-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #ffd147;
+  transition: width 240ms ease;
+}
+.reader-progress-fill-cozy {
+  background: #c4b5fd;
+}
