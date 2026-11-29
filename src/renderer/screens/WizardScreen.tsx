@@ -51,6 +51,8 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
   const [busy, setBusy] = useState(false);
 
   const limitReached = usage?.remaining !== null && usage?.remaining !== undefined && usage.remaining <= 0;
+  const usingGemini = config?.api.storyProvider === 'gemini';
+  const hasStoryKey = usingGemini ? Boolean(config?.api.hasGeminiApiKey) : Boolean(config?.api.hasApiKey);
 
   const start = async () => {
     if (!activeProfile) {
@@ -100,9 +102,9 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
 
   return (
     <div className="fade-in mx-auto max-w-3xl space-y-4">
-      {!config?.api.hasApiKey ? (
+      {!hasStoryKey ? (
         <div className="rounded-2xl border-2 border-ink bg-gold px-4 py-3 text-sm font-bold text-ink">
-          {t('wizard.noApiBanner')}
+          {usingGemini ? t('wizard.noGeminiKeyBanner') : t('wizard.noApiBanner')}
         </div>
       ) : null}
       {limitReached ? (
@@ -136,7 +138,8 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
               pageCount={pageCount}
               maxPages={maxPages}
               age={age}
-              hasApiKey={Boolean(config?.api.hasApiKey)}
+              hasApiKey={hasStoryKey}
+              usingGemini={usingGemini}
               onTitleChange={setTitle}
               onIdeaChange={setIdea}
               onLanguageChange={setLanguage}
@@ -148,7 +151,7 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
             <CharactersStep
               characters={characters}
               storyLanguage={language}
-              hasApiKey={Boolean(config?.api.hasApiKey)}
+              hasApiKey={hasStoryKey}
               onChange={setCharacters}
             />
           ) : step === 2 ? (
@@ -157,7 +160,7 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
               customSetting={customSetting}
               plot={plot}
               storyLanguage={language}
-              hasApiKey={Boolean(config?.api.hasApiKey)}
+              hasApiKey={hasStoryKey}
               onSettingChange={setSetting}
               onCustomSettingChange={setCustomSetting}
               onPlotChange={setPlot}

@@ -35,6 +35,11 @@ export interface PromptContext {
   mcpContext?: string;
 }
 
+/**
+ * Ordered for prefix-cache efficiency: static persona, safety guardrails, active skills,
+ * steering commands, and output rules stay identical at the top across outline -> story calls;
+ * dynamic per-book MCP reference material is appended at the very bottom.
+ */
 export function systemPrompt(context: PromptContext): string {
   const steering = context.steering
     .filter((s) => s.enabled && s.text.trim())
@@ -46,8 +51,8 @@ export function systemPrompt(context: PromptContext): string {
     GUARDRAILS,
     context.skills ? `ACTIVE SKILLS (follow them closely):\n${context.skills}` : '',
     steering ? `DAD'S STEERING COMMANDS (obey unless they break the safety rules):\n${steering}` : '',
-    context.mcpContext ? `REFERENCE MATERIAL FROM DAD'S MCP SERVERS:\n${context.mcpContext}` : '',
     'Always answer with a single valid JSON object and nothing else. No markdown fences, no commentary.',
+    context.mcpContext ? `REFERENCE MATERIAL FROM DAD'S MCP SERVERS:\n${context.mcpContext}` : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -121,18 +126,8 @@ export function outlineMessages(request: GenerateRequest, author: string, contex
     : `- Choose a deliberate "layout" for every page from: "chapter-opener", "split-left", "split-right", "top-banner".
 - Page 1 MUST use "chapter-opener". Vary "split-left", "split-right", "top-banner", and an occasional "chapter-opener" on major act turns (every 4–5 pages) — never repeat the same layout more than twice in a row.`;
 
-  const user = `Plan a ${isGraphic ? 'graphic novel' : 'chapter book'} for a ${request.age}-year-old.
-
-Title: ${titleInstruction}
-Author (the child): ${author}
-Genre: ${GENRE_LABELS[request.genre]} — ${genreSeed(request.genre)}
-Story idea: ${request.idea || (generateTitle ? '(invent something delightful based on the selected genre, setting, plot and reader age)' : '(invent something delightful that fits the title and genre)')}
-Language for all reader-facing text: ${language}
-Exact page count: ${request.pageCount}
-Age band: ${style.band} (${style.vocabulary})
-${creativeLines}
-
-Return JSON with exactly this shape:
+  // Keep static schema and craft rules at the top before dynamic book request details for prefix caching.
+  const user = `Return JSON with exactly this shape:
 {
   "title": "a short, delightful title in the story language",
   "outline": "one rich paragraph describing the whole story arc (setup, rising conflict, hero-driven climax, warm resolution)",
@@ -165,7 +160,18 @@ ${layoutRules}
 - Protagonist agency: the young hero solves the central problem through observation, courage, cleverness, and choices — adults may mentor or complicate things, never swoop in to solve the climax or wrap conflict neatly over tea.
 - The palette must be vibrant, harmonious, and high contrast.
 - Write "title", "outline", "setting", character "name"/"description", and page "title"/"beat" in ${language}. Keep "style" and every character's "visualAnchor" strictly in English.
-- Page 1 hooks the reader immediately; every middle page ends on a page-turn hook; the final page settles warmly.`;
+- Page 1 hooks the reader immediately; every middle page ends on a page-turn hook; the final page settles warmly.
+
+Book request:
+Format: ${isGraphic ? 'graphic novel' : 'chapter book'} for a ${request.age}-year-old
+Title: ${titleInstruction}
+Author (the child): ${author}
+Genre: ${GENRE_LABELS[request.genre]} — ${genreSeed(request.genre)}
+Story idea: ${request.idea || (generateTitle ? '(invent something delightful based on the selected genre, setting, plot and reader age)' : '(invent something delightful that fits the title and genre)')}
+Language for all reader-facing text: ${language}
+Exact page count: ${request.pageCount}
+Age band: ${style.band} (${style.vocabulary})
+${creativeLines}`;
   return [
     { role: 'system', content: systemPrompt(context) },
     { role: 'user', content: user },
@@ -286,8 +292,8 @@ export function storyMessages(
     : `English craft rules:
 - Use standard English double quotation marks ("...") for all dialogue — NEVER Arabic/French guillemets («...») and NEVER raw Markdown formatting like *italics* or **bold**.`;
 
-  const user = `Write pages ${startIndex} to ${startIndex + count - 1} of "${book.title}" by ${book.author}.
-
+  // Static per-book bible, craft guidance, schema, and rules stay at the top so prefix caching hits across every batch.
+  const user = `Book: "${book.title}" by ${book.author}
 Story outline: ${book.outline}
 Setting: ${book.bible.setting}${settingDesc ? ` (World theme: ${settingDesc})` : ''}
 ${plotDesc ? `Plot arc to maintain throughout the book: ${plotDesc}\n` : ''}Illustration style: ${book.bible.style}
@@ -299,19 +305,21 @@ Reader age: ${book.age} (${style.band}) — ${style.vocabulary}
 ${formatGuidance}
 ${languageCraftGuidance}
 
-Page plan:
-${beatList}
-${previousTail ? `\nThe previous page ended with:\n"${previousTail}"\nContinue smoothly without repeating that beat.` : ''}
-
 Return JSON with exactly this shape:
 ${shape}
 
 Rules:
-- "pages" MUST contain exactly ${count} entries in the exact same order as the page plan.
 - Visual-text contract: every key object, animal, prop, or landmark named in an illustrated page's text/dialogue MUST be visibly described in its "illustration" prompt.
 - Limb & framing discipline: max 1 clear drawable action per frame/panel, each character appears at most once per frame/panel (never duplicate the same character inside one frame), explicitly state hand placement when holding props, use medium/wide framing with 12–15% safe margin on all four edges so heads, hats, headscarves, and boots are never clipped.
 - Full-bleed edge-to-edge artwork: NEVER ask for borders, picture frames, colored matting, letterboxing, text, letters, speech bubbles, captions, or SFX inside the image.
-- Every non-empty "illustration" MUST be written strictly in English (use "" for text-only pages).`;
+- Every non-empty "illustration" MUST be written strictly in English (use "" for text-only pages).
+- Keep names, outfits, and colours identical to the cast list. Do not repeat the previous page's beat.
+
+Current batch: write pages ${startIndex} to ${startIndex + count - 1}. "pages" MUST contain exactly ${count} entries in the exact order below.
+
+Page plan:
+${beatList}
+${previousTail ? `\nThe previous page ended with:\n"${previousTail}"\nContinue smoothly without repeating that beat.` : ''}`;
 
   return [
     { role: 'system', content: systemPrompt(context) },

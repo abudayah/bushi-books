@@ -1,10 +1,19 @@
 import { useEffect, useState } from 'react';
-import type { ModelKind, RuntimeInfo } from '../../../shared/types';
+import type { BookGenerationUsage, ModelKind, RuntimeInfo } from '../../../shared/types';
 import { useI18n, type TranslationKey } from '../../i18n';
-import { api, errorMessage } from '../../lib/api';
+import { api, errorMessage, formatDate } from '../../lib/api';
 import { useApp } from '../../state/AppContext';
 
 const KINDS: ModelKind[] = ['text', 'image', 'audio', 'video'];
+
+function formatCount(n: number): string {
+  return n.toLocaleString();
+}
+
+function cacheRatio(entry: Pick<BookGenerationUsage, 'inputTokens' | 'cachedTokens'>): number | null {
+  if (!entry.inputTokens || !entry.cachedTokens) return null;
+  return Math.min(100, Math.round((entry.cachedTokens / entry.inputTokens) * 100));
+}
 
 export function RuntimeTab({ token }: { token: string }) {
   const { config, refreshConfig, notify } = useApp();
@@ -35,6 +44,11 @@ export function RuntimeTab({ token }: { token: string }) {
 
   if (!info) return <div className="h-40 animate-pulse rounded-2xl bg-subtle" />;
 
+  const activeProviderLabel =
+    config?.api.storyProvider === 'gemini'
+      ? t('api.provider.gemini.label')
+      : t('api.provider.alibaba.label');
+
   return (
     <div className="space-y-6">
       <section className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-300 bg-slate-50 px-4 py-3">
@@ -59,9 +73,14 @@ export function RuntimeTab({ token }: { token: string }) {
       </section>
 
       <section>
-        <h3 className="mb-3 text-sm font-extrabold uppercase tracking-wider text-ink-muted">
-          {t('runtime.routingHeading')}
-        </h3>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-extrabold uppercase tracking-wider text-ink-muted">
+            {t('runtime.routingHeading')}
+          </h3>
+          <span className={`chip ${config?.api.storyProvider === 'gemini' ? 'chip-gold' : ''}`}>
+            {t('runtime.providerBadge', { provider: activeProviderLabel })}
+          </span>
+        </div>
         <div className="space-y-2">
           {info.routing.map((route) => (
             <div key={route.task} className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-ink bg-surface px-4 py-3">
@@ -79,6 +98,88 @@ export function RuntimeTab({ token }: { token: string }) {
             </div>
           ))}
         </div>
+      </section>
+
+      <section>
+        <h3 className="mb-3 text-sm font-extrabold uppercase tracking-wider text-ink-muted">
+          {t('runtime.usageHeading')}
+        </h3>
+        {!info.recentUsage || info.recentUsage.length === 0 ? (
+          <div className="rounded-2xl border-2 border-ink bg-subtle px-4 py-3 text-xs font-semibold text-ink-muted">
+            {t('runtime.usageEmpty')}
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {(() => {
+              const totals = info.recentUsage.reduce(
+                (acc, item) => ({
+                  inputTokens: acc.inputTokens + item.inputTokens,
+                  outputTokens: acc.outputTokens + item.outputTokens,
+                  cachedTokens: acc.cachedTokens + item.cachedTokens,
+                  imageCount: acc.imageCount + item.imageCount,
+                }),
+                { inputTokens: 0, outputTokens: 0, cachedTokens: 0, imageCount: 0 },
+              );
+              const totalCachePct = cacheRatio(totals);
+              return (
+                <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-ink bg-subtle px-4 py-3 font-mono text-xs font-bold text-ink">
+                  <span className="chip chip-gold">
+                    {t('runtime.usageRecentBooks', { count: info.recentUsage.length })}
+                  </span>
+                  <span>{t('usage.in', { count: formatCount(totals.inputTokens) })}</span>
+                  <span>· {t('usage.out', { count: formatCount(totals.outputTokens) })}</span>
+                  {totals.cachedTokens > 0 ? (
+                    <span>
+                      · {t('usage.cached', { count: formatCount(totals.cachedTokens) })}
+                      {totalCachePct !== null ? ` (${t('runtime.usageCachedPct', { pct: totalCachePct })})` : ''}
+                    </span>
+                  ) : null}
+                  <span>· {t('usage.images', { count: formatCount(totals.imageCount) })}</span>
+                </div>
+              );
+            })()}
+
+            <div className="space-y-2">
+              {info.recentUsage.slice(0, 8).map((entry) => {
+                const hitPct = cacheRatio(entry);
+                return (
+                  <div
+                    key={`${entry.bookId}-${entry.completedAt}`}
+                    className="rounded-2xl border-2 border-ink bg-surface px-4 py-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-ink">
+                        <bdi>{entry.bookTitle}</bdi>
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`chip ${entry.provider === 'gemini' ? 'chip-gold' : ''}`}>
+                          {entry.provider === 'gemini'
+                            ? t('runtime.usageProviderGemini')
+                            : t('runtime.usageProviderAlibaba')}
+                        </span>
+                        <span className="text-[11px] font-semibold text-ink-muted">{formatDate(entry.completedAt)}</span>
+                      </div>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] font-semibold text-ink-muted">
+                      <span>{t('usage.in', { count: formatCount(entry.inputTokens) })}</span>
+                      <span>{t('usage.out', { count: formatCount(entry.outputTokens) })}</span>
+                      {entry.cachedTokens > 0 ? (
+                        <span className="text-[#166534]">
+                          {t('usage.cached', { count: formatCount(entry.cachedTokens) })}
+                          {hitPct !== null ? ` (${t('runtime.usageCachedPct', { pct: hitPct })})` : ''}
+                        </span>
+                      ) : null}
+                      {entry.thinkingTokens ? (
+                        <span>{t('usage.thinking', { count: formatCount(entry.thinkingTokens) })}</span>
+                      ) : null}
+                      <span>{t('usage.images', { count: formatCount(entry.imageCount) })}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       <section>

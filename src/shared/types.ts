@@ -159,12 +159,16 @@ export type RouteTask = (typeof ROUTE_TASKS)[number];
 /** Ordered model ids: first entry is the default, the rest are fallbacks. */
 export type RoutingConfig = Record<RouteTask, string[]>;
 
+export type StoryProvider = 'alibaba' | 'gemini';
+
 export interface ApiConfig {
   apiKey: string;
   baseUrl: string;
   imageApiKey: string;
   imageBaseUrl: string;
   timeoutMs: number;
+  storyProvider?: StoryProvider;
+  geminiApiKey?: string;
 }
 
 export interface SteeringCommand {
@@ -201,11 +205,29 @@ export interface Skill {
   content: string;
 }
 
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  thinkingTokens?: number;
+}
+
+export interface BookGenerationUsage extends TokenUsage {
+  bookId: string;
+  bookTitle: string;
+  provider: StoryProvider;
+  imageCount: number;
+  modelsUsed: Partial<Record<RouteTask, string>>;
+  completedAt: string;
+  status: BookStatus;
+}
+
 export interface RuntimeInfo {
   routing: { task: RouteTask; models: string[] }[];
   catalog: ModelEntry[];
   skills: Omit<Skill, 'content'>[];
   mcpServers: McpServer[];
+  recentUsage?: BookGenerationUsage[];
 }
 
 export interface AppConfig {
@@ -223,11 +245,14 @@ export interface AppConfig {
 
 /** Config shape handed to the renderer: never contains the PIN hash or raw keys. */
 export interface SafeConfig extends Omit<AppConfig, 'pin' | 'api'> {
-  api: Omit<ApiConfig, 'apiKey' | 'imageApiKey'> & {
+  api: Omit<ApiConfig, 'apiKey' | 'imageApiKey' | 'geminiApiKey'> & {
+    storyProvider: StoryProvider;
     hasApiKey: boolean;
     hasImageApiKey: boolean;
+    hasGeminiApiKey: boolean;
     apiKeyHint: string;
     imageApiKeyHint: string;
+    geminiApiKeyHint: string;
   };
   pinUpdatedAt: string;
 }
@@ -365,6 +390,7 @@ export interface DebugLogEntry {
   status: 'start' | 'ok' | 'fallback' | 'error';
   title: string;
   detail?: string;
+  usage?: TokenUsage;
 }
 
 export interface GenerationProgress {
@@ -379,6 +405,7 @@ export interface GenerationProgress {
   error: string | null;
   activeModel: string | null;
   debugLog: DebugLogEntry[];
+  usage?: TokenUsage & { imageCount: number };
 }
 
 export interface RegenerateRequest {
@@ -393,6 +420,12 @@ export interface ConnectionTestResult {
   models: string[];
   imageOk: boolean | null;
   imageMessage: string;
+}
+
+export interface GeminiTestResult {
+  ok: boolean;
+  message: string;
+  models: string[];
 }
 
 export interface PdfExportRequest {

@@ -24,6 +24,8 @@ function normalizeApi(input: unknown): ApiConfig {
     imageApiKey: typeof raw.imageApiKey === 'string' ? raw.imageApiKey.trim() : '',
     imageBaseUrl: typeof raw.imageBaseUrl === 'string' ? raw.imageBaseUrl.trim().replace(/\/+$/, '') : '',
     timeoutMs: Number.isFinite(timeout) ? Math.min(600000, Math.max(10000, Math.round(timeout))) : 180000,
+    storyProvider: raw.storyProvider === 'gemini' ? 'gemini' : 'alibaba',
+    geminiApiKey: typeof raw.geminiApiKey === 'string' ? raw.geminiApiKey.trim() : '',
   };
 }
 
@@ -79,16 +81,20 @@ function keyHint(key: string): string {
 
 export function toSafeConfig(config: AppConfig): SafeConfig {
   const { pin, api, ...rest } = config;
+  const geminiKey = api.geminiApiKey ?? '';
   return {
     ...rest,
     api: {
       baseUrl: api.baseUrl,
       imageBaseUrl: api.imageBaseUrl,
       timeoutMs: api.timeoutMs,
+      storyProvider: api.storyProvider === 'gemini' ? 'gemini' : 'alibaba',
       hasApiKey: api.apiKey.length > 0,
       hasImageApiKey: api.imageApiKey.length > 0,
+      hasGeminiApiKey: geminiKey.length > 0,
       apiKeyHint: keyHint(api.apiKey),
       imageApiKeyHint: keyHint(api.imageApiKey),
+      geminiApiKeyHint: keyHint(geminiKey),
     },
     pinUpdatedAt: pin.updatedAt,
   };
@@ -123,6 +129,10 @@ export class ConfigStore {
     const next: ApiConfig = { ...api };
     if (patch.apiKey !== undefined) next.apiKey = patch.apiKey.trim();
     if (patch.imageApiKey !== undefined) next.imageApiKey = patch.imageApiKey.trim();
+    if (patch.geminiApiKey !== undefined) next.geminiApiKey = patch.geminiApiKey.trim();
+    if (patch.storyProvider !== undefined) {
+      next.storyProvider = patch.storyProvider === 'gemini' ? 'gemini' : 'alibaba';
+    }
     if (patch.baseUrl !== undefined) next.baseUrl = trimUrl(patch.baseUrl, DEFAULT_BASE_URL);
     if (patch.imageBaseUrl !== undefined) next.imageBaseUrl = patch.imageBaseUrl.trim().replace(/\/+$/, '');
     if (patch.timeoutMs !== undefined) next.timeoutMs = patch.timeoutMs;

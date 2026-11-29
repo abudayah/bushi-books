@@ -27,6 +27,7 @@ interface Props {
   maxPages: number;
   age: number;
   hasApiKey: boolean;
+  usingGemini?: boolean;
   onTitleChange: (value: string) => void;
   onIdeaChange: (value: string) => void;
   onLanguageChange: (value: BookLanguage) => void;
@@ -44,6 +45,7 @@ export function StoryStep({
   maxPages,
   age,
   hasApiKey,
+  usingGemini = false,
   onTitleChange,
   onIdeaChange,
   onLanguageChange,
@@ -108,7 +110,9 @@ export function StoryStep({
           maxLength={400}
           onChange={(event) => onIdeaChange(event.target.value)}
         />
-        <p className="mt-2 text-xs leading-relaxed text-ink-muted">{t('voice.privacyHint')}</p>
+        <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+          {usingGemini ? t('voice.privacyHintGemini') : t('voice.privacyHint')}
+        </p>
       </div>
 
       <div className="grid gap-5 sm:grid-cols-2">
