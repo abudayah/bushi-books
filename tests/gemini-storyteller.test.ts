@@ -36,6 +36,7 @@ import { loadSkills } from '../src/main/skills';
 import { ConfigStore, defaultConfig, normalizeConfig, toSafeConfig } from '../src/main/store/configStore';
 import { LibraryStore, normalizeBook } from '../src/main/store/libraryStore';
 import { ProfileStore } from '../src/main/store/profileStore';
+import { DiagnosticsStore } from '../src/main/store/diagnosticsStore';
 import { StateStore } from '../src/main/store/stateStore';
 
 const ipcHandlers = new Map<string, (event: unknown, payload: unknown) => Promise<unknown>>();
@@ -705,6 +706,7 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
       library,
       profiles,
       state,
+      diagnostics: new DiagnosticsStore(root, config),
       emit: (progress) => events.push(progress),
     });
 
@@ -783,6 +785,7 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
       library,
       profiles,
       state: new StateStore(root),
+      diagnostics: new DiagnosticsStore(root, config),
       emit: (progress) => events.push(progress),
     });
 

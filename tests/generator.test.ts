@@ -6,6 +6,7 @@ import { BookGenerator } from '../src/main/ai/generator';
 import { ConfigStore } from '../src/main/store/configStore';
 import { LibraryStore } from '../src/main/store/libraryStore';
 import { ProfileStore } from '../src/main/store/profileStore';
+import { DiagnosticsStore } from '../src/main/store/diagnosticsStore';
 import { StateStore } from '../src/main/store/stateStore';
 import { loadSkills } from '../src/main/skills';
 import type { GenerationProgress, GenerateRequest } from '../src/shared/types';
@@ -44,6 +45,7 @@ beforeEach(() => {
     library,
     profiles,
     state: new StateStore(root),
+    diagnostics: new DiagnosticsStore(root, config),
     emit: (progress) => events.push(progress),
   });
 });

@@ -9,7 +9,10 @@ export class Updater {
   private status: UpdateStatus;
   private wired = false;
 
-  constructor(private readonly emit: (status: UpdateStatus) => void) {
+  constructor(
+    private readonly emit: (status: UpdateStatus) => void,
+    private readonly recordError: (source: string, error: unknown) => void,
+  ) {
     this.status = {
       state: app.isPackaged ? 'idle' : 'unsupported',
       currentVersion: app.getVersion(),
@@ -64,13 +67,14 @@ export class Updater {
         message: `Version ${info.version ?? ''} is ready. Restart to finish.`,
       }),
     );
-    autoUpdater.on('error', (error: Error) =>
+    autoUpdater.on('error', (error: Error) => {
+      this.recordError('updater', error);
       this.set({
         state: 'error',
         percent: 0,
         message: `Auto-update could not finish (${error.message}). You can download the new version from GitHub Releases.`,
-      }),
-    );
+      });
+    });
   }
 
   current(): UpdateStatus {
@@ -83,6 +87,7 @@ export class Updater {
     try {
       await autoUpdater.checkForUpdates();
     } catch (error) {
+      this.recordError('updater:check', error);
       this.set({
         state: 'error',
         message: `Could not reach GitHub Releases (${error instanceof Error ? error.message : String(error)}).`,

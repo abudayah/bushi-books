@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { BookGenerationUsage, ModelKind, RuntimeInfo } from '../../../shared/types';
+import type { BookGenerationUsage, DiagnosticsReport, ModelKind, RuntimeInfo } from '../../../shared/types';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { api, errorMessage, formatDate } from '../../lib/api';
 import { useApp } from '../../state/AppContext';
@@ -20,7 +20,19 @@ export function RuntimeTab({ token }: { token: string }) {
   const { t } = useI18n();
   const [info, setInfo] = useState<RuntimeInfo | null>(null);
   const [busy, setBusy] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsReport | null>(null);
+  const [diagnosticsBusy, setDiagnosticsBusy] = useState(false);
   const debugOn = config?.debugMode === true;
+
+  const loadDiagnostics = () =>
+    api
+      .invoke('diagnostics:report', { token })
+      .then(setDiagnostics)
+      .catch((error) => notify(errorMessage(error), 'bad'));
+
+  useEffect(() => {
+    void loadDiagnostics();
+  }, [token]);
 
   useEffect(() => {
     void api
@@ -39,6 +51,46 @@ export function RuntimeTab({ token }: { token: string }) {
       notify(errorMessage(error), 'bad');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const exportDiagnostics = async () => {
+    setDiagnosticsBusy(true);
+    try {
+      const result = await api.invoke('diagnostics:export', { token });
+      if (result.ok) notify(t('runtime.diagnosticsSaved'), 'good');
+      else if (!result.cancelled) notify(result.message, 'bad');
+    } catch (error) {
+      notify(errorMessage(error), 'bad');
+    } finally {
+      setDiagnosticsBusy(false);
+    }
+  };
+
+  const copyDiagnostics = async () => {
+    setDiagnosticsBusy(true);
+    try {
+      const report = await api.invoke('diagnostics:report', { token });
+      setDiagnostics(report);
+      await navigator.clipboard.writeText(report.text || t('runtime.diagnosticsEmpty'));
+      notify(t('runtime.diagnosticsCopied'), 'good');
+    } catch (error) {
+      notify(errorMessage(error), 'bad');
+    } finally {
+      setDiagnosticsBusy(false);
+    }
+  };
+
+  const clearDiagnostics = async () => {
+    setDiagnosticsBusy(true);
+    try {
+      await api.invoke('diagnostics:clear', { token });
+      await loadDiagnostics();
+      notify(t('runtime.diagnosticsCleared'), 'good');
+    } catch (error) {
+      notify(errorMessage(error), 'bad');
+    } finally {
+      setDiagnosticsBusy(false);
     }
   };
 
@@ -70,6 +122,47 @@ export function RuntimeTab({ token }: { token: string }) {
         >
           {debugOn ? t('common.on') : t('common.offUpper')}
         </button>
+      </section>
+
+      <section className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-3">
+        <p className="text-sm font-semibold text-slate-800">{t('runtime.diagnosticsTitle')}</p>
+        <p className="mt-0.5 text-xs text-slate-600">{t('runtime.diagnosticsSubtitle')}</p>
+        <p className="mt-2 text-xs font-semibold text-slate-700" role="status" aria-live="polite">
+          {diagnostics === null
+            ? t('runtime.diagnosticsLoading')
+            : diagnostics.count === 0
+              ? t('runtime.diagnosticsNone')
+              : t('runtime.diagnosticsCount', {
+                  count: diagnostics.count,
+                  when: diagnostics.lastAt ? formatDate(diagnostics.lastAt) : '—',
+                })}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-ghost px-3 py-1.5 text-xs"
+            disabled={diagnosticsBusy}
+            onClick={() => void exportDiagnostics()}
+          >
+            {t('runtime.diagnosticsExport')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost px-3 py-1.5 text-xs"
+            disabled={diagnosticsBusy}
+            onClick={() => void copyDiagnostics()}
+          >
+            {t('runtime.diagnosticsCopy')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost px-3 py-1.5 text-xs"
+            disabled={diagnosticsBusy || diagnostics?.count === 0}
+            onClick={() => void clearDiagnostics()}
+          >
+            {t('runtime.diagnosticsClear')}
+          </button>
+        </div>
       </section>
 
       <section>

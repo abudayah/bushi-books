@@ -1,7 +1,7 @@
 {
   "name": "bushi-books",
   "productName": "Bushi Books",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "Local-first illustrated storybook creator for kids, powered by Alibaba Token Plan models.",
   "private": true,
   "main": "dist-electron/main.js",
