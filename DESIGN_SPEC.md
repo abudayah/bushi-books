@@ -1,6 +1,6 @@
 # Bushi Books — Exact 2D Cartoon Design Specification
 
-> **Strict Implementation Contract:** Follow every hex color, border, shadow, radius, spacing, font, and layout rule in this document **verbatim**. Do not substitute dark backgrounds, gradients, blur/glass effects, or neon glows.
+> **Design Reference & Token Guide:** Follow these hex colors, borders, shadows, radii, spacing, fonts, and layout rules as the baseline visual language for the **Classic** theme. The app also supports additional light-canvas themes (**Ocean**, **Forest**, **Sunset**, **Lavender**) via CSS custom properties in `src/renderer/styles.css`, and Full-Screen Reading Mode provides a **Cozy Night** toggle. Avoid arbitrary un-themed dark backgrounds, gradients, blur/glass effects, or neon glows.
 
 ---
 
@@ -113,6 +113,6 @@
   - On wide viewports (`lg:`), display illustration and story text **side-by-side** in Full-Screen Mode so text is big, airy, and requires **zero scrolling**!
   - Fix RTL arrows: Left = Next (`disabled={index >= sheets.length - 1}`), Right = Previous (`disabled={index === 0}`).
 
-### 5.5 Slim Dad Settings (`DadSettings.tsx`, PIN `1308`)
+### 5.5 Dad Settings (`DadSettings.tsx`)
 - Same cheerful light 2D cartoon card style (white card, `#2D1B4E` outlines, chunky 2D PIN pad keys that press down!).
-- Keep the slim 3 tabs (**API & Endpoints** with Region presets Singapore / US East / Beijing / Frankfurt, **Safety & Limits**, **Updates**).
+- Five tabs: **Appearance** (open to kids for theme and UI language), plus PIN-locked **API & Endpoints** (with Region presets Singapore / US East / Beijing / Frankfurt), **Safety & Limits**, **Updates**, and **Under the Hood** (Runtime & Diagnostics).

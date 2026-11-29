@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { PinPad } from '../components/PinPad';
+import { PinSetupModal } from '../components/PinSetupModal';
 import { useI18n, type TranslationKey } from '../i18n';
 import { api, errorMessage } from '../lib/api';
 import { useApp } from '../state/AppContext';
@@ -110,23 +111,34 @@ export function DadSettings({ onBack }: Props) {
         ) : null}
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {TABS.map((option) => (
-          <button
-            key={option.id}
-            onClick={() => setTab(option.id)}
-            className={`btn ${tab === option.id ? 'btn-primary' : 'btn-ghost'}`}
-          >
-            <span>{option.icon}</span>
-            {t(option.labelKey as TranslationKey)}
-            {option.dadOnly && !token ? <span aria-hidden="true" className="text-xs opacity-75">🔒</span> : null}
-          </button>
-        ))}
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap gap-2">
+          {TABS.map((option) => (
+            <button
+              key={option.id}
+              onClick={() => setTab(option.id)}
+              className={`btn ${tab === option.id ? 'btn-primary' : 'btn-ghost'}`}
+            >
+              <span>{option.icon}</span>
+              {t(option.labelKey as TranslationKey)}
+              {option.dadOnly && !token ? <span aria-hidden="true" className="text-xs opacity-75">🔒</span> : null}
+            </button>
+          ))}
+        </div>
+        {!token ? <p className="text-xs font-semibold text-ink-muted">{t('settings.lockExplanation')}</p> : null}
       </div>
 
       <div className="card p-6">
         {tab === 'appearance' ? (
           <AppearanceTab />
+        ) : needsPin && !config.hasPin ? (
+          <PinSetupModal
+            onComplete={async (newToken) => {
+              if (newToken) setToken(newToken);
+              await refreshConfig();
+              notify(t('pinSetup.savedToast'), 'good');
+            }}
+          />
         ) : needsPin ? (
           <div className="mx-auto max-w-md space-y-5 py-4 text-center">
             <img src="./icon.png" alt="Bushi" className="mx-auto h-16 w-16 rounded-2xl border-2 border-ink shadow-ink-sm" />

@@ -1,8 +1,42 @@
 import { BrowserWindow, dialog } from 'electron';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { ASSET_SCHEME } from '../../shared/ipc';
 import type { PdfExportRequest, PdfExportResult } from '../../shared/types';
+import { downscaleImageForPdf } from '../ai/imageClient';
 import type { LibraryStore } from '../store/libraryStore';
+
+const BIDI_CONTROL_RE = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const WINDOWS_RESERVED_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
+/** Section 6.6: Bidi-safe and Windows-safe PDF filename sanitisation. */
+export function sanitizePdfFilename(title: string): string {
+  const cleaned = title
+    .replace(BIDI_CONTROL_RE, '')
+    .replace(/[<>:"/\\|?*]/g, ' ')
+    .replace(/[^\p{L}\p{N} _-]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/g, '')
+    .slice(0, 80)
+    .trim();
+
+  if (!cleaned || WINDOWS_RESERVED_RE.test(cleaned)) {
+    return 'Bushi Book.pdf';
+  }
+  return `${cleaned}.pdf`;
+}
+
+/** S5: Reads and downscales a library image to print resolution for PDF embedding. */
+export function readDownscaledPdfImage(library: LibraryStore, bookId: string, relativeFile: string): Buffer | null {
+  try {
+    const fullPath = library.assetPath(bookId, relativeFile);
+    const raw = readFileSync(fullPath);
+    if (relativeFile.toLowerCase().endsWith('.svg')) return raw;
+    return downscaleImageForPdf(raw);
+  } catch {
+    return null;
+  }
+}
 
 export function printUrl(bookId: string): string {
   return `${ASSET_SCHEME}://app/print/${encodeURIComponent(bookId)}.html`;
@@ -31,7 +65,7 @@ export async function exportBookPdf(
 
   let destination = request.destination;
   if (!destination) {
-    const suggested = `${book.title.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'Bushi Book'}.pdf`;
+    const suggested = sanitizePdfFilename(book.title);
     const options = {
       title: 'Save your book as PDF',
       defaultPath: suggested,
@@ -48,11 +82,23 @@ export async function exportBookPdf(
     show: false,
     width: 1000,
     height: 1400,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, offscreen: false },
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      offscreen: false,
+    },
+  });
+
+  const allowedUrl = printUrl(book.id);
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event, url) => {
+    if (url !== allowedUrl) event.preventDefault();
   });
 
   try {
-    await window.loadURL(printUrl(book.id));
+    await window.loadURL(allowedUrl);
     await waitForImages(window);
     const data = await window.webContents.printToPDF({
       printBackground: true,

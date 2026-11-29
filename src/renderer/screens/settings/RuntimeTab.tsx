@@ -22,6 +22,7 @@ export function RuntimeTab({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsReport | null>(null);
   const [diagnosticsBusy, setDiagnosticsBusy] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
   const debugOn = config?.debugMode === true;
 
   const loadDiagnostics = () =>
@@ -94,6 +95,32 @@ export function RuntimeTab({ token }: { token: string }) {
     }
   };
 
+  const exportBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const result = await api.invoke('library:exportBackup', { token });
+      if (result.ok) notify(result.message, 'good');
+      else if (!result.cancelled) notify(result.message, 'bad');
+    } catch (error) {
+      notify(errorMessage(error), 'bad');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const importBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const result = await api.invoke('library:importBackup', { token });
+      if (result.ok) notify(result.message, 'good');
+      else if (!result.cancelled) notify(result.message, 'bad');
+    } catch (error) {
+      notify(errorMessage(error), 'bad');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   if (!info) return <div className="h-40 animate-pulse rounded-2xl bg-subtle" />;
 
   const activeProviderLabel =
@@ -161,6 +188,29 @@ export function RuntimeTab({ token }: { token: string }) {
             onClick={() => void clearDiagnostics()}
           >
             {t('runtime.diagnosticsClear')}
+          </button>
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-3">
+        <p className="text-sm font-semibold text-slate-800">{t('runtime.backupTitle')}</p>
+        <p className="mt-0.5 text-xs text-slate-600">{t('runtime.backupSubtitle')}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-ghost px-3 py-1.5 text-xs"
+            disabled={backupBusy}
+            onClick={() => void exportBackup()}
+          >
+            {backupBusy ? t('runtime.backupBusy') : t('runtime.backupExport')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost px-3 py-1.5 text-xs"
+            disabled={backupBusy}
+            onClick={() => void importBackup()}
+          >
+            {t('runtime.backupImport')}
           </button>
         </div>
       </section>

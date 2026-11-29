@@ -52,6 +52,7 @@ export interface TextCallOptions {
   thinkingBudget?: number;
   thinkingTask?: GeminiThinkingTask;
   routeContext?: StoryRouteContext;
+  retries?: number;
   onUsage?: (usage: TokenUsage) => void;
 }
 
@@ -220,7 +221,7 @@ export async function chat(
           },
           body: JSON.stringify(body),
         },
-        { timeoutMs: api.timeoutMs, signal: options.signal },
+        { timeoutMs: api.timeoutMs, signal: options.signal, retries: options.retries },
       );
     } catch (error) {
       if (options.signal?.aborted) throw error;
@@ -265,14 +266,50 @@ export async function chat(
   return content;
 }
 
+export interface JsonCallOptions<T> extends TextCallOptions {
+  /** Optional runtime schema validator; triggers one repair retry on failure. */
+  validate?: (value: unknown) => value is T;
+  /** Disable the automatic one-shot repair retry if needed. */
+  repairRetry?: boolean;
+}
+
 export async function chatJson<T>(
   api: ApiConfig,
   model: string,
   messages: ChatMessage[],
-  options: TextCallOptions = {},
+  options: JsonCallOptions<T> = {},
 ): Promise<T> {
+  const parseAndValidate = (raw: string): T => {
+    const parsed = extractJson<unknown>(raw);
+    if (options.validate && !options.validate(parsed)) {
+      throw new Error('The model returned JSON that did not match the expected schema.');
+    }
+    return parsed as T;
+  };
+
   const content = await chat(api, model, messages, { ...options, jsonMode: true });
-  return extractJson<T>(content);
+  try {
+    return parseAndValidate(content);
+  } catch (firstError) {
+    if (options.repairRetry === false || options.signal?.aborted) {
+      throw firstError;
+    }
+    const repairMessages: ChatMessage[] = [
+      ...messages,
+      { role: 'assistant', content: content.slice(0, 4000) },
+      {
+        role: 'user',
+        content:
+          'Your previous response was not valid JSON matching the required schema. Return ONLY a single valid JSON object matching the exact schema, with no markdown fences and no commentary.',
+      },
+    ];
+    const repaired = await chat(api, model, repairMessages, {
+      ...options,
+      temperature: 0,
+      jsonMode: true,
+    });
+    return parseAndValidate(repaired);
+  }
 }
 
 interface ModelList {

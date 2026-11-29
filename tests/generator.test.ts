@@ -104,6 +104,8 @@ describe('BookGenerator lifecycle', () => {
   it('rejects regenerating a book or page that does not exist', async () => {
     await expect(generator.regenerate('missing', null)).rejects.toThrow(/not in the library/);
     const { bookId } = generator.start(request());
+    await expect(generator.regenerate(bookId, 99)).rejects.toThrow(/already|finish/i);
+    await settle();
     await expect(generator.regenerate(bookId, 99)).rejects.toThrow(/page does not exist/);
   });
 });

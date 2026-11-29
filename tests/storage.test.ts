@@ -188,13 +188,16 @@ describe('ConfigStore', () => {
     expect(existsSync(join(root, 'config.json'))).toBe(true);
   });
 
-  it('never exposes the PIN hash or raw keys to the renderer', () => {
+  it('never exposes the PIN hash or raw keys to the renderer', async () => {
+    const { hashPin } = await import('../src/main/security/pin');
     const store = new ConfigStore(root);
+    store.save({ ...store.load(), pin: hashPin('4271') });
     store.update({ api: { apiKey: 'sk-secret-value-1234' } });
     const safe = toSafeConfig(store.load());
     const serialized = JSON.stringify(safe);
     expect(serialized).not.toContain('sk-secret-value-1234');
-    expect(serialized).not.toContain(store.load().pin.hash);
+    expect(serialized).not.toContain(store.load().pin!.hash);
+    expect(safe.hasPin).toBe(true);
     expect(safe.api.hasApiKey).toBe(true);
     expect(safe.api.apiKeyHint).toBe('••••1234');
   });
@@ -261,5 +264,84 @@ describe('LibraryStore starter books', () => {
     expect(forAnyKid.some((b) => b.id === 'starter-1' && b.bundled === true)).toBe(true);
     expect(() => lib.remove('starter-1')).toThrow(/cannot be deleted/i);
     expect(lib.get('starter-1')).not.toBeNull();
+  });
+});
+
+describe('Security, durability, migrations, trash, and backup', () => {
+  it('recovers from .bak when the primary JSON file is corrupt', async () => {
+    const { readJson, writeJson } = await import('../src/main/store/json');
+    const file = join(root, 'sample.json');
+    writeJson(file, { ok: 1 });
+    writeJson(file, { ok: 2 });
+    expect(existsSync(`${file}.bak`)).toBe(true);
+    writeFileSync(file, '{corrupt', 'utf8');
+    expect(readJson(file, { ok: 0 })).toEqual({ ok: 1 });
+  });
+
+  it('surfaces a friendly message on ENOSPC errors', async () => {
+    const { friendlyDiskError } = await import('../src/main/store/json');
+    const err = Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    expect(friendlyDiskError(err).message).toMatch(/disk is full/i);
+  });
+
+  it('encrypts API keys at rest with safeStorage and migrates plaintext keys', () => {
+    const mockAdapter = {
+      isEncryptionAvailable: () => true,
+      encryptString: (plain: string) => Buffer.from(`enc:${plain}`, 'utf8'),
+      decryptString: (buf: Buffer) => buf.toString('utf8').replace(/^enc:/, ''),
+    };
+    writeFileSync(
+      join(root, 'config.json'),
+      JSON.stringify({ version: 2, api: { apiKey: 'sk-plain-1234' } }),
+      'utf8',
+    );
+    const store = new ConfigStore(root, mockAdapter);
+    const loaded = store.load();
+    expect(loaded.api.apiKey).toBe('sk-plain-1234');
+    expect(loaded.schemaVersion).toBe(2);
+    const onDisk = JSON.parse(readFileSync(store.file, 'utf8')) as { api: { apiKey: string } };
+    expect(onDisk.api.apiKey.startsWith('safe:')).toBe(true);
+    expect(onDisk.api.apiKey).not.toContain('sk-plain-1234');
+  });
+
+  it('migrates legacy array profiles.json to schemaVersion 1', () => {
+    writeFileSync(
+      join(root, 'profiles.json'),
+      JSON.stringify([{ id: 'kid_1', name: 'Zayd', age: 6, avatar: '🦊', createdAt: '2026-01-01T00:00:00Z' }]),
+      'utf8',
+    );
+    const store = new ProfileStore(root);
+    expect(store.list()).toHaveLength(1);
+    const onDisk = JSON.parse(readFileSync(store.file, 'utf8')) as { schemaVersion: number; profiles: unknown[] };
+    expect(onDisk.schemaVersion).toBe(1);
+    expect(onDisk.profiles).toHaveLength(1);
+  });
+
+  it('soft-deletes books into .trash, enforces owner/PIN check, and purges after 7 days', () => {
+    const lib = new LibraryStore(root);
+    lib.save(sampleBook('b-owned', 'kid_1'));
+    expect(() => lib.remove('b-owned', { activeProfileId: 'kid_2', hasPinToken: false })).toThrow(/owner|PIN/i);
+    expect(lib.get('b-owned')).not.toBeNull();
+
+    lib.remove('b-owned', { activeProfileId: 'kid_1', hasPinToken: false });
+    expect(lib.get('b-owned')).toBeNull();
+    expect(existsSync(lib.trashDir)).toBe(true);
+
+    // Purges entries older than 7 days
+    const future = Date.now() + 8 * 24 * 60 * 60 * 1000;
+    expect(lib.purgeExpiredTrash(future)).toBe(1);
+  });
+
+  it('exports and imports a library backup folder', () => {
+    const lib = new LibraryStore(root);
+    lib.save(sampleBook('b-backup-1', 'kid_1'));
+    const backupDir = join(root, 'my-backup');
+    const exported = lib.exportBackup(backupDir);
+    expect(exported.bookCount).toBe(1);
+
+    const destLib = new LibraryStore(join(root, 'restored-root'));
+    const imported = destLib.importBackup(backupDir);
+    expect(imported.imported).toBe(1);
+    expect(destLib.get('b-backup-1')?.title).toBe('The Moon That Forgot to Sleep');
   });
 });

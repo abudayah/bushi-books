@@ -1,9 +1,9 @@
-import { createRequire } from 'node:module';
 import { ASPECT_DIMENSIONS, sizeForAspect } from '../../shared/limits';
 import type { ApiConfig, ImageAspect } from '../../shared/types';
 import { HttpError, httpBuffer, httpJson } from './http';
+import { createCoverThumbnail, downscaleImageForPdf, loadNativeImage, type NativeImage, type NativeImageModule } from './imageCodec';
 
-export { ASPECT_DIMENSIONS, sizeForAspect };
+export { ASPECT_DIMENSIONS, createCoverThumbnail, downscaleImageForPdf, sizeForAspect, type NativeImage, type NativeImageModule };
 
 export type ImageTransportName = 'openai' | 'dashscope-multimodal' | 'dashscope-text2image';
 
@@ -14,10 +14,14 @@ export interface GeneratedImage {
   transport: ImageTransportName;
 }
 
+export const DEFAULT_NEGATIVE_PROMPT =
+  'text, letters, words, Arabic script, English text, numbers, signs, labels, writing, typography, watermark, signature, speech bubbles, captions, borders, frames, immodest clothing, prophets, religious figures';
+
 export interface ImageCallOptions {
   signal?: AbortSignal;
   size?: string;
   aspect?: ImageAspect;
+  negativePrompt?: string;
 }
 
 export function imageApiKey(api: ApiConfig): string {
@@ -69,39 +73,12 @@ function resolvedSize(options: ImageCallOptions, fallback: string): string {
   return fallback;
 }
 
-interface NativeImage {
-  isEmpty(): boolean;
-  toJPEG(quality: number): Buffer;
-}
-
-interface NativeImageModule {
-  createFromBuffer(buffer: Buffer): NativeImage;
-}
-
-let nativeImageModule: NativeImageModule | null | undefined;
-
-/** Only Electron ships an image codec; under Vitest/Node the original bytes are kept. */
-function loadNativeImage(): NativeImageModule | null {
-  if (nativeImageModule !== undefined) return nativeImageModule;
-  nativeImageModule = null;
-  if (!process.versions.electron) return nativeImageModule;
-  try {
-    const require = createRequire(process.execPath);
-    const loaded = require('electron') as { nativeImage?: NativeImageModule };
-    if (typeof loaded.nativeImage?.createFromBuffer === 'function') nativeImageModule = loaded.nativeImage;
-  } catch {
-    nativeImageModule = null;
-  }
-  return nativeImageModule;
-}
-
 /** 2K PNGs make a 4-page PDF ~36 MB; a quality-88 JPEG keeps the whole book in a few MB. */
-export function compressImage(image: GeneratedImage): GeneratedImage {
+export function compressImage(image: GeneratedImage, codec: NativeImageModule | null = loadNativeImage()): GeneratedImage {
   if (image.ext === 'jpg') return image;
-  const nativeImage = loadNativeImage();
-  if (!nativeImage) return image;
+  if (!codec) return image;
   try {
-    const decoded = nativeImage.createFromBuffer(image.buffer);
+    const decoded = codec.createFromBuffer(image.buffer);
     if (decoded.isEmpty()) return image;
     const jpeg = decoded.toJPEG(88);
     if (jpeg.length === 0 || jpeg.length >= image.buffer.length) return image;
@@ -228,6 +205,7 @@ async function requestDashscopeMultimodal(
   model: string,
   prompt: string,
   size: string,
+  negativePrompt: string,
   signal?: AbortSignal,
 ): Promise<GeneratedImage> {
   const data = await httpJson<MultimodalResponse>(
@@ -241,10 +219,10 @@ async function requestDashscopeMultimodal(
       body: JSON.stringify({
         model,
         input: { messages: [{ role: 'user', content: [{ text: prompt }] }] },
-        parameters: { size, n: 1, watermark: false },
+        parameters: { size, n: 1, watermark: false, negative_prompt: negativePrompt },
       }),
     },
-    { timeoutMs: api.timeoutMs, signal },
+    { timeoutMs: api.timeoutMs, signal, retries: 1 },
   );
   if (data.code) throw new Error(`${data.code}: ${data.message ?? 'image generation failed'}`);
   const url =
@@ -262,11 +240,12 @@ async function viaDashscopeMultimodal(
   options: ImageCallOptions,
 ): Promise<GeneratedImage> {
   const initialSize = dashscopeSize(resolvedSize(options, '1K'));
+  const negativePrompt = options.negativePrompt ?? DEFAULT_NEGATIVE_PROMPT;
   try {
-    return await requestDashscopeMultimodal(api, model, prompt, initialSize, options.signal);
+    return await requestDashscopeMultimodal(api, model, prompt, initialSize, negativePrompt, options.signal);
   } catch (error) {
     if (options.signal?.aborted || !isSizeRejection(error) || initialSize === '1K') throw error;
-    return await requestDashscopeMultimodal(api, model, prompt, '1K', options.signal);
+    return await requestDashscopeMultimodal(api, model, prompt, '1K', negativePrompt, options.signal);
   }
 }
 
@@ -304,10 +283,16 @@ async function viaDashscopeText2Image(
       body: JSON.stringify({
         model,
         input: { prompt },
-        parameters: { size, n: 1, prompt_extend: true, watermark: false },
+        parameters: {
+          size,
+          n: 1,
+          prompt_extend: true,
+          watermark: false,
+          negative_prompt: options.negativePrompt ?? DEFAULT_NEGATIVE_PROMPT,
+        },
       }),
     },
-    { timeoutMs: api.timeoutMs, signal: options.signal },
+    { timeoutMs: api.timeoutMs, signal: options.signal, retries: 1 },
   );
   if (created.code) throw new Error(`${created.code}: ${created.message ?? 'image task failed'}`);
   const taskId = created.output?.task_id;

@@ -12,6 +12,15 @@ export function summaryCoverUrl(summary: BookSummary): string | null {
   return summary.coverFile ? assetUrl(summary.id, summary.coverFile) : null;
 }
 
+export function summaryCoverThumbUrl(summary: BookSummary): string | null {
+  const thumb = (summary as BookSummary & { coverThumbFile?: string | null }).coverThumbFile;
+  return thumb ? assetUrl(summary.id, thumb) : null;
+}
+
+export function formatNumber(value: number, lang: 'en' | 'ar' = 'en'): string {
+  return new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-arab' : 'en-US', { useGrouping: false }).format(value);
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

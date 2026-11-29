@@ -83,6 +83,7 @@ beforeEach(() => {
     state: new StateStore(root),
     diagnostics,
     emit: (progress) => events.push(progress),
+    safetyCheck: false,
   });
   config.update({ api: { apiKey: TEXT_KEY, imageApiKey: IMAGE_KEY } });
   chatJsonMock.mockReset();

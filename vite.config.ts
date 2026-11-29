@@ -15,7 +15,7 @@ export default defineConfig({
   build: {
     outDir,
     emptyOutDir: true,
-    target: 'chrome130',
+    target: 'chrome140',
     sourcemap: true,
   },
   server: {

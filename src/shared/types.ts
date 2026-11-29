@@ -192,6 +192,8 @@ export interface ApiConfig {
   ttsTone?: TtsTone;
   ttsCustomDirection?: string;
   ttsSpeed?: TtsSpeed;
+  /** M7 privacy minimisation: false by default so child's real name and exact age stay out of prompts unless opted in. */
+  includeChildDetailsInPrompts?: boolean;
 }
 
 export interface SteeringCommand {
@@ -218,6 +220,7 @@ export interface PinRecord {
   salt: string;
   hash: string;
   updatedAt: string;
+  algo?: 'scrypt' | 'sha256';
 }
 
 export interface Skill {
@@ -254,8 +257,9 @@ export interface RuntimeInfo {
 }
 
 export interface AppConfig {
+  schemaVersion?: number;
   version: number;
-  pin: PinRecord;
+  pin: PinRecord | null;
   api: ApiConfig;
   limits: Limits;
   /** Dad-only live telemetry; PIN-gated, off by default so kids never see it. */
@@ -283,7 +287,8 @@ export interface SafeConfig extends Omit<AppConfig, 'pin' | 'api'> {
     imageApiKeyHint: string;
     geminiApiKeyHint: string;
   };
-  pinUpdatedAt: string;
+  hasPin: boolean;
+  pinUpdatedAt: string | null;
 }
 
 export interface CharacterNote {
@@ -304,6 +309,7 @@ export type ImageSource = 'ai' | 'placeholder' | 'none';
 
 export interface BookImage {
   file: string | null;
+  thumbFile?: string | null;
   prompt: string;
   source: ImageSource;
   model: string | null;
@@ -336,6 +342,7 @@ export interface PlannedBeat {
 }
 
 export interface Book {
+  schemaVersion?: number;
   id: string;
   profileId: string;
   title: string;
@@ -386,6 +393,7 @@ export interface BookSummary {
   createdAt: string;
   updatedAt: string;
   coverFile: string | null;
+  coverThumbFile?: string | null;
   coverSource: ImageSource;
 }
 
@@ -477,6 +485,8 @@ export interface RegenerateRequest {
   bookId: string;
   /** null regenerates the cover, otherwise the 1-based page index. */
   pageIndex: number | null;
+  /** Optional flag/reason when triggered from "Something looks wrong". */
+  reason?: string;
 }
 
 export interface ConnectionTestResult {

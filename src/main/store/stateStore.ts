@@ -3,15 +3,24 @@ import type { BookGenerationUsage, DailyUsage } from '../../shared/types';
 import { readJson, writeJson } from './json';
 
 const MAX_USAGE_HISTORY = 20;
+export const STATE_SCHEMA_VERSION = 1;
 
 interface State {
+  schemaVersion: number;
   activeProfileId: string | null;
   usage: { day: string; count: number };
   recentUsage: BookGenerationUsage[];
 }
 
+export function localDateKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localDateKey();
 }
 
 function normalizeUsageEntry(raw: unknown): BookGenerationUsage | null {
@@ -50,10 +59,12 @@ export class StateStore {
   private load(): State {
     if (this.cache) return this.cache;
     const stored = readJson<Partial<State> | null>(this.file, null);
+    const hadCurrentSchema = stored?.schemaVersion === STATE_SCHEMA_VERSION;
     const recentUsage = Array.isArray(stored?.recentUsage)
       ? stored.recentUsage.map(normalizeUsageEntry).filter((entry): entry is BookGenerationUsage => entry !== null).slice(0, MAX_USAGE_HISTORY)
       : [];
     this.cache = {
+      schemaVersion: STATE_SCHEMA_VERSION,
       activeProfileId: typeof stored?.activeProfileId === 'string' ? stored.activeProfileId : null,
       usage:
         stored?.usage && typeof stored.usage.day === 'string'
@@ -61,12 +72,15 @@ export class StateStore {
           : { day: today(), count: 0 },
       recentUsage,
     };
+    if (stored !== null && !hadCurrentSchema) {
+      writeJson(this.file, this.cache);
+    }
     return this.cache;
   }
 
   private persist(state: State): void {
-    this.cache = state;
-    writeJson(this.file, state);
+    this.cache = { ...state, schemaVersion: STATE_SCHEMA_VERSION };
+    writeJson(this.file, this.cache);
   }
 
   activeProfileId(): string | null {

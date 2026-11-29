@@ -3,8 +3,9 @@ import { formatShort } from '../../shared/limits';
 import type { BookSummary } from '../../shared/types';
 import { BookCover } from '../components/BookCover';
 import { Modal } from '../components/Modal';
+import { PinPad } from '../components/PinPad';
 import { useI18n, type TranslationKey } from '../i18n';
-import { api, errorMessage, formatDate, summaryCoverUrl } from '../lib/api';
+import { api, errorMessage, formatDate, formatNumber, summaryCoverThumbUrl, summaryCoverUrl } from '../lib/api';
 import { useApp } from '../state/AppContext';
 
 interface Props {
@@ -21,6 +22,8 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
   const [scope, setScope] = useState<'mine' | 'all'>('mine');
   const [loading, setLoading] = useState(true);
   const [pendingDelete, setPendingDelete] = useState<BookSummary | null>(null);
+  const [deletePinError, setDeletePinError] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -65,15 +68,46 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
     }
   };
 
+  const closeDeleteModal = () => {
+    setPendingDelete(null);
+    setDeletePinError('');
+    setDeleteBusy(false);
+  };
+
   const confirmDelete = async () => {
     if (!pendingDelete) return;
+    setDeleteBusy(true);
     try {
       await api.invoke('library:remove', { id: pendingDelete.id });
-      setPendingDelete(null);
+      closeDeleteModal();
       notify(t('library.toastDeleted'), 'info');
       await load();
     } catch (error) {
       notify(errorMessage(error), 'bad');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const confirmDeleteWithPin = async (pin: string) => {
+    if (!pendingDelete) return;
+    setDeleteBusy(true);
+    setDeletePinError('');
+    try {
+      const check = await api.invoke('pin:verify', { pin });
+      if (!check.ok || !check.token) {
+        setDeletePinError(check.message);
+        return;
+      }
+      void api.invoke('pin:lock', { token: check.token });
+      await api.invoke('library:remove', { id: pendingDelete.id });
+      closeDeleteModal();
+      notify(t('library.toastDeleted'), 'info');
+      await load();
+    } catch (error) {
+      setDeletePinError(errorMessage(error));
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -131,75 +165,91 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
               </span>
             </button>
 
-            {books.map((book) => (
-              <div key={book.id} className="group flex flex-col">
-                <BookCover src={summaryCoverUrl(book)} title={book.title} onOpen={() => onOpen(book.id)} />
-                <div className="mt-4 px-1 text-center">
-                  <p
-                    className={`story-text line-clamp-2 text-sm font-bold text-ink ${book.language === 'ar' ? 'arabic' : ''}`}
-                    dir={book.language === 'ar' ? 'rtl' : 'ltr'}
-                  >
-                    {book.title}
-                  </p>
-                  <p className="mt-0.5 text-[11px] font-semibold text-ink-muted">
-                    {t('library.byAuthor', { author: book.author })} · {t('library.ageShort', { age: book.age })} ·{' '}
-                    {t('library.pagesShort', { count: book.pageCount })} · {formatShort(book.format, lang)} ·{' '}
-                    {book.language === 'ar' ? 'AR' : 'EN'}
-                  </p>
-                  <p className="mt-0.5 text-[10px] font-medium text-ink-muted/80">
-                    {book.bundled ? `${t('library.starter')} · ` : ''}
-                    {t(`genre.${book.genre}` as TranslationKey)} · {formatDate(book.createdAt, lang)}
-                    {book.status !== 'complete'
-                      ? ` · ${
-                          book.status === 'generating'
-                            ? t('library.statusWriting')
-                            : book.status === 'cancelled'
-                              ? t('library.statusStopped')
-                              : t('library.statusRetry')
-                        }`
-                      : ''}
-                  </p>
-                  <div className="mt-2 flex items-center justify-center gap-1 opacity-75 transition group-hover:opacity-100">
-                    {book.status === 'failed' || book.status === 'cancelled' ? (
-                      <button
-                        className="btn btn-primary px-2.5 py-1 text-[11px]"
-                        title={t('library.retryBook')}
-                        onClick={() => onRetry(book.id)}
-                      >
-                        {t('progress.retry')}
-                      </button>
+            {books.map((book) => {
+              const isOwner = !book.profileId || book.profileId === activeProfileId;
+              const pageLabel = t('library.pagesShort', { count: formatNumber(book.pageCount, lang) });
+              const langLabel = book.language === 'ar' ? t('library.languageArabic') : t('library.languageEnglish');
+              const unfinished = book.status !== 'complete';
+              return (
+                <div key={book.id} className="group flex flex-col">
+                  <BookCover
+                    src={summaryCoverUrl(book)}
+                    thumbSrc={summaryCoverThumbUrl(book)}
+                    title={book.title}
+                    onOpen={() => onOpen(book.id)}
+                  />
+                  <div className="mt-4 px-1 text-center">
+                    {unfinished ? (
+                      <div className="mb-1.5 flex justify-center">
+                        <span className="chip chip-gold text-[10px]">
+                          {book.status === 'generating' ? t('library.statusWriting') : t('library.unfinishedBadge')}
+                        </span>
+                      </div>
                     ) : null}
-                    <button className="btn btn-primary px-2.5 py-1 text-[11px]" onClick={() => onOpen(book.id)}>
-                      {t('library.read')}
-                    </button>
-                    <button
-                      className="btn btn-gold px-2 py-1 text-[11px]"
-                      title={t('library.downloadPdf')}
-                      disabled={exporting === book.id}
-                      onClick={() => void exportPdf(book)}
+                    <p
+                      className={`story-text line-clamp-2 text-sm font-bold text-ink ${book.language === 'ar' ? 'arabic' : ''}`}
+                      dir="auto"
                     >
-                      {exporting === book.id ? '…' : t('library.pdf')}
-                    </button>
-                    <button
-                      className={`btn px-2 py-1 text-[11px] ${book.favorite ? 'btn-gold' : 'btn-ghost'}`}
-                      title={t('library.favourite')}
-                      onClick={() => void toggleFavorite(book)}
-                    >
-                      {book.favorite ? '★' : '☆'}
-                    </button>
-                    {!book.bundled ? (
-                      <button
-                        className="btn btn-danger px-2 py-1 text-[11px]"
-                        title={t('common.delete')}
-                        onClick={() => setPendingDelete(book)}
-                      >
-                        🗑
+                      {book.title}
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-semibold text-ink-muted">
+                      {t('library.byAuthor', { author: book.author })} ·{' '}
+                      {t('library.ageShort', { age: formatNumber(book.age, lang) })} ·{' '}
+                      <span aria-hidden="true">📄</span> {pageLabel} · {formatShort(book.format, lang)} · {langLabel}
+                    </p>
+                    <p className="mt-0.5 text-[10px] font-medium text-ink-muted/80">
+                      {book.bundled ? `${t('library.starter')} · ` : ''}
+                      {t(`genre.${book.genre}` as TranslationKey)} · {formatDate(book.createdAt, lang)}
+                    </p>
+                    <div className="mt-2 flex items-center justify-center gap-1 opacity-75 transition group-hover:opacity-100">
+                      {book.status === 'failed' || book.status === 'cancelled' ? (
+                        <button
+                          className="btn btn-primary px-2.5 py-1 text-[11px]"
+                          title={t('library.retryBook')}
+                          onClick={() => onRetry(book.id)}
+                        >
+                          {t('library.resume')}
+                        </button>
+                      ) : null}
+                      <button className="btn btn-primary px-2.5 py-1 text-[11px]" onClick={() => onOpen(book.id)}>
+                        {t('library.read')}
                       </button>
-                    ) : null}
+                      <button
+                        className="btn btn-gold px-2 py-1 text-[11px]"
+                        title={t('library.downloadPdf')}
+                        aria-label={t('library.downloadPdf')}
+                        disabled={exporting === book.id}
+                        onClick={() => void exportPdf(book)}
+                      >
+                        {exporting === book.id ? '…' : t('library.pdf')}
+                      </button>
+                      <button
+                        className={`btn px-2 py-1 text-[11px] ${book.favorite ? 'btn-gold' : 'btn-ghost'}`}
+                        title={t('library.favourite')}
+                        aria-label={t('library.favourite')}
+                        aria-pressed={book.favorite}
+                        onClick={() => void toggleFavorite(book)}
+                      >
+                        {book.favorite ? '★' : '☆'}
+                      </button>
+                      {!book.bundled ? (
+                        <button
+                          className="btn btn-danger px-2 py-1 text-[11px]"
+                          title={isOwner ? t('common.delete') : t('library.deleteOwnerOnlyAria')}
+                          aria-label={isOwner ? t('common.delete') : t('library.deleteOwnerOnlyAria')}
+                          onClick={() => {
+                            setDeletePinError('');
+                            setPendingDelete(book);
+                          }}
+                        >
+                          {isOwner ? '🗑' : '🔒 🗑'}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {books.length === 0 ? (
@@ -220,16 +270,30 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
         open={pendingDelete !== null}
         title={t('library.deleteTitle')}
         subtitle={pendingDelete ? t('library.deleteSubtitle', { title: pendingDelete.title }) : ''}
-        onClose={() => setPendingDelete(null)}
+        onClose={closeDeleteModal}
       >
-        <div className="flex gap-3">
-          <button className="btn btn-ghost flex-1" onClick={() => setPendingDelete(null)}>
-            {t('library.keepBook')}
-          </button>
-          <button className="btn btn-danger flex-1" onClick={() => void confirmDelete()}>
-            {t('library.deleteConfirm')}
-          </button>
-        </div>
+        {pendingDelete && (!pendingDelete.profileId || pendingDelete.profileId === activeProfileId) ? (
+          <div className="flex gap-3">
+            <button className="btn btn-ghost flex-1" disabled={deleteBusy} onClick={closeDeleteModal}>
+              {t('library.keepBook')}
+            </button>
+            <button className="btn btn-danger flex-1" disabled={deleteBusy} onClick={() => void confirmDelete()}>
+              {t('library.deleteConfirm')}
+            </button>
+          </div>
+        ) : pendingDelete ? (
+          <div className="space-y-4 text-center">
+            <p className="text-xs font-semibold text-ink-muted">
+              {t('library.deletePinHint', {
+                owner: profiles.find((p) => p.id === pendingDelete.profileId)?.name ?? pendingDelete.author,
+              })}
+            </p>
+            <PinPad busy={deleteBusy} error={deletePinError} onSubmit={(pin) => void confirmDeleteWithPin(pin)} />
+            <button className="btn btn-ghost w-full" disabled={deleteBusy} onClick={closeDeleteModal}>
+              {t('library.keepBook')}
+            </button>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

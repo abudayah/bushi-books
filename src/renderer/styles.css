@@ -1,5 +1,45 @@
 @import 'tailwindcss';
 
+@font-face {
+  font-family: 'Fredoka';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/fredoka-400.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Fredoka';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/fredoka-600.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Fredoka';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/fredoka-700.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Noto Naskh Arabic';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/noto-naskh-arabic-400.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Noto Naskh Arabic';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/noto-naskh-arabic-700.woff2') format('woff2');
+}
+
 @theme {
   --color-canvas: #faf5ff;
   --color-surface: #ffffff;
@@ -18,9 +58,9 @@
   --color-night-2: #352359;
   --color-night-line: #c4b5fd;
   --font-ui: 'Fredoka', 'Nunito', 'Quicksand', ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
-  --font-arabic-ui: 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', 'Fredoka', 'Nunito', ui-rounded, system-ui, sans-serif;
+  --font-arabic-ui: 'Noto Naskh Arabic', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', 'Fredoka', ui-rounded, system-ui, sans-serif;
   --font-story: 'Iowan Old Style', 'Georgia', serif;
-  --font-arabic: 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', 'Tahoma', sans-serif;
+  --font-arabic: 'Noto Naskh Arabic', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', 'Tahoma', sans-serif;
 }
 
 /* ---------- App Theme Tokens (Classic default with softened 2D shadows) ---------- */
@@ -266,6 +306,10 @@ textarea:focus-visible {
   .btn:hover:not(:disabled) {
     transform: translateY(-1px);
     box-shadow: 0 4px 0 var(--shadow-ink-hover);
+  }
+  .btn:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
   }
   .btn:active:not(:disabled) {
     transform: translateY(2px);
@@ -714,15 +758,17 @@ textarea:focus-visible {
 .text-only-page {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: safe center;
   align-items: center;
   height: 100%;
   width: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: clamp(1.5rem, 5cqi, 3.2rem) clamp(1.5rem, 6cqi, 4rem) 2.4rem;
 }
 .text-only-body {
   width: 100%;
-  max-width: 38rem;
+  max-width: 38em;
 }
 
 /* Picture-book layout: prominent uncropped illustration with calm short text below (zero overlay on art) */
@@ -742,10 +788,29 @@ textarea:focus-visible {
   justify-content: center;
 }
 .picture-book-copy {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   text-align: center;
-  max-width: 40rem;
+  max-width: 38em;
   margin-inline: auto;
+}
+
+@container (min-width: 48rem) {
+  .picture-book-page {
+    display: grid;
+    grid-template-columns: minmax(45%, 54%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: center;
+  }
+  .picture-book-art {
+    height: 100%;
+  }
+  .picture-book-copy {
+    max-height: 100%;
+    text-align: start;
+  }
 }
 
 .page-art-img {
@@ -813,7 +878,7 @@ textarea:focus-visible {
 }
 
 .reading-prose {
-  max-width: 44rem;
+  max-width: 38em;
 }
 
 .reading-prose .page-prose {
@@ -867,7 +932,8 @@ textarea:focus-visible {
 
 .chapter-copy {
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
 }
@@ -884,7 +950,8 @@ textarea:focus-visible {
 
 .banner-copy {
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
 }
@@ -905,7 +972,8 @@ textarea:focus-visible {
   min-width: 0;
   min-height: 0;
   max-height: 100%;
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 @container (min-width: 24rem) {
@@ -1087,15 +1155,22 @@ textarea:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .btn,
   .hardcover-board,
   .hardcover-new,
   .fade-in,
   .pop-in,
   .sparkle-float,
   .bounce-soft,
-  .flip-leaf {
+  .flip-leaf,
+  .reader-progress-fill {
     animation: none !important;
     transition: none !important;
+  }
+  .hardcover:hover .hardcover-board,
+  .hardcover:focus-within .hardcover-board,
+  .hardcover-new:hover {
+    transform: none !important;
   }
 }
 
@@ -1105,6 +1180,8 @@ textarea:focus-visible {
   inset-inline: 1.25rem;
   top: 0;
   height: 3px;
+  display: flex;
+  justify-content: flex-start;
   overflow: hidden;
   border-radius: 999px;
   background: var(--shadow-ink-soft);

@@ -3,19 +3,19 @@
 ## 1. Overview
 **Bushi Books** is a local-first Electron desktop application where children (ages 1–12) can create, read, and export original illustrated **Chapter Books** and **Graphic Novels** powered by Alibaba Cloud's Token Plan AI models.
 
-- **Audience:** Kids (ages 1–12) with zero login required; Dad manages API keys, model catalog/routing, skills, steering commands, and limits behind a PIN-protected settings screen (default PIN: `1308`).
-- **Aesthetic:** Magical **Dark Purple** theme (`#140B24` / `#1E1136` base, `#A855F7` lavender accents, `#F5C451` warm gold highlights) with a custom colourful app icon.
+- **Audience:** Kids (ages 1–12) with zero login required; Dad manages API keys, limits, updates, and runtime diagnostics behind a PIN-protected settings screen (PIN created on first launch).
+- **Aesthetic:** Playful 2D storybook cartoon UI with five light-canvas themes (**Classic**, **Ocean**, **Forest**, **Sunset**, **Lavender**), plus Warm Cream Paper / Cozy Night reading modes and a custom colourful app icon.
 - **Cultural Values:** All stories and illustrations must be respectful to Muslim kids' culture (*adab*, kindness, honesty, family, gratitude, modest attire in illustrations, no inappropriate content, never depicting prophets).
 
 ## 2. Tech Stack & Architecture
 - **Shell:** Electron (Main process + Preload IPC bridge + Renderer)
 - **Frontend:** React 19 + TypeScript + Vite + Tailwind CSS
-- **Packaging:** `electron-builder` configured for macOS (`.dmg`) and Windows (`.exe`)
-- **Storage:** Local-only in `app.getPath('userData')`:
+- **Packaging:** `electron-builder` configured for macOS Apple Silicon (`.dmg` / `.zip`, `arm64` only) and Windows (`.exe`, `x64`)
+- **Storage:** Local-only in `app.getPath('userData')` (plus read-only bundled skills in app resources):
   - `config.json` (Dad settings, PIN hash/salt, API key/endpoint, model catalog & routing, steering commands, MCP servers)
   - `profiles.json` (local child profiles: `id`, `name`, `age`, `avatar`, `createdAt`)
-  - `skills/` (built-in + custom `SKILL.md` files)
   - `library/<bookId>/book.json` + `library/<bookId>/assets/cover.png`, `page-01.png`, ...
+- **Bundled Skills:** `skills/<id>/SKILL.md` in app resources (`process.resourcesPath/skills` when packaged, read-only and updated via releases).
 - **PDF Export:** Native Electron `BrowserWindow` + `webContents.printToPDF()` (100% offline, full Arabic RTL & English support, embedded local images).
 
 ## 3. Core Features
@@ -56,7 +56,7 @@
 - **Skills (`SKILL.md`), Steering Commands, and Optional Remote MCPs** also live in code and ship automatically via GitHub Releases.
 
 ### 3.4 Private Library
-- Beautiful dark-purple bookshelf displaying colourful covers, title, author, format badge, language badge, page count, and creation date.
+- Playful storybook bookshelf displaying colourful covers, title, author, format badge, language badge, page count, and creation date.
 - Filter by active profile or all profiles, search, delete, open in Book Reader, or export to PDF.
 
 ### 3.5 Realistic Book Reader & Full-Screen Reading Mode
@@ -65,19 +65,21 @@
 - **Full-Screen Reading Mode:**
   - Distraction-free full-screen overlay (`F` or Full-Screen button, `Esc` to exit).
   - Large, easy-to-read typography with `A-` / `A+` font-size controls and comfortable line height.
-  - Theme toggle: **Dark Purple Cozy** (default) or **Warm Cream Paper**.
+  - Theme toggle: **Warm Cream Paper** (default) or **Cozy Night**.
   - Keyboard arrows (`←` / `→`) and click/swipe page turns.
 
 ### 3.6 PDF Export
 - One-click **Download PDF** via native Electron `printToPDF()`.
 - Renders colourful cover, title page, all story pages/graphic-novel panels with embedded illustrations, page numbers, and proper English LTR or Arabic RTL layout.
 
-### 3.7 Slim Dad Settings (Default PIN: `1308`)
-- Protected by a 4-digit PIN pad (default `1308`, changeable by Dad).
-- Kept intentionally minimal (Skills, Steering Commands, MCPs, and Model Routing live in code and update via GitHub Releases):
-  1. **Alibaba API Config:** Token Plan API Key, Base URL, optional Image Endpoint override, and Test Connection button.
-  2. **Safety & Limits:** Max pages (hard max 25), optional daily book generation limit, and Change PIN.
-  3. **Updates:** Shows current app version and "Check for Updates" button (backed by `electron-updater` + GitHub Releases `abudayah/bushi-books`).
+### 3.7 Dad Settings (PIN-Protected)
+- Grown-up tabs are protected by a 4-digit PIN pad (created on first launch, changeable by Dad).
+- Five tabs (Appearance is open to kids; the remaining four require the PIN):
+  1. **Appearance:** App theme (Classic, Ocean, Forest, Sunset, Lavender) and UI language (English / Arabic).
+  2. **API & Endpoints:** Token Plan API Key, Base URL, optional Image Endpoint override, and Test Connection button.
+  3. **Safety & Limits:** Max pages (hard max 25), optional daily book generation limit, and Change PIN.
+  4. **Updates:** Shows current app version and "Check for Updates" button (backed by `electron-updater` + GitHub Releases `abudayah/bushi-books`; Windows auto-downloads, macOS Apple Silicon opens the release page, Intel Macs are unsupported).
+  5. **Under the Hood:** Runtime info, bundled skills/catalog summary, and diagnostics.
 
 ## 4. App Icon & Mascot
 - **Bushi** is a cheerful little girl with cute glasses who loves reading.
