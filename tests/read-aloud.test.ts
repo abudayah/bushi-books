@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildReadAloudQueue, extractPageSpeechText, READ_ALOUD_PREFETCH_PAGES } from '../src/renderer/lib/useReadAloud';
+import { buildReadAloudQueue, extractPageSpeechText, READ_ALOUD_PREFETCH_PAGES } from '../src/shared/readAloud';
 import type { BookPage } from '../src/shared/types';
 
 function page(index: number, text = `Page ${index}`, title = `Title ${index}`): BookPage {
