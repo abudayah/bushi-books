@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Book, BookLanguage, BookPage, SafeConfig, TtsSpeed } from '../../shared/types';
+import type { Book, BookLanguage, BookPage, SafeConfig, TtsSpeed, TtsSynthesizeResult } from '../../shared/types';
 import { api } from './api';
 
 export type ReadAloudStatus = 'idle' | 'loading' | 'playing';
@@ -9,6 +9,9 @@ const SYSTEM_RATE_FOR_SPEED: Record<TtsSpeed, number> = {
   normal: 0.95,
   lively: 1.12,
 };
+
+/** Keep a small rolling audio buffer so playback starts quickly without generating the whole book up front. */
+export const READ_ALOUD_PREFETCH_PAGES = 2;
 
 export function extractPageSpeechText(page: BookPage): string {
   const parts: string[] = [];
@@ -26,10 +29,23 @@ export function extractPageSpeechText(page: BookPage): string {
   return parts.join('\n').trim();
 }
 
+function pageRequestKey(page: BookPage, config: SafeConfig): string {
+  return [
+    page.index,
+    extractPageSpeechText(page),
+    config.api.ttsProvider,
+    config.api.ttsVoice,
+    config.api.ttsTone,
+    config.api.ttsCustomDirection,
+    config.api.ttsSpeed,
+  ].join('\u0000');
+}
+
 export function useReadAloud(book: Book | null, config: SafeConfig | null) {
   const [status, setStatus] = useState<ReadAloudStatus>('idle');
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const requestIdRef = useRef(0);
+  const synthesisCacheRef = useRef<Map<string, Promise<TtsSynthesizeResult | null>>>(new Map());
 
   const cleanupAudio = useCallback(() => {
     const audio = audioRef.current;
@@ -52,6 +68,10 @@ export function useReadAloud(book: Book | null, config: SafeConfig | null) {
   }, [cleanupAudio]);
 
   useEffect(() => () => stop(), [stop]);
+
+  useEffect(() => {
+    synthesisCacheRef.current.clear();
+  }, [book?.id]);
 
   const speakWithSystem = useCallback(
     (text: string, language: BookLanguage, speed: TtsSpeed, reqId: number): Promise<void> => {
@@ -106,17 +126,47 @@ export function useReadAloud(book: Book | null, config: SafeConfig | null) {
     [cleanupAudio],
   );
 
+  const synthesizePage = useCallback(
+    (page: BookPage): Promise<TtsSynthesizeResult | null> => {
+      if (!book || !config || config.api.ttsProvider !== 'gemini' || !config.api.hasGeminiApiKey) {
+        return Promise.resolve(null);
+      }
+
+      const key = pageRequestKey(page, config);
+      const existing = synthesisCacheRef.current.get(key);
+      if (existing) return existing;
+
+      const promise = api
+        .invoke('tts:synthesizePage', {
+          bookId: book.id,
+          pageIndex: page.index,
+          text: extractPageSpeechText(page),
+          language: book.language,
+        })
+        .then((result) => result)
+        .catch(() => null);
+
+      synthesisCacheRef.current.set(key, promise);
+      return promise;
+    },
+    [book, config],
+  );
+
   const togglePages = useCallback(
-    (pages: BookPage[]) => {
+    (pages: BookPage[], startPageIndex?: number) => {
       if (status !== 'idle') {
         stop();
         return;
       }
       if (!book) return;
+
       const queue = pages
         .map((page) => ({ page, text: extractPageSpeechText(page) }))
         .filter((item) => item.text.length > 0);
       if (queue.length === 0) return;
+
+      const startIndex = startPageIndex === undefined ? 0 : queue.findIndex((item) => item.page.index === startPageIndex);
+      const ordered = startIndex >= 0 ? queue.slice(startIndex) : queue;
 
       const reqId = requestIdRef.current + 1;
       requestIdRef.current = reqId;
@@ -124,35 +174,43 @@ export function useReadAloud(book: Book | null, config: SafeConfig | null) {
       const speed: TtsSpeed = config?.api.ttsSpeed ?? 'normal';
 
       void (async () => {
-        for (const item of queue) {
+        const pending = new Map<number, Promise<TtsSynthesizeResult | null>>();
+
+        const ensurePrefetch = (from: number) => {
+          if (!useGemini) return;
+          for (let offset = 0; offset <= READ_ALOUD_PREFETCH_PAGES; offset += 1) {
+            const target = ordered[from + offset]?.page;
+            if (!target || pending.has(target.index)) continue;
+            pending.set(target.index, synthesizePage(target));
+          }
+        };
+
+        for (let position = 0; position < ordered.length; position += 1) {
           if (requestIdRef.current !== reqId) return;
+
+          ensurePrefetch(position);
+          const item = ordered[position];
+
           if (useGemini) {
             setStatus('loading');
-            try {
-              const result = await api.invoke('tts:synthesizePage', {
-                bookId: book.id,
-                pageIndex: item.page.index,
-                text: item.text,
-                language: book.language,
-              });
+            const result = await pending.get(item.page.index);
+            if (requestIdRef.current !== reqId) return;
+
+            if (result?.ok && result.audioUrl) {
+              const played = await playAudioUrl(result.audioUrl, reqId);
               if (requestIdRef.current !== reqId) return;
-              if (result.ok && result.audioUrl) {
-                const played = await playAudioUrl(result.audioUrl, reqId);
-                if (requestIdRef.current !== reqId) return;
-                if (played) continue;
-              }
-            } catch {
-              if (requestIdRef.current !== reqId) return;
+              if (played) continue;
             }
           }
+
           await speakWithSystem(item.text, book.language, speed, reqId);
+          if (requestIdRef.current !== reqId) return;
         }
-        if (requestIdRef.current === reqId) {
-          setStatus('idle');
-        }
+
+        if (requestIdRef.current === reqId) setStatus('idle');
       })();
     },
-    [book, config, playAudioUrl, speakWithSystem, status, stop],
+    [book, config, playAudioUrl, speakWithSystem, status, stop, synthesizePage],
   );
 
   return { status, stop, togglePages };
