@@ -114,6 +114,7 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
           <p className="mb-2 text-sm text-ink-muted">Tell Bushi what you would like to happen in your story.</p>
           <VoiceInput
             language={language}
+            disabled={!config?.api.hasApiKey}
             onTranscript={(transcript) => setIdea((current) => ((current.trim() ? current.trim() + ' ' : '') + transcript).slice(0, 400))}
           />
           <textarea
