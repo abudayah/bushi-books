@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scrubSecrets } from '../src/shared/scrub';
 import { HttpError } from '../src/main/ai/http';
 import { formatGeminiError } from '../src/main/ai/textClient';
 import { ConfigStore } from '../src/main/store/configStore';
-import { DiagnosticsStore } from '../src/main/store/diagnosticsStore';
-import type { ApiConfig } from '../src/shared/types';
+import { cachedPercent, DiagnosticsStore } from '../src/main/store/diagnosticsStore';
+import type { ApiConfig, DiagnosticEntry } from '../src/shared/types';
 
 const TEXT_KEY = 'sk-alibaba-secret-abc123';
 const IMAGE_KEY = 'sk-image-secret-def456';
@@ -192,6 +192,69 @@ describe('DiagnosticsStore debug gating', () => {
     expect(store.entries()[0].level).toBe('debug');
     expect(store.issueCount()).toBe(0);
     expect(existsSync(store.file)).toBe(false);
+  });
+});
+
+describe('DiagnosticsStore token & timing accounting', () => {
+  it('keeps structured usage, image counts and cached percentage through report and export', () => {
+    const store = new DiagnosticsStore(root, makeConfig(true));
+    store.recordDebug({
+      source: 'generate:story',
+      message: 'Story batch ready — pages 1–4',
+      durationMs: 4200,
+      usage: { inputTokens: 1000, outputTokens: 500, cachedTokens: 750, thinkingTokens: 100 },
+    });
+    store.recordDebug({ source: 'generate:page', message: 'Page 1 ready', durationMs: 900, imageCount: 1 });
+
+    const report = store.report();
+    expect(report.text).toContain('tokens in=1000 out=500 cached=750 (75%)');
+    expect(report.text).toContain('thinking=100');
+    expect(report.text).toContain('images=1');
+    expect(report.text).toContain('4200ms');
+
+    const payload = store.exportPayload({ appVersion: '1.0.11', platform: 'darwin' });
+    const entries = payload.entries as (DiagnosticEntry & { cachedPercent?: number | null })[];
+    const story = entries.find((e) => e.source === 'generate:story')!;
+    expect(story.usage).toEqual({ inputTokens: 1000, outputTokens: 500, cachedTokens: 750, thinkingTokens: 100 });
+    expect(story.cachedPercent).toBe(75);
+    expect(entries.find((e) => e.source === 'generate:page')!.imageCount).toBe(1);
+  });
+
+  it('reports no cached percentage when there were no input tokens', () => {
+    expect(cachedPercent({ inputTokens: 0, outputTokens: 10, cachedTokens: 0 })).toBeNull();
+    expect(cachedPercent({ inputTokens: 200, outputTokens: 0, cachedTokens: 500 })).toBe(100);
+  });
+
+  it('retains duration and model on error and fallback entries', () => {
+    const store = new DiagnosticsStore(root, makeConfig());
+    store.recordError('generate:story', new Error('Story request failed'), { durationMs: 1500, model: 'qwen4-max' });
+    store.recordWarning('generate:story', 'qwen4-max failed — trying next', 'empty answer', {
+      durationMs: 800,
+      model: 'qwen4-max',
+    });
+
+    const [warn, error] = store.entries();
+    expect(error.durationMs).toBe(1500);
+    expect(error.model).toBe('qwen4-max');
+    expect(warn.durationMs).toBe(800);
+    expect(store.report().text).toContain('1500ms');
+  });
+
+  it('preserves usage across a persisted round trip and drops malformed usage', () => {
+    const store = new DiagnosticsStore(root, makeConfig());
+    store.recordWarning('generate:done', 'Book complete', undefined, { durationMs: 10 });
+    const raw = JSON.parse(readFileSync(store.file, 'utf8'));
+    raw.entries[0].usage = { inputTokens: 100, outputTokens: 20, cachedTokens: 40 };
+    raw.entries[0].imageCount = 3;
+    writeFileSync(store.file, JSON.stringify(raw));
+
+    const reopened = new DiagnosticsStore(root, makeConfig()).entries()[0];
+    expect(reopened.usage).toEqual({ inputTokens: 100, outputTokens: 20, cachedTokens: 40 });
+    expect(reopened.imageCount).toBe(3);
+
+    raw.entries[0].usage = { inputTokens: 'lots' };
+    writeFileSync(store.file, JSON.stringify(raw));
+    expect(new DiagnosticsStore(root, makeConfig()).entries()[0].usage).toBeUndefined();
   });
 });
 

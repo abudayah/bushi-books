@@ -82,6 +82,7 @@ interface JobUsage extends TokenUsage {
 interface Job {
   id: string;
   bookId: string;
+  startedAt: number;
   generateTitle: boolean;
   controller: AbortController;
   cancelled: boolean;
@@ -294,6 +295,7 @@ export class BookGenerator {
     const job: Job = {
       id: newId('job'),
       bookId: book.id,
+      startedAt: Date.now(),
       generateTitle: !title,
       controller: new AbortController(),
       cancelled: false,
@@ -323,6 +325,7 @@ export class BookGenerator {
     const job: Job = {
       id: newId('job'),
       bookId: resumed.id,
+      startedAt: Date.now(),
       generateTitle: false,
       controller: new AbortController(),
       cancelled: false,
@@ -383,10 +386,18 @@ export class BookGenerator {
     job.debug.push(record);
     const diagnostics = this.deps.diagnostics;
     const source = `generate:${record.phase}`;
+    const meta = {
+      ...(record.durationMs !== undefined ? { durationMs: record.durationMs } : {}),
+      model: record.model,
+    };
     if (record.status === 'error') {
-      diagnostics.recordError(source, new Error(record.detail ? `${record.title} — ${record.detail}` : record.title));
+      diagnostics.recordError(
+        source,
+        new Error(record.detail ? `${record.title} — ${record.detail}` : record.title),
+        meta,
+      );
     } else if (record.status === 'fallback') {
-      diagnostics.recordWarning(source, record.title, record.detail);
+      diagnostics.recordWarning(source, record.title, record.detail, meta);
     } else {
       diagnostics.recordDebug({
         source,
@@ -394,6 +405,8 @@ export class BookGenerator {
         ...(record.detail ? { detail: record.detail } : {}),
         model: record.model,
         ...(record.durationMs !== undefined ? { durationMs: record.durationMs } : {}),
+        ...(record.usage ? { usage: record.usage } : {}),
+        ...(record.imageCount !== undefined ? { imageCount: record.imageCount } : {}),
       });
     }
     if (job.last) {
@@ -775,6 +788,7 @@ export class BookGenerator {
         phase: 'done',
         model: null,
         status: 'ok',
+        durationMs: Date.now() - job.startedAt,
         title: 'Book complete',
         detail: `${book.pages.length} page(s) written and illustrated\nmodels: ${Object.entries(book.modelsUsed)
           .map(([task, model]) => `${task}=${model}`)
@@ -785,6 +799,7 @@ export class BookGenerator {
           cachedTokens: job.usage.cachedTokens,
           thinkingTokens: job.usage.thinkingTokens,
         },
+        imageCount: job.usage.imageCount,
       });
       job.activeModel = null;
       this.emit(job, 'done', 'Your book is ready!', 100, null, book);
@@ -795,6 +810,7 @@ export class BookGenerator {
           this.recordUsage(job, book, storyProvider);
         }
         job.activeModel = null;
+        this.spendSummary(job, book, 'cancelled', 'Stopped — spend so far');
         this.emit(job, 'cancelled', 'Stopped — everything made so far is saved.', 100, null, book);
         return;
       }
@@ -805,6 +821,7 @@ export class BookGenerator {
         this.recordUsage(job, book, storyProvider);
       }
       this.debug(job, { phase: 'error', model: job.activeModel, status: 'error', title: 'Generation failed', detail });
+      this.spendSummary(job, book, 'error', 'Failed — spend so far');
       job.activeModel = null;
       this.emit(job, 'error', friendly, 100, null, book, friendly);
     }
@@ -823,6 +840,26 @@ export class BookGenerator {
       modelsUsed: { ...book.modelsUsed },
       completedAt: new Date().toISOString(),
       status: book.status,
+    });
+  }
+
+  /** A failed or stopped attempt still spent tokens; keep that visible in the export. */
+  private spendSummary(job: Job, book: Book, phase: GenerationPhase, title: string): void {
+    if (!job.usage.inputTokens && !job.usage.outputTokens && !job.usage.imageCount) return;
+    this.debug(job, {
+      phase,
+      model: null,
+      status: 'ok',
+      durationMs: Date.now() - job.startedAt,
+      title,
+      detail: `${book.pages.length} of ${book.pageCount} page(s) kept\nusage: ${formatUsageSummary(job.usage)}`,
+      usage: {
+        inputTokens: job.usage.inputTokens,
+        outputTokens: job.usage.outputTokens,
+        cachedTokens: job.usage.cachedTokens,
+        thinkingTokens: job.usage.thinkingTokens,
+      },
+      imageCount: job.usage.imageCount,
     });
   }
 
@@ -925,6 +962,7 @@ export class BookGenerator {
               durationMs: Date.now() - started,
               title: `${label} ready`,
               detail: `transport: ${value.transport}; saved ${value.buffer.length} bytes (${Math.round(value.buffer.length / 1024)} KB) as .${value.ext}`,
+              imageCount: 1,
             });
             return value;
           } catch (error) {
@@ -974,6 +1012,7 @@ export class BookGenerator {
     const job: Job = {
       id: newId('regen'),
       bookId,
+      startedAt: Date.now(),
       generateTitle: false,
       controller: new AbortController(),
       cancelled: false,
@@ -984,7 +1023,9 @@ export class BookGenerator {
     };
 
     if (pageIndex === null) {
-      return this.paintCover(job, book, routes.cover);
+      const painted = await this.paintCover(job, book, routes.cover);
+      this.recordUsage(job, painted, resolveStoryProvider(this.deps.config.load().api));
+      return painted;
     }
     const index = book.pages.findIndex((p) => p.index === pageIndex);
     if (index < 0) throw new Error('That page does not exist.');
@@ -995,6 +1036,8 @@ export class BookGenerator {
     const image = await this.paint(job, book, pagePrompt(book, page), `page-${String(page.index).padStart(2, '0')}`, routes.page, size, aspect);
     const pages = [...book.pages];
     pages[index] = { ...page, layout, image };
-    return this.persist({ ...book, pages });
+    const saved = this.persist({ ...book, pages });
+    this.recordUsage(job, saved, resolveStoryProvider(this.deps.config.load().api));
+    return saved;
   }
 }
