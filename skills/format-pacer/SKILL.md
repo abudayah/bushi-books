@@ -22,8 +22,9 @@ Choose a deliberate `layout` for every page so the book reads like a real publis
 
 ## Graphic Novel Pacing & Comics Script Craft
 - Mix `comic-strip` pages (majority of pages) with 1–2 dramatic single-scene `top-banner` or `split-left`/`split-right` reveal pages (such as an opening panorama or climactic splash) for cinematic pacing.
-- **Strict 1:1 Panel Match:** On every `comic-strip` page, write **strictly 2 or 3 panels** (never 4-panel grids with an empty box). The illustration prompt MUST match the exact scripted panel count:
+- **Strict 1:1 Panel Match:** On every `comic-strip` page, write the exact requested panel count (2, 3, or 4 panels — never leave an empty panel box). The illustration prompt MUST match the exact scripted panel count:
   - 2 panels → `"2 equal side-by-side panels separated by a thin clean white gutter"` (zero extra panels).
   - 3 panels → `"3 panels (1 wide top panel over 2 equal bottom panels) separated by thin clean white gutters"` (zero 4th panel, zero empty boxes).
+  - 4 panels → `"4 equal panels in a clean 2x2 grid separated by thin clean white gutters"` (zero empty boxes).
 - **Dynamic Comic Metadata:** Script punchy, age-appropriate dialogue (`speaker` + `text`, max 16–18 words per bubble), crisp narrator `caption` boxes where they add momentum or setting, and occasional expressive `sfx` (e.g., `"CRACK!"`, `"WHOOSH!"`, or Arabic `"طرررق!"`, `"تششش!"`) rendered by the app UI.
 - **Zero Text Inside Artwork:** Never ask the image generator to draw speech bubbles, captions, or SFX letters inside the art; the app and PDF render all bubbles, captions, and SFX cleanly below the artwork.

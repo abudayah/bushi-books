@@ -47,13 +47,14 @@ import type { ConfigStore } from '../store/configStore';
 import type { LibraryStore } from '../store/libraryStore';
 import type { ProfileStore } from '../store/profileStore';
 import type { StateStore } from '../store/stateStore';
-import { skillsPromptBlock } from '../skills';
+import { selectSkills, skillsPromptBlock } from '../skills';
 import type { Skill } from '../../shared/types';
 import { generateImage } from './imageClient';
 import { gatherMcpContext } from './mcp';
 import { placeholderSvg } from './placeholder';
 import {
   batchSize,
+  compactVisualAnchor,
   coverPrompt,
   outlineMessages,
   pagePrompt,
@@ -145,7 +146,7 @@ function normalizeBible(input: OutlineResponse['bible'], childCharacters?: Story
     .filter((c) => typeof c?.name === 'string' && c.name.trim())
     .slice(0, 5)
     .map((c) => {
-      const visualAnchor = c.visualAnchor?.trim() ?? '';
+      const visualAnchor = compactVisualAnchor(c.visualAnchor?.trim() ?? '');
       const description = c.description?.trim() || visualAnchor;
       return {
         name: c.name!.trim(),
@@ -406,9 +407,16 @@ export class BookGenerator {
       } else if (!config.api.apiKey) {
         throw new Error('No Alibaba API key is set yet. Ask Dad to add it in Settings → API & Endpoints.');
       }
-      const activeSkills = this.deps.skills().filter((s) => s.enabled);
+      const allSkills = this.deps.skills();
+      const skillSelection = {
+        task: 'outline' as const,
+        language: book.language,
+        format: book.format,
+        age: book.age,
+      };
+      const activeSkills = selectSkills(allSkills, skillSelection);
       const context: PromptContext = {
-        skills: skillsPromptBlock(this.deps.skills()),
+        skills: skillsPromptBlock(allSkills, skillSelection),
         steering: STEERING_COMMANDS,
       };
       const activeSteering = STEERING_COMMANDS.filter((s) => s.enabled && s.text.trim());

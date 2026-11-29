@@ -3,7 +3,8 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadSkills, parseSkillMarkdown, skillsPromptBlock } from '../src/main/skills';
+import { loadSkills, parseSkillMarkdown, selectSkills, skillsPromptBlock } from '../src/main/skills';
+import { systemPrompt } from '../src/main/ai/prompts';
 
 const shippedSkills = fileURLToPath(new URL('../skills', import.meta.url));
 
@@ -98,5 +99,70 @@ describe('loadSkills robustness', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('selective skill injection for token efficiency & prefix caching', () => {
+  const skills = loadSkills(shippedSkills);
+
+  it('injects arabic-tashkeel ONLY for Arabic books and never book-cover-designer in outline/story calls', () => {
+    const enIds = selectSkills(skills, { task: 'outline', language: 'en', format: 'chapter', age: 8 }).map((s) => s.id);
+    expect(enIds).not.toContain('arabic-tashkeel');
+    expect(enIds).not.toContain('book-cover-designer');
+    expect(enIds).toContain('age-adaptive-writer');
+    expect(enIds).toContain('character-continuity');
+    expect(enIds).toContain('format-pacer');
+    expect(enIds).toContain('muslim-kids-values');
+
+    const arIds = selectSkills(skills, { task: 'story', language: 'ar', format: 'chapter', age: 8 }).map((s) => s.id);
+    expect(arIds).toContain('arabic-tashkeel');
+    expect(arIds).not.toContain('book-cover-designer');
+
+    const coverIds = selectSkills(skills, { task: 'cover', language: 'en', format: 'chapter', age: 8 }).map((s) => s.id);
+    expect(coverIds).toContain('book-cover-designer');
+    expect(coverIds).not.toContain('arabic-tashkeel');
+  });
+
+  it('filters format-pacer to comic rules for graphic novels and chapter rules for prose books', () => {
+    const chapterBlock = skillsPromptBlock(skills, { task: 'story', language: 'en', format: 'chapter', age: 9 });
+    expect(chapterBlock).toContain('## Chapter Book Pacing');
+    expect(chapterBlock).not.toContain('## Graphic Novel Pacing & Comics Script Craft');
+
+    const graphicBlock = skillsPromptBlock(skills, { task: 'story', language: 'en', format: 'graphic', age: 9 });
+    expect(graphicBlock).toContain('## Graphic Novel Pacing & Comics Script Craft');
+    expect(graphicBlock).not.toContain('## Chapter Book Pacing');
+  });
+
+  it('filters age-adaptive-writer to only the matching age band plus Universal Story Craft', () => {
+    const toddler = skillsPromptBlock(skills, { task: 'story', language: 'en', format: 'chapter', age: 2 });
+    expect(toddler).toContain('## Ages 1–3');
+    expect(toddler).toContain('## Universal Story Craft');
+    expect(toddler).not.toContain('## Ages 4–6');
+    expect(toddler).not.toContain('## Ages 7–9');
+    expect(toddler).not.toContain('## Ages 10–12');
+
+    const middleGrade = skillsPromptBlock(skills, { task: 'story', language: 'en', format: 'chapter', age: 11 });
+    expect(middleGrade).toContain('## Ages 10–12');
+    expect(middleGrade).toContain('## Universal Story Craft');
+    expect(middleGrade).not.toContain('## Ages 1–3');
+    expect(middleGrade).not.toContain('## Ages 4–6');
+    expect(middleGrade).not.toContain('## Ages 7–9');
+  });
+
+  it('keeps static selected skills identical between outline and story and before dynamic MCP context', () => {
+    const full = skillsPromptBlock(skills);
+    const outlineSkills = skillsPromptBlock(skills, { task: 'outline', language: 'en', format: 'chapter', age: 8 });
+    const storySkills = skillsPromptBlock(skills, { task: 'story', language: 'en', format: 'chapter', age: 8 });
+
+    expect(outlineSkills).toBe(storySkills);
+    expect(outlineSkills.length).toBeLessThan(full.length * 0.72);
+
+    const sys = systemPrompt({
+      skills: outlineSkills,
+      steering: [],
+      mcpContext: 'PER_BOOK_DYNAMIC_REF',
+    });
+    expect(sys.indexOf('ACTIVE SKILLS')).toBeGreaterThan(0);
+    expect(sys.indexOf('ACTIVE SKILLS')).toBeLessThan(sys.indexOf('PER_BOOK_DYNAMIC_REF'));
   });
 });

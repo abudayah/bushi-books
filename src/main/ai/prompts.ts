@@ -139,7 +139,7 @@ export function outlineMessages(request: GenerateRequest, author: string, contex
       {
         "name": "character name in the story language",
         "description": "brief personality and role in the story language",
-        "visualAnchor": "LOCKED English visual description: exact age, face, hair OR exact headscarf/hat color+style, exact modest long-sleeved outfit colors, footwear, and 1 signature prop (never vague phrases like 'traditional clothes')"
+        "visualAnchor": "COMPACT 25–40 word English visual anchor (4–5 concrete details, no verbose prose): age & build, hair OR exact headscarf/hat color+style, modest long-sleeved outfit garment+colors, footwear, and 1 signature prop"
       }
     ]
   },
@@ -156,7 +156,7 @@ Rules:
 - Strict title language lock: ${isArabic ? 'Because this book is in Arabic, "title" MUST be written in natural Arabic script (never English/Latin words), unless the child explicitly typed a non-blank title to keep.' : 'Because this book is in English, "title" MUST be properly Title-Cased English. If a title was supplied, preserve it.'}
 - "pages" MUST contain exactly ${request.pageCount} entries, in story order.
 ${layoutRules}
-- 2 to 4 named characters maximum${customCast ? ' (always include every child-created character above, keeping their exact name, role, type, appearance, and personality)' : ''}. Every character MUST have a locked English "visualAnchor" with explicit garment and headscarf/hair colors so there is zero color drift between pages.
+- 2 to 4 named characters maximum${customCast ? ' (always include every child-created character above, keeping their exact name, role, type, appearance, and personality)' : ''}. Every character MUST have a compact (25–40 word) locked English "visualAnchor" with 4–5 concrete details (age/build, hair or headscarf color, modest outfit garment+colors, 1 signature prop) so there is zero color drift or token bloat across pages.
 - Protagonist agency: the young hero solves the central problem through observation, courage, cleverness, and choices — adults may mentor or complicate things, never swoop in to solve the climax or wrap conflict neatly over tea.
 - The palette must be vibrant, harmonious, and high contrast.
 - Write "title", "outline", "setting", character "name"/"description", and page "title"/"beat" in ${language}. Keep "style" and every character's "visualAnchor" strictly in English.
@@ -195,10 +195,18 @@ export interface PlannedBeat {
   layout?: PageLayout;
 }
 
+/** Keeps character visual anchors compact (~25–40 words, hard-capped at maxWords) to avoid per-page token bloat. */
+export function compactVisualAnchor(raw: string, maxWords = 42): string {
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  const words = cleaned.split(' ');
+  if (words.length <= maxWords) return cleaned;
+  return words.slice(0, maxWords).join(' ').replace(/[,;:\-]+$/, '');
+}
+
 export function characterVisualAnchor(character: CharacterNote): string {
-  const anchor = character.visualAnchor?.trim();
-  if (anchor) return `${character.name}: ${anchor}`;
-  return `${character.name}: ${character.description}`;
+  const anchor = compactVisualAnchor(character.visualAnchor?.trim() || character.description);
+  return `${character.name}: ${anchor}`;
 }
 
 export function storyMessages(
@@ -360,7 +368,7 @@ function selectCast(book: Book, sceneText: string, maxFallback: number): Charact
 
 function formatCharacterAnchors(characters: CharacterNote[]): string {
   return characters
-    .map((c) => `${c.name} (${c.visualAnchor?.trim() || c.description})`)
+    .map((c) => `${c.name} (${compactVisualAnchor(c.visualAnchor?.trim() || c.description)})`)
     .join('; ');
 }
 

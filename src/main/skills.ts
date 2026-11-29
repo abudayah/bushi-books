@@ -1,12 +1,26 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Skill } from '../shared/types';
+import { ageStyle } from '../shared/limits';
+import type { BookFormat, BookLanguage, Skill } from '../shared/types';
 
 export interface ParsedSkill {
   name: string;
   description: string;
   enabledByDefault: boolean;
   body: string;
+}
+
+export type SkillTask = 'outline' | 'story' | 'cover';
+
+export interface SkillSelectionOptions {
+  /** Which AI call is running. `book-cover-designer` is only included for `'cover'`. */
+  task?: SkillTask;
+  /** Story language. `arabic-tashkeel` is only included when `language === 'ar'`. */
+  language?: BookLanguage;
+  /** Book format. Filters `format-pacer` to only the matching prose or comic/graphic rules. */
+  format?: BookFormat;
+  /** Target reader age (1–12). Filters `age-adaptive-writer` to general craft + the matching age band. */
+  age?: number;
 }
 
 /** Reads YAML-ish frontmatter (name / description / enabledByDefault) then the markdown body. */
@@ -65,13 +79,108 @@ export function loadSkills(dir: string): Skill[] {
   return skills.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-/** Enabled skill bodies, concatenated for prompt injection. */
-export function skillsPromptBlock(skills: Skill[]): string {
-  return skills
-    .filter((skill) => skill.enabled)
+interface MarkdownSection {
+  heading: string | null;
+  content: string;
+}
+
+function splitH2Sections(body: string): MarkdownSection[] {
+  const lines = body.split('\n');
+  const sections: MarkdownSection[] = [];
+  let currentHeading: string | null = null;
+  let buffer: string[] = [];
+
+  for (const line of lines) {
+    const match = /^##\s+(.+)$/.exec(line);
+    if (match) {
+      if (buffer.length > 0) {
+        sections.push({ heading: currentHeading, content: buffer.join('\n').trim() });
+      }
+      currentHeading = match[1].trim();
+      buffer = [line];
+    } else {
+      buffer.push(line);
+    }
+  }
+  if (buffer.length > 0) {
+    sections.push({ heading: currentHeading, content: buffer.join('\n').trim() });
+  }
+  return sections.filter((s) => s.content.length > 0);
+}
+
+const AGE_BAND_PATTERNS: Record<ReturnType<typeof ageStyle>['band'], RegExp> = {
+  toddler: /ages?\s*1\s*[–-]\s*3|toddler/i,
+  early: /ages?\s*4\s*[–-]\s*6|early reader/i,
+  middle: /ages?\s*7\s*[–-]\s*9|emerging chapter/i,
+  older: /ages?\s*10\s*[–-]\s*12|middle grade/i,
+};
+
+function isAgeBandHeading(heading: string): boolean {
+  return /^ages?\s*\d+\s*[–-]\s*\d+/i.test(heading);
+}
+
+function filterAgeAdaptiveBody(body: string, age: number): string {
+  const band = ageStyle(age).band;
+  const matcher = AGE_BAND_PATTERNS[band];
+  const sections = splitH2Sections(body);
+  const kept = sections.filter((section) => {
+    if (section.heading === null) return true;
+    if (!isAgeBandHeading(section.heading)) return true; // Keep universal craft / general rules
+    return matcher.test(section.heading);
+  });
+  return kept.map((s) => s.content).join('\n\n');
+}
+
+function filterFormatPacerBody(body: string, format: BookFormat): string {
+  const sections = splitH2Sections(body);
+  const kept = sections.filter((section) => {
+    if (section.heading === null) return true;
+    const isGraphicSection = /graphic novel|comic/i.test(section.heading);
+    const isChapterSection = /chapter book/i.test(section.heading);
+    if (format === 'graphic' && isChapterSection && !isGraphicSection) return false;
+    if (format === 'chapter' && isGraphicSection && !isChapterSection) return false;
+    return true;
+  });
+  return kept.map((s) => s.content).join('\n\n');
+}
+
+/**
+ * Returns the subset of enabled skills relevant to a given AI call, keeping deterministic
+ * alphabetical ordering so static system prompts stay identical across outline -> story calls
+ * for implicit prefix caching.
+ */
+export function selectSkills(skills: Skill[], options?: SkillSelectionOptions): Skill[] {
+  const enabled = skills.filter((skill) => skill.enabled);
+  if (!options) return enabled;
+
+  return enabled.filter((skill) => {
+    const id = skill.id.toLowerCase();
+    if (id === 'arabic-tashkeel' && options.language && options.language !== 'ar') {
+      return false;
+    }
+    if (id === 'book-cover-designer' && options.task && options.task !== 'cover') {
+      return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Enabled skill bodies, optionally filtered by task/language/format/age for selective
+ * token-efficient prompt injection.
+ */
+export function skillsPromptBlock(skills: Skill[], options?: SkillSelectionOptions): string {
+  return selectSkills(skills, options)
     .map((skill) => {
       const parsed = parseSkillMarkdown(skill.content, skill.name);
-      return `### SKILL: ${parsed.name}\n${parsed.body}`;
+      let body = parsed.body;
+      const id = skill.id.toLowerCase();
+      if (options?.age !== undefined && id === 'age-adaptive-writer') {
+        body = filterAgeAdaptiveBody(body, options.age);
+      } else if (options?.format !== undefined && id === 'format-pacer') {
+        body = filterFormatPacerBody(body, options.format);
+      }
+      return `### SKILL: ${parsed.name}\n${body}`;
     })
     .join('\n\n');
 }

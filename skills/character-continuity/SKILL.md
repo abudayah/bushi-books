@@ -7,13 +7,14 @@ enabledByDefault: true
 # Character Continuity Lock & Illustration Direction
 
 ## 1. Character Continuity Lock Protocol
-Before drafting page 1, create a locked **Character Bible** for 2 to 4 named characters (protagonist + up to 3 supporting cast). Every character MUST have an English `visualAnchor` specifying:
-- Exact **age, face, and hair OR headscarf/hijab exact color & style** (e.g., `"warm saffron-yellow cotton headscarf"`, NEVER generic `"headscarf"` or `"traditional clothes"` that causes color drift between pages!).
-- Exact **modest outer & inner garments with explicit colors** (long sleeves, longer hemlines, loose trousers/robes, footwear).
-- One **signature prop or accessory** (e.g., `"brass compass on a brown leather cord"`, `"polished wooden staff with silver crescent cap"`).
+Before drafting page 1, create a locked **Character Bible** for 2 to 4 named characters (protagonist + up to 3 supporting cast). Keep every character's English `visualAnchor` **compact (~25–40 words)** — tight comma-separated phrases, NEVER verbose paragraphs — covering **4–5 concrete locked visual anchors**:
+- **Age & build/face** (e.g., `"10-year-old wiry boy, warm brown eyes"`).
+- **Hair OR headscarf/hijab exact color & style** (e.g., `"warm saffron-yellow cotton headscarf"`, NEVER generic `"headscarf"` or `"traditional clothes"` that causes color drift).
+- **Modest long-sleeved outfit garment + explicit colors & footwear** (long sleeves, longer hemlines, loose trousers/robes).
+- **1 signature prop** (e.g., `"brass compass on a brown leather cord"`, `"wooden staff with silver crescent cap"`).
 
 On EVERY page illustration prompt:
-- Copy the exact `visualAnchor` verbatim for **only the characters who actually appear on that page**.
+- Copy the compact `visualAnchor` verbatim for **only the characters who actually appear on that page**.
 - Never paraphrase clothing colors, never swap headscarf/coat/tunic colors, and never invent unlisted characters.
 
 ## 2. Limb, Pose & Safe-Framing Discipline

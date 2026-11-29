@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coverPrompt, outlineMessages, pagePrompt, storyMessages } from '../src/main/ai/prompts';
+import { compactVisualAnchor, coverPrompt, outlineMessages, pagePrompt, storyMessages } from '../src/main/ai/prompts';
 import { ageStyle } from '../src/shared/limits';
 import { normalizeBook } from '../src/main/store/libraryStore';
 import type { Book } from '../src/shared/types';
@@ -169,5 +169,52 @@ describe('outline and story prompt craft', () => {
     expect(msgs[1].content).toContain('[layout: chapter-opener, image aspect: 4:3]');
     expect(msgs[1].content).toContain('[layout: top-banner, image aspect: 3:2]');
     expect(msgs[1].content).toContain('bright mustard-yellow cotton headscarf');
+  });
+
+  it('enforces compact 25-40 word Character Bible visual anchors and integrates creative studio fields with prefix-cache ordering', () => {
+    const outline = outlineMessages(
+      {
+        profileId: 'p1',
+        title: 'The Desert Observatory',
+        idea: 'A young astronomer charts a comet over red dunes',
+        format: 'chapter',
+        genre: 'science',
+        language: 'en',
+        pageCount: 6,
+        age: 10,
+        setting: 'desert-adventure',
+        plot: 'solving-mystery',
+        pageLayout: 'text-and-picture',
+        characters: [
+          {
+            id: 'c1',
+            name: 'Noor',
+            role: 'main',
+            type: 'human',
+            appearance: 'indigo scarf, cream long-sleeved tunic, brass astrolabe',
+            personality: ['curious', 'brave'],
+          },
+        ],
+      },
+      'Noor',
+      { skills: 'STATIC_SKILLS', steering: [] },
+    );
+
+    expect(outline[1].content).toContain('25–40 word');
+    expect(outline[1].content).toContain('Noor');
+    expect(outline[1].content).toContain('brass astrolabe');
+    // Static JSON schema appears before dynamic Book request for prefix caching
+    expect(outline[1].content.indexOf('Return JSON with exactly this shape:')).toBeLessThan(
+      outline[1].content.indexOf('Book request:'),
+    );
+
+    const concise = '10-year-old girl, indigo cotton headscarf, cream long-sleeved linen tunic, brown leather boots, holding a brass astrolabe';
+    expect(compactVisualAnchor(concise)).toBe(concise);
+
+    const bloated = Array.from({ length: 80 }, (_, i) => `detail${i + 1}`).join(' ');
+    const compacted = compactVisualAnchor(bloated);
+    expect(compacted.split(' ').length).toBeLessThanOrEqual(42);
+    expect(compacted).toContain('detail1');
+    expect(compacted).not.toContain('detail80');
   });
 });

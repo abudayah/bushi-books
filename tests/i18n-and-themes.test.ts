@@ -35,6 +35,17 @@ describe('EN/AR localization completeness and RTL helpers', () => {
     expect(translate('ar', 'library.byAuthor', { author: 'ليلى' })).toBe('بقلم ليلى');
     expect(translate('en', 'wizard.chars.count', { count: 2, max: 4 })).toBe('2 / 4 characters');
     expect(translate('ar', 'wizard.chars.count', { count: 2, max: 4 })).toBe('2 / 4 شخصيات');
+    // Gemini Storyteller, voice privacy, and token usage telemetry labels
+    expect(translate('en', 'api.providerHeading')).toContain('Storyteller');
+    expect(translate('ar', 'api.providerHeading')).toMatch(/[\u0600-\u06FF]/);
+    expect(translate('en', 'api.geminiKeyLabel')).toContain('Gemini');
+    expect(translate('ar', 'api.geminiKeyLabel')).toContain('Gemini');
+    expect(translate('en', 'voice.privacyHintGemini')).toContain('Google Gemini');
+    expect(translate('ar', 'voice.privacyHintGemini')).toContain('Google Gemini');
+    expect(translate('en', 'runtime.usageHeading')).toContain('token');
+    expect(translate('ar', 'runtime.usageHeading')).toMatch(/[\u0600-\u06FF]/);
+    expect(translate('en', 'usage.cached', { count: '900' })).toBe('Cached: 900');
+    expect(translate('ar', 'usage.cached', { count: '900' })).toBe('مخبأ: 900');
   });
 
   it('returns accurate RTL direction helpers', () => {
