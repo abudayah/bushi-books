@@ -7,7 +7,9 @@ export const DEFAULT_BASE_URL = 'https://token-plan.ap-southeast-1.maas.aliyuncs
 export const GEMINI_NATIVE_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 export const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
 export const GEMINI_PRO_MODEL = 'gemini-2.5-pro';
-export const GEMINI_FLASH_MODEL = 'gemini-2.5-flash';
+/** Google retired the 2.5 text models for newer accounts; the API itself asks for 3.8-flash. */
+export const GEMINI_FLASH_MODEL = 'gemini-3.8-flash';
+export const GEMINI_LEGACY_FLASH_MODEL = 'gemini-2.5-flash';
 
 export const GEMINI_TTS_PRIMARY_MODEL = 'gemini-2.5-flash-preview-tts';
 export const GEMINI_TTS_MODELS = [GEMINI_TTS_PRIMARY_MODEL] as const;
@@ -55,11 +57,11 @@ export function filterCompatibleGeminiStoryModels(models: string[]): string[] {
 }
 
 export const GEMINI_MODEL_CATALOG: ModelEntry[] = [
-  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', kind: 'text', enabled: true },
+  { id: GEMINI_FLASH_MODEL, label: 'Gemini 3.8 Flash', kind: 'text', enabled: true },
   { id: 'gemini-4-neon', label: 'Gemini 4 Neon', kind: 'text', enabled: true },
   { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', kind: 'text', enabled: true },
   { id: GEMINI_PRO_MODEL, label: 'Gemini 2.5 Pro', kind: 'text', enabled: true },
-  { id: GEMINI_FLASH_MODEL, label: 'Gemini 2.5 Flash', kind: 'text', enabled: true },
+  { id: GEMINI_LEGACY_FLASH_MODEL, label: 'Gemini 2.5 Flash', kind: 'text', enabled: true },
   { id: GEMINI_TTS_PRIMARY_MODEL, label: 'Gemini 2.5 Flash Preview TTS', kind: 'audio', enabled: true },
 ];
 

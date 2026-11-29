@@ -318,6 +318,7 @@ export function registerIpc(services: Services): void {
   });
 
   handle('generate:start', (req) => generator.start(req));
+  handle('generate:retry', (req) => generator.retry(req.bookId));
   handle('generate:cancel', (req) => ({ ok: generator.cancel(req.jobId), message: 'Stopping…' }));
   handle('usage:today', () => state.usage(config.load().limits.dailyBookLimit));
 

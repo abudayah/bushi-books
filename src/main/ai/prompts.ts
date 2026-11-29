@@ -16,6 +16,7 @@ import {
   type CharacterNote,
   type GenerateRequest,
   type PageLayout,
+  type PlannedBeat,
   type ResolvedPageLayout,
   type SteeringCommand,
 } from '../../shared/types';
@@ -189,11 +190,7 @@ export interface StoryResponse {
   pages?: StoryPageResponse[];
 }
 
-export interface PlannedBeat {
-  title: string;
-  beat: string;
-  layout?: PageLayout;
-}
+export type { PlannedBeat } from '../../shared/types';
 
 /** Keeps character visual anchors compact (~25–40 words, hard-capped at maxWords) to avoid per-page token bloat. */
 export function compactVisualAnchor(raw: string, maxWords = 42): string {

@@ -329,6 +329,12 @@ export interface BookPage {
 
 export type BookStatus = 'generating' | 'complete' | 'cancelled' | 'failed';
 
+export interface PlannedBeat {
+  title: string;
+  beat: string;
+  layout?: PageLayout;
+}
+
 export interface Book {
   id: string;
   profileId: string;
@@ -347,6 +353,8 @@ export interface Book {
   updatedAt: string;
   outline: string;
   bible: StyleBible;
+  /** Saved page plan, so a failed book can resume without paying for the outline again. */
+  beats?: PlannedBeat[];
   cover: BookImage;
   pages: BookPage[];
   modelsUsed: Partial<Record<RouteTask, string>>;

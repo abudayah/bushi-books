@@ -119,6 +119,7 @@ export interface IpcMap {
   };
 
   'generate:start': { req: GenerateRequest; res: StartGenerationResult };
+  'generate:retry': { req: { bookId: string }; res: StartGenerationResult };
   'generate:cancel': { req: { jobId: string }; res: OperationResult };
   'usage:today': { req: void; res: DailyUsage };
 

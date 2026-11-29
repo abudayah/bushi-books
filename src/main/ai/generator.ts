@@ -131,6 +131,11 @@ const DEFAULT_PALETTE = ['#A855F7', '#F5C451', '#F472B6', '#34D399', '#60A5FA'];
 
 function friendlyGenerationError(detail: string, storyProvider: StoryProvider): string {
   if (!detail.startsWith('All models failed')) return detail;
+  const networkOnly = /fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|socket hang up|network|ETIMEDOUT/i.test(detail)
+    && !/HTTP [45]\d\d|api key|quota|rate limit/i.test(detail);
+  if (networkOnly) {
+    return 'The internet connection dropped while Bushi was writing. Everything so far is saved — press Retry when you are back online.';
+  }
   if (storyProvider === 'gemini') {
     if (/api key was rejected/i.test(detail)) {
       return 'Your Google Gemini API key was rejected. Dad can check or test it in Settings → API & Endpoints.';
@@ -304,6 +309,35 @@ export class BookGenerator {
     return { jobId: job.id, bookId: book.id };
   }
 
+  /** Re-runs a failed or stopped book from its saved inputs, reusing the outline it already paid for. */
+  retry(bookId: string): StartGenerationResult {
+    const book = this.deps.library.get(bookId);
+    if (!book) throw new Error('That book is not in the library.');
+    if (book.bundled) throw new Error('Starter books are already complete.');
+    if (book.status === 'complete') throw new Error('That book is already finished.');
+    for (const job of this.jobs.values()) {
+      if (job.bookId === bookId) throw new Error('That book is already being written.');
+    }
+
+    const resumed = this.persist({ ...book, status: 'generating' });
+    const job: Job = {
+      id: newId('job'),
+      bookId: resumed.id,
+      generateTitle: false,
+      controller: new AbortController(),
+      cancelled: false,
+      activeModel: null,
+      debug: [],
+      usage: emptyUsage(),
+      last: null,
+    };
+    this.jobs.set(job.id, job);
+    this.emit(job, 'queued', 'Picking up where we left off…', 1, null, resumed);
+
+    void this.run(job, resumed, { resume: true }).finally(() => this.jobs.delete(job.id));
+    return { jobId: job.id, bookId: resumed.id };
+  }
+
   cancel(jobId: string): boolean {
     const job = this.jobs.get(jobId);
     if (!job) return false;
@@ -395,7 +429,7 @@ export class BookGenerator {
     if (job.cancelled) throw new CancelledError();
   }
 
-  private async run(job: Job, initial: Book): Promise<void> {
+  private async run(job: Job, initial: Book, options?: { resume?: boolean }): Promise<void> {
     let book = initial;
     const config = this.deps.config.load();
     const storyProvider = resolveStoryProvider(config.api);
@@ -459,81 +493,95 @@ export class BookGenerator {
       }
       this.guard(job);
 
-      // 1. Outline + Character & Style Bible
+      // 1. Outline + Character & Style Bible (reused on retry so the outline is never paid for twice)
       const routeContext = { format: book.format, age: book.age, pageCount: book.pageCount };
-      this.emit(job, 'outline', 'Dreaming up the story and its characters…', 4, null, book);
-      const outline = await runWithFallback(
-        routes.outline,
-        async (model) => {
-          job.activeModel = model;
-          const started = Date.now();
-          let callUsage: TokenUsage | undefined;
-          this.debug(job, { phase: 'outline', model, status: 'start', title: 'Outline & Style Bible request' });
-          try {
-            const value = await chatJson<OutlineResponse>(
-              config.api,
-              model,
-              outlineMessages(this.toRequest(book), book.author, context, job.generateTitle),
-              {
-                signal,
-                temperature: 0.9,
-                thinkingTask: 'outline',
-                routeContext,
-                onUsage: (usage) => {
-                  callUsage = usage;
-                  addTokenUsage(job.usage, usage);
+      const savedBeats = options?.resume && book.outline && book.beats?.length ? book.beats : null;
+      let beats: PlannedBeat[];
+      if (savedBeats) {
+        beats = savedBeats;
+        this.debug(job, {
+          phase: 'outline',
+          model: book.modelsUsed.outline ?? null,
+          status: 'ok',
+          title: 'Reusing the saved outline',
+          detail: `${beats.length} planned page(s) kept from the earlier attempt — no outline request needed.`,
+        });
+      } else {
+        this.emit(job, 'outline', 'Dreaming up the story and its characters…', 4, null, book);
+        const outline = await runWithFallback(
+          routes.outline,
+          async (model) => {
+            job.activeModel = model;
+            const started = Date.now();
+            let callUsage: TokenUsage | undefined;
+            this.debug(job, { phase: 'outline', model, status: 'start', title: 'Outline & Style Bible request' });
+            try {
+              const value = await chatJson<OutlineResponse>(
+                config.api,
+                model,
+                outlineMessages(this.toRequest(book), book.author, context, job.generateTitle),
+                {
+                  signal,
+                  temperature: 0.9,
+                  thinkingTask: 'outline',
+                  routeContext,
+                  onUsage: (usage) => {
+                    callUsage = usage;
+                    addTokenUsage(job.usage, usage);
+                  },
                 },
-              },
-            );
-            const bible = normalizeBible(value.bible, book.characters);
-            this.debug(job, {
-              phase: 'outline',
-              model,
-              status: 'ok',
-              durationMs: Date.now() - started,
-              title: 'Outline & Style Bible ready',
-              detail: [
-                `characters: ${bible.characters.map((c) => c.name).join(', ') || 'none'}`,
-                `setting: ${bible.setting.slice(0, 140)}`,
-                `palette: ${bible.palette.join(', ')}`,
-                callUsage ? `tokens: ${formatUsageSummary(callUsage)}` : '',
-              ]
-                .filter(Boolean)
-                .join('\n'),
-              usage: callUsage,
-            });
-            return value;
-          } catch (error) {
-            this.debug(job, {
-              phase: 'outline',
-              model,
-              status: 'error',
-              durationMs: Date.now() - started,
-              title: 'Outline request failed',
-              detail: error instanceof Error ? error.message : String(error),
-            });
-            throw error;
-          }
-        },
-        (model, error) => {
-          this.fallbackEntry(job, 'outline', routes.outline, model, error);
-          this.emit(job, 'outline', `${model} was unavailable — trying the next model…`, 6, null, book);
-        },
-      );
-      this.guard(job);
+              );
+              const bible = normalizeBible(value.bible, book.characters);
+              this.debug(job, {
+                phase: 'outline',
+                model,
+                status: 'ok',
+                durationMs: Date.now() - started,
+                title: 'Outline & Style Bible ready',
+                detail: [
+                  `characters: ${bible.characters.map((c) => c.name).join(', ') || 'none'}`,
+                  `setting: ${bible.setting.slice(0, 140)}`,
+                  `palette: ${bible.palette.join(', ')}`,
+                  callUsage ? `tokens: ${formatUsageSummary(callUsage)}` : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n'),
+                usage: callUsage,
+              });
+              return value;
+            } catch (error) {
+              this.debug(job, {
+                phase: 'outline',
+                model,
+                status: 'error',
+                durationMs: Date.now() - started,
+                title: 'Outline request failed',
+                detail: error instanceof Error ? error.message : String(error),
+              });
+              throw error;
+            }
+          },
+          (model, error) => {
+            this.fallbackEntry(job, 'outline', routes.outline, model, error);
+            this.emit(job, 'outline', `${model} was unavailable — trying the next model…`, 6, null, book);
+          },
+        );
+        this.guard(job);
 
-      const beats = this.normalizeBeats(outline.value.pages, book.pageCount, book.format);
-      const fallbackTitle = book.language === 'ar' ? 'قصة جميلة' : 'A story for you';
-      book = this.persist({
-        ...book,
-        title: job.generateTitle
-          ? (outline.value.title?.trim().slice(0, 90) || book.idea.trim().split(/[.!?؟\n]/)[0].trim().slice(0, 90) || fallbackTitle)
-          : book.title,
-        outline: outline.value.outline?.trim() || book.idea || book.title,
-        bible: normalizeBible(outline.value.bible, book.characters),
-        modelsUsed: { ...book.modelsUsed, outline: outline.model },
-        warnings: [...book.warnings, ...outline.failures.map((failure) => this.scrub(failure))],
-      });
+        beats = this.normalizeBeats(outline.value.pages, book.pageCount, book.format);
+        const fallbackTitle = book.language === 'ar' ? 'قصة جميلة' : 'A story for you';
+        book = this.persist({
+          ...book,
+          title: job.generateTitle
+            ? (outline.value.title?.trim().slice(0, 90) || book.idea.trim().split(/[.!?؟\n]/)[0].trim().slice(0, 90) || fallbackTitle)
+            : book.title,
+          outline: outline.value.outline?.trim() || book.idea || book.title,
+          bible: normalizeBible(outline.value.bible, book.characters),
+          beats,
+          modelsUsed: { ...book.modelsUsed, outline: outline.model },
+          warnings: [...book.warnings, ...outline.failures.map((failure) => this.scrub(failure))],
+        });
+      }
       this.emit(job, 'outline', 'Story bible ready!', 10, null, book);
 
       // 2. Story text, saved page by page
