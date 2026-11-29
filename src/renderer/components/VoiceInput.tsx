@@ -5,6 +5,7 @@ import { api, errorMessage } from '../lib/api';
 interface Props {
   language: BookLanguage;
   onTranscript: (text: string) => void;
+  disabled?: boolean;
 }
 
 type VoiceStatus = 'idle' | 'recording' | 'transcribing';
@@ -27,7 +28,7 @@ function toDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-export function VoiceInput({ language, onTranscript }: Props) {
+export function VoiceInput({ language, onTranscript, disabled = false }: Props) {
   const [status, setStatus] = useState<VoiceStatus>('idle');
   const [message, setMessage] = useState('');
   const streamRef = useRef<MediaStream | null>(null);
@@ -83,6 +84,7 @@ export function VoiceInput({ language, onTranscript }: Props) {
 
   const startRecording = async () => {
     setMessage('');
+    if (disabled) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setMessage('Voice recording isn’t available on this device. You can type your idea instead.');
       return;
@@ -114,6 +116,8 @@ export function VoiceInput({ language, onTranscript }: Props) {
         if (event.data.size > 0) chunksRef.current.push(event.data);
       };
       recorder.onerror = () => {
+        recorder.onstop = null;
+        chunksRef.current = [];
         cleanUp();
         if (disposedRef.current) return;
         setStatus('idle');
@@ -147,10 +151,10 @@ export function VoiceInput({ language, onTranscript }: Props) {
     return () => {
       disposedRef.current = true;
       const recorder = recorderRef.current;
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.onstop = null;
-      recorder.stop();
-    }
+      if (recorder && recorder.state !== 'inactive') {
+        recorder.onstop = null;
+        recorder.stop();
+      }
       cleanUp();
     };
   }, []);
@@ -161,17 +165,17 @@ export function VoiceInput({ language, onTranscript }: Props) {
         type="button"
         className={`btn ${status === 'recording' ? 'btn-primary' : 'btn-ghost'} gap-2`}
         onClick={() => status === 'recording' ? stopRecording() : void startRecording()}
-        disabled={status === 'transcribing'}
+        disabled={disabled || status === 'transcribing'}
         aria-pressed={status === 'recording'}
       >
         <span aria-hidden="true">{status === 'recording' ? '⏹️' : '🎙️'}</span>
         {status === 'recording' ? 'Stop recording' : status === 'transcribing' ? 'Transcribing…' : 'Tell Bushi'}
       </button>
-      {message ? (
-        <p role="status" aria-live="polite" className="text-xs font-semibold text-ink-muted">
-          {message}
-        </p>
-      ) : null}
+      {disabled ? (
+        <p className="text-xs font-semibold text-ink-muted">Ask a grown-up to connect Bushi before using the microphone.</p>
+      ) : message ? (
+        <p role="status" aria-live="polite" className="text-xs font-semibold text-ink-muted">{message}</p>
+      ) : <span className="text-xs text-ink-muted">Up to 45 seconds</span>}
     </div>
   );
 }
