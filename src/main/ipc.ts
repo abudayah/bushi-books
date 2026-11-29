@@ -174,6 +174,30 @@ export function registerIpc(services: Services): void {
   });
   handle('library:favorite', (req) => toSummary(library.setFavorite(req.id, req.favorite)));
   handle('library:regenerate', (req) => generator.regenerate(req.bookId, req.pageIndex));
+  handle('reader:explainWord', async (req) => {
+    const word = req.word.trim().replace(/[^\p{L}\p{N}'-]/gu, '').slice(0, 48);
+    if (!word) throw new Error('Select a word first.');
+    const config = config.load();
+    if (!config.api.apiKey) throw new Error('Dad needs to add the reading API key in Settings first.');
+    const model = MODEL_CATALOG.find((entry) => entry.kind === 'text' && entry.enabled)?.id ?? 'qwen3.8-flash';
+    const language = req.language === 'ar' ? 'Arabic' : 'English';
+    const answer = await chat(
+      config.api,
+      model,
+      [
+        {
+          role: 'system',
+          content: `You are a gentle vocabulary helper for children ages 1–12. Explain words simply and safely in ${language}. Give one short definition and one very short example sentence. Never discuss romance, violence, adult topics, or unsafe content. Return plain text only.`,
+        },
+        {
+          role: 'user',
+          content: `Word: ${word}\nContext: ${req.context.slice(0, 500)}`,
+        },
+      ],
+      { maxTokens: 120, temperature: 0.2 },
+    );
+    return { word, explanation: answer.trim().slice(0, 500) };
+  });
 
   handle('generate:start', (req) => generator.start(req));
   handle('generate:cancel', (req) => ({ ok: generator.cancel(req.jobId), message: 'Stopping…' }));
