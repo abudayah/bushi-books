@@ -42,7 +42,6 @@ export function FullScreenReader({
 
   const step = useCallback(
     (delta: number) => {
-      readAloud.stop();
       setIndex((current) => Math.min(sheets.length - 1, Math.max(0, current + delta)));
     },
     [readAloud, sheets.length],
@@ -109,7 +108,7 @@ export function FullScreenReader({
       return;
     }
     if (!page) return;
-    readAloud.togglePages([page]);
+    readAloud.togglePages(book.pages, page.index);
   }, [index, readAloud, sheets]);
 
   useEffect(() => {
