@@ -6,38 +6,49 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 jobs:
-  prepare-release:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Create single GitHub Release before matrix uploads
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
-            gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --title "${{ github.ref_name }}" --generate-notes
-
   build:
-    needs: prepare-release
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - platform: macos
+            os: macos-latest
             script: package:mac
-          - os: windows-latest
+            attestation_subjects: "release/*.dmg\nrelease/*.zip\nrelease/SHA256SUMS-macos.txt"
+          - platform: windows
+            os: windows-latest
             script: package:win
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
+            attestation_subjects: "release/*.exe\nrelease/SHA256SUMS-windows.txt"
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
 
-      - uses: actions/setup-node@v4
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
+      - name: Verify tag matches package version
+        shell: bash
+        run: |
+          package_version="$(node -p "require('./package.json').version")"
+          tag_version="${GITHUB_REF_NAME#v}"
+          if [[ "$tag_version" != "$package_version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $package_version"
+            exit 1
+          fi
 
       - name: Install dependencies
         run: npm ci
@@ -48,77 +59,147 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Check if SignPath is configured
-        id: signpath-check
-        shell: bash
-        env:
-          SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORG: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-        run: |
-          if [ -n "$SIGNPATH_TOKEN" ] && [ -n "$SIGNPATH_ORG" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build and publish installers (unsigned or macOS)
-        if: matrix.os != 'windows-latest' || steps.signpath-check.outputs.enabled != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-        run: npm run ${{ matrix.script }} -- --publish always
-
-      - name: Build unsigned Windows installer for SignPath
-        if: matrix.os == 'windows-latest' && steps.signpath-check.outputs.enabled == 'true'
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-        run: npm run package:win -- --publish never
-
-      - name: Upload unsigned Windows installer for SignPath
-        if: matrix.os == 'windows-latest' && steps.signpath-check.outputs.enabled == 'true'
-        id: upload-unsigned-win
-        uses: actions/upload-artifact@v4
-        with:
-          name: unsigned-windows-installer
-          path: release/*.exe
-
-      - name: Sign Windows installer with SignPath
-        if: matrix.os == 'windows-latest' && steps.signpath-check.outputs.enabled == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: bushi-books
-          signing-policy-slug: release-signing
-          github-artifact-id: ${{ steps.upload-unsigned-win.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: release/signed
-
-      - name: Update latest.yml and publish signed Windows release
-        if: matrix.os == 'windows-latest' && steps.signpath-check.outputs.enabled == 'true'
+      - name: Configure optional Windows signing certificate
+        if: runner.os == 'Windows'
+        id: windows-signing
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WINDOWS_CERTIFICATE_PFX_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
-          Copy-Item release/signed/*.exe release/ -Force
-          node -e '
-            const fs = require("fs");
-            const crypto = require("crypto");
-            const exe = fs.readdirSync("release").find((f) => f.endsWith(".exe"));
-            const buf = fs.readFileSync("release/" + exe);
-            const sha512 = crypto.createHash("sha512").update(buf).digest("base64");
-            let yml = fs.readFileSync("release/latest.yml", "utf8");
-            yml = yml.replace(/sha512: .+/g, "sha512: " + sha512).replace(/size: \d+/g, "size: " + buf.length);
-            fs.writeFileSync("release/latest.yml", yml, "utf8");
-          '
-          gh release upload "${{ github.ref_name }}" release/*.exe release/latest.yml --repo "${{ github.repository }}" --clobber
+          $hasCertificate = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PFX_BASE64)
+          $hasPassword = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)
 
-      - uses: actions/upload-artifact@v4
+          if ($hasCertificate -ne $hasPassword) {
+            throw "Set both WINDOWS_CERTIFICATE_PFX_BASE64 and WINDOWS_CERTIFICATE_PASSWORD, or leave both unset."
+          }
+
+          if ($hasCertificate) {
+            $certificatePath = Join-Path $env:RUNNER_TEMP "bushi-books-codesign.pfx"
+            $certificateBytes = [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX_BASE64)
+            [IO.File]::WriteAllBytes($certificatePath, $certificateBytes)
+
+            "WIN_CSC_LINK=$certificatePath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            "WIN_CSC_KEY_PASSWORD=$env:WINDOWS_CERTIFICATE_PASSWORD" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+            Write-Host "Windows Authenticode signing is enabled."
+          }
+          else {
+            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+            Write-Warning "No Windows signing certificate configured. The installer will be unsigned."
+          }
+
+      - name: Build installers
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run ${{ matrix.script }} -- --publish never
+
+      - name: Generate platform checksums
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          node <<'NODE'
+          const crypto = require('node:crypto');
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const releaseDir = 'release';
+          const installers = fs.readdirSync(releaseDir)
+            .filter((name) => /\\.(dmg|zip|exe)$/i.test(name))
+            .sort();
+
+          if (installers.length === 0) {
+            throw new Error('No installer files were produced in release/.');
+          }
+
+          const lines = installers.map((name) => {
+            const bytes = fs.readFileSync(path.join(releaseDir, name));
+            const digest = crypto.createHash('sha256').update(bytes).digest('hex');
+            return `${digest}  ${name}`;
+          });
+
+          fs.writeFileSync(
+            path.join(releaseDir, `SHA256SUMS-${process.env.PLATFORM}.txt`),
+            `${lines.join('\\n')}\\n`,
+          );
+          NODE
+
+      - name: Attest installer provenance
+        uses: actions/attest@v4
         with:
-          name: bushi-books-${{ matrix.os }}
-          path: |
-            release/*.dmg
-            release/*.zip
-            release/*.exe
-            release/*.yml
-          if-no-files-found: ignore
+          subject-path: ${{ matrix.attestation_subjects }}
+
+      - name: Upload build outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Download all platform builds
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release
+
+      - name: Generate combined checksums
+        run: |
+          node <<'NODE'
+          const crypto = require('node:crypto');
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const releaseDir = 'release';
+          const installers = fs.readdirSync(releaseDir)
+            .filter((name) => /\\.(dmg|zip|exe)$/i.test(name))
+            .sort();
+
+          if (installers.length === 0) {
+            throw new Error('No installers were downloaded from the build jobs.');
+          }
+
+          const lines = installers.map((name) => {
+            const bytes = fs.readFileSync(path.join(releaseDir, name));
+            const digest = crypto.createHash('sha256').update(bytes).digest('hex');
+            return `${digest}  ${name}`;
+          });
+
+          fs.writeFileSync(
+            path.join(releaseDir, 'SHA256SUMS.txt'),
+            `${lines.join('\\n')}\\n`,
+          );
+          NODE
+
+      - name: Attest combined checksum manifest
+        uses: actions/attest@v4
+        with:
+          subject-path: release/SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber --repo "$REPOSITORY"
+          else
+            gh release create "$TAG" release/* \
+              --repo "$REPOSITORY" \
+              --title "$TAG" \
+              --generate-notes \
+              --verify-tag
+          fi
