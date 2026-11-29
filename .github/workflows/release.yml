@@ -2,6 +2,8 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
 
@@ -41,6 +43,7 @@ jobs:
           cache: npm
 
       - name: Verify tag matches package version
+        if: github.ref_type == 'tag'
         shell: bash
         run: |
           package_version="$(node -p "require('./package.json').version")"
@@ -126,6 +129,7 @@ jobs:
           NODE
 
       - name: Attest installer provenance
+        if: github.ref_type == 'tag'
         uses: actions/attest@v4
         with:
           subject-path: ${{ matrix.attestation_subjects }}
@@ -139,6 +143,7 @@ jobs:
           retention-days: 7
 
   publish:
+    if: github.ref_type == 'tag'
     name: Publish GitHub Release
     needs: build
     runs-on: ubuntu-latest
