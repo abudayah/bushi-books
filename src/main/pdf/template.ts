@@ -1,5 +1,5 @@
 import { assetUrl } from '../../shared/ipc';
-import { formatLabel } from '../../shared/limits';
+import { chapterNumberForPage, defaultPageLayout, formatLabel, formatPageCount } from '../../shared/limits';
 import { genreLabel, type Book, type BookPage } from '../../shared/types';
 import { escapeXml } from '../ai/placeholder';
 
@@ -16,59 +16,147 @@ function placeholderBadge(source: string): string {
     : '';
 }
 
-function pageBody(page: BookPage, rtl: boolean): string {
+function renderPanels(page: BookPage, rtl: boolean): string {
+  const compact = page.panels.length >= 4 ? ' panels-compact' : '';
+  const panels = page.panels
+    .map((panel, idx) => {
+      const speaker = panel.speaker
+        ? `<span class="speaker-pill"><bdi>${escapeXml(panel.speaker)}</bdi></span>`
+        : '';
+      const sfx = panel.sfx ? `<span class="sfx-tag"><bdi>${escapeXml(panel.sfx)}</bdi></span>` : '';
+      const caption = panel.caption ? `<div class="caption-bar">${escapeXml(panel.caption)}</div>` : '';
+      const bubble = panel.text ? `<div class="bubble">${escapeXml(panel.text)}</div>` : '';
+      return `<div class="panel-card">
+        <div class="panel-head"><span class="panel-num">${idx + 1}</span>${speaker}${sfx}</div>
+        ${caption}
+        ${bubble}
+      </div>`;
+    })
+    .join('');
+  return `<div class="panels${compact}${rtl ? ' rtl' : ''}">${panels}</div>`;
+}
+
+function renderProse(page: BookPage, dropCap: boolean, rtl: boolean): string {
+  const paragraphs = page.text
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const items = paragraphs.length > 0 ? paragraphs : [page.text];
+  const html = items
+    .map((para, idx) => {
+      const cls = dropCap && idx === 0 && !rtl ? ' class="drop-cap"' : '';
+      return `<p${cls}>${escapeXml(para)}</p>`;
+    })
+    .join('');
+  return `<div class="prose">${html}</div>`;
+}
+
+function pageBody(page: BookPage, rtl: boolean, dropCap: boolean): string {
   if (page.panels.length > 0) {
-    const panels = page.panels
-      .map((panel) => {
-        const caption = panel.caption ? `<div class="caption">${escapeXml(panel.caption)}</div>` : '';
-        const bubble = panel.text
-          ? `<div class="bubble"><span class="speaker">${escapeXml(panel.speaker || '')}</span>${escapeXml(panel.text)}</div>`
-          : '';
-        return `<div class="panel">${caption}${bubble}</div>`;
-      })
-      .join('');
-    return `<div class="panels${rtl ? ' rtl' : ''}">${panels}</div>`;
+    return renderPanels(page, rtl);
   }
-  const html = escapeXml(page.text).replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br/>');
-  return `<div class="prose"><p>${html}</p></div>`;
+  return renderProse(page, dropCap, rtl);
+}
+
+function renderStorySheet(book: Book, page: BookPage, rtl: boolean): string {
+  const layout = defaultPageLayout(book, page);
+  const dir = rtl ? 'rtl' : 'ltr';
+  const titleHtml = page.title ? `<h3><bdi>${escapeXml(page.title)}</bdi></h3>` : '';
+  const artHtml = `<div class="art-wrap">
+    ${imageTag(book, page.image.file, page.title || `Page ${page.index}`, 'page-art')}
+    ${placeholderBadge(page.image.source)}
+  </div>`;
+  const footerHtml = `<div class="folio-bar" dir="${dir}">
+    <span class="folio-title"><bdi>${escapeXml(book.title)}</bdi></span>
+    <span class="folio">${page.index}</span>
+  </div>`;
+
+  if (layout === 'comic-strip') {
+    return `<section class="sheet story layout-comic-strip" dir="${dir}">
+      ${page.title ? `<div class="comic-header">${titleHtml}</div>` : ''}
+      ${artHtml}
+      <div class="text-wrap">
+        ${pageBody(page, rtl, false)}
+      </div>
+      ${footerHtml}
+    </section>`;
+  }
+
+  if (layout === 'chapter-opener') {
+    const chapterNum = chapterNumberForPage(book, page);
+    const kicker = rtl ? `الفصل ${chapterNum}` : `Chapter ${chapterNum}`;
+    return `<section class="sheet story layout-chapter-opener" dir="${dir}">
+      ${artHtml}
+      <div class="text-wrap">
+        <div class="kicker">${kicker}</div>
+        ${titleHtml}
+        <div class="ornament"><span>✦</span></div>
+        ${pageBody(page, rtl, true)}
+      </div>
+      ${footerHtml}
+    </section>`;
+  }
+
+  if (layout === 'top-banner') {
+    return `<section class="sheet story layout-top-banner" dir="${dir}">
+      ${artHtml}
+      <div class="text-wrap">
+        ${titleHtml}
+        <div class="ornament"><span>✦</span></div>
+        ${pageBody(page, rtl, false)}
+      </div>
+      ${footerHtml}
+    </section>`;
+  }
+
+  // split-left or split-right: keep visual art placement explicit via dir="ltr" grid, prose stays dir="${dir}"
+  const textCol = `<div class="text-wrap" dir="${dir}">
+    ${titleHtml}
+    <div class="ornament"><span>✦</span></div>
+    ${pageBody(page, rtl, false)}
+  </div>`;
+  const columns = layout === 'split-right' ? `${textCol}${artHtml}` : `${artHtml}${textCol}`;
+  return `<section class="sheet story layout-${layout}" dir="ltr">
+    <div class="split-grid">
+      ${columns}
+    </div>
+    ${footerHtml}
+  </section>`;
 }
 
 export function buildPdfHtml(book: Book): string {
   const rtl = book.language === 'ar';
   const dir = rtl ? 'rtl' : 'ltr';
   const lang = rtl ? 'ar' : 'en';
-  const writtenBy = rtl ? `بقلم ${book.author}` : `Written by ${book.author}`;
   const titleText = escapeXml(book.title);
+  const authorHtml = rtl
+    ? `بقلم <bdi>${escapeXml(book.author)}</bdi>`
+    : `Written by <bdi>${escapeXml(book.author)}</bdi>`;
+  const pagesLabel = formatPageCount(book.pageCount, book.language);
+  const ageLabel = rtl ? `العمر ${book.age}` : `Ages ${book.age}`;
 
   const sheets: string[] = [];
 
   sheets.push(`<section class="sheet cover">
-    ${imageTag(book, book.cover.file, book.title, 'cover-art')}
+    <div class="cover-frame">
+      ${imageTag(book, book.cover.file, book.title, 'cover-art')}
+    </div>
+    ${placeholderBadge(book.cover.source)}
   </section>`);
 
   sheets.push(`<section class="sheet title-page">
     <div class="sparkle">✦ ✧ ✦</div>
-    <h2>${titleText}</h2>
-    <p class="author">${escapeXml(writtenBy)}</p>
+    <h2><bdi>${titleText}</bdi></h2>
+    <p class="author">${authorHtml}</p>
     <div class="rule"></div>
     <p class="meta">${escapeXml(genreLabel(book.genre, book.language))} · ${escapeXml(formatLabel(book.format, book.language))}</p>
-    <p class="meta">${rtl ? `${book.pageCount} صفحة` : `${book.pageCount} pages`} · ${rtl ? `العمر ${book.age}` : `Ages ${book.age}`}</p>
+    <p class="meta">${escapeXml(pagesLabel)} · ${escapeXml(ageLabel)}</p>
     <p class="imprint">Bushi Books</p>
     ${placeholderBadge(book.cover.source)}
   </section>`);
 
   for (const page of book.pages) {
-    sheets.push(`<section class="sheet story">
-      <div class="art-wrap">
-        ${imageTag(book, page.image.file, page.title, 'page-art')}
-        ${placeholderBadge(page.image.source)}
-      </div>
-      <div class="text-wrap">
-        ${page.title ? `<h3>${escapeXml(page.title)}</h3>` : ''}
-        ${pageBody(page, rtl)}
-      </div>
-      <div class="folio">${page.index}</div>
-    </section>`);
+    sheets.push(renderStorySheet(book, page, rtl));
   }
 
   return `<!doctype html>
@@ -79,16 +167,17 @@ export function buildPdfHtml(book: Book): string {
 <style>
   @page { size: A4; margin: 0; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: #140B24; }
+  html, body { margin: 0; padding: 0; background: #FFFBF2; }
   body {
     font-family: ${rtl ? "'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', 'Tahoma', sans-serif" : "'Iowan Old Style', 'Palatino Linotype', Georgia, serif"};
-    color: #2A1B45;
+    color: #2D1B4E;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
   .sheet {
     position: relative;
-    width: 210mm; height: 297mm;
+    width: 210mm;
+    height: 297mm;
     overflow: hidden;
     background: #FFFBF2;
     page-break-after: always;
@@ -96,41 +185,299 @@ export function buildPdfHtml(book: Book): string {
   }
   .sheet:last-child { page-break-after: auto; break-after: auto; }
 
-  .cover { background: #140B24; }
-  .cover-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .cover-scrim {
-    position: absolute; inset: 0;
-    background: linear-gradient(180deg, rgba(20,11,36,0.72) 0%, rgba(20,11,36,0.15) 38%, rgba(20,11,36,0.86) 100%);
+  /* Cover: zero cropping for both 3:4 portrait and legacy 1:1 artwork, zero overlaid text */
+  .cover {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12mm;
+    background: #FFF9EC;
   }
-  .cover-type { position: absolute; inset-inline: 14mm; top: 18mm; text-align: center; color: #FFF8E7; }
-  .cover-type h1 { font-size: 40pt; line-height: 1.15; margin: 0 0 6mm; text-shadow: 0 3px 14px rgba(0,0,0,0.65); }
-  .cover-type .author { font-size: 17pt; margin: 0; color: #F5C451; }
-  .cover-type .meta { font-size: 11pt; margin: 3mm 0 0; color: #E9D5FF; }
+  .cover-frame {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .cover-art {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 5mm;
+    border: 2.2pt solid #2D1B4E;
+    box-shadow: 3mm 3mm 0 #2D1B4E;
+  }
 
-  .title-page { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20mm; background: linear-gradient(160deg, #FFFBF2 0%, #F6ECFF 100%); }
-  .title-page .sparkle { color: #A855F7; font-size: 20pt; letter-spacing: 6pt; margin-bottom: 10mm; }
-  .title-page h2 { font-size: 34pt; margin: 0 0 8mm; color: #3B1D6E; line-height: 1.2; }
-  .title-page .author { font-size: 20pt; margin: 0; color: #A855F7; }
-  .title-page .rule { width: 60mm; height: 2px; background: #F5C451; margin: 10mm 0; }
-  .title-page .meta { font-size: 12pt; color: #6B5B8A; margin: 2mm 0; }
-  .title-page .imprint { position: absolute; bottom: 16mm; font-size: 11pt; color: #A855F7; letter-spacing: 2pt; }
+  /* Title Page */
+  .title-page {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20mm;
+    background: #FFFBF2;
+  }
+  .title-page .sparkle { color: #8B5CF6; font-size: 20pt; letter-spacing: 6pt; margin-bottom: 10mm; }
+  .title-page h2 { font-size: 34pt; margin: 0 0 8mm; color: #2D1B4E; line-height: 1.25; }
+  .title-page .author { font-size: 20pt; margin: 0; color: #6D28D9; font-weight: 700; }
+  .title-page .rule { width: 60mm; height: 2.5pt; background: #FFD147; border-radius: 2mm; margin: 10mm 0; }
+  .title-page .meta { font-size: 12.5pt; color: #6B588E; margin: 2.2mm 0; }
+  .title-page .imprint { position: absolute; bottom: 16mm; font-size: 11pt; color: #8B5CF6; letter-spacing: 2pt; font-weight: 700; }
 
-  .story { display: flex; flex-direction: column; padding: 12mm 14mm 16mm; }
-  .art-wrap { position: relative; height: 128mm; border-radius: 6mm; overflow: hidden; background: #1E1136; box-shadow: 0 4mm 10mm rgba(59,29,110,0.18); }
-  .page-art { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .missing { display: flex; align-items: center; justify-content: center; color: #E9D5FF; font-size: 13pt; }
-  .text-wrap { flex: 1; padding-top: 7mm; overflow: hidden; }
-  .text-wrap h3 { font-size: 15pt; color: #A855F7; margin: 0 0 3mm; }
-  .prose { font-size: 14.5pt; line-height: 1.75; }
-  .prose p { margin: 0 0 3mm; }
-  .panels { display: flex; flex-direction: column; gap: 3mm; }
-  .panel { background: #FFFFFF; border: 1.6pt solid #3B1D6E; border-radius: 3mm; padding: 3mm 4mm; }
-  .caption { font-size: 11pt; color: #6B5B8A; margin-bottom: 1.5mm; }
-  .bubble { font-size: 13pt; line-height: 1.5; }
-  .speaker { display: block; font-size: 10pt; letter-spacing: 1pt; text-transform: uppercase; color: #A855F7; margin-bottom: 1mm; }
-  .folio { position: absolute; bottom: 8mm; inset-inline-end: 14mm; font-size: 11pt; color: #A855F7; }
-  .badge { position: absolute; bottom: 3mm; inset-inline-start: 3mm; background: rgba(20,11,36,0.8); color: #F5C451; font-size: 8pt; padding: 1.5mm 3mm; border-radius: 3mm; font-family: Helvetica, Arial, sans-serif; }
-  .cover .badge { bottom: 6mm; }
+  /* Shared Story Primitives */
+  .story {
+    display: flex;
+    flex-direction: column;
+    padding: 12mm 14mm 16mm;
+  }
+  .art-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+  }
+  .page-art {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 4.5mm;
+    border: 1.8pt solid #2D1B4E;
+    box-shadow: 2.5mm 2.5mm 0 rgba(45, 27, 78, 0.16);
+  }
+  .missing {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    min-height: 60mm;
+    border: 1.8pt dashed #C4B5FD;
+    border-radius: 4.5mm;
+    background: #F1E8FF;
+    color: #6B588E;
+    font-size: 13pt;
+  }
+  .text-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .kicker {
+    font-family: ${rtl ? "'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', sans-serif" : "'Fredoka', 'Nunito', ui-rounded, 'SF Pro Rounded', Helvetica, Arial, sans-serif"};
+    font-size: 9pt;
+    font-weight: 800;
+    letter-spacing: ${rtl ? '0' : '1.8pt'};
+    text-transform: uppercase;
+    color: #8B5CF6;
+    margin-bottom: 2mm;
+  }
+  .text-wrap h3, .comic-header h3 {
+    font-size: 16pt;
+    color: #6D28D9;
+    margin: 0;
+    line-height: 1.25;
+  }
+  .ornament {
+    display: flex;
+    align-items: center;
+    gap: 3mm;
+    margin: 3mm 0 4.5mm;
+    color: #F4B81A;
+    font-size: 9pt;
+  }
+  .ornament::before, .ornament::after {
+    content: '';
+    height: 1pt;
+    flex: 1;
+    background: #F4B81A;
+    opacity: 0.55;
+  }
+  .prose {
+    font-size: ${rtl ? '13.5pt' : '13.2pt'};
+    line-height: ${rtl ? '1.92' : '1.72'};
+  }
+  .prose p { margin: 0 0 3.5mm; }
+  .prose p + p { clear: both; }
+  .prose p:last-child { margin-bottom: 0; }
+  .drop-cap::first-letter {
+    float: left;
+    margin-right: 2.2mm;
+    margin-top: 0.8mm;
+    font-size: 36pt;
+    line-height: 0.82;
+    font-weight: 800;
+    color: #8B5CF6;
+  }
+
+  /* 1. Chapter Opener: 4:3 centered art on top + kicker, heading, drop-cap prose below */
+  .layout-chapter-opener .art-wrap {
+    height: 118mm;
+    margin-bottom: 6mm;
+  }
+
+  /* 2. Top Banner: 3:2 wide panoramic art on top + generous prose below */
+  .layout-top-banner .art-wrap {
+    height: 116mm;
+    margin-bottom: 6mm;
+  }
+
+  /* 3 & 4. Split Left / Split Right: 2-column editorial spread with tall 3:4 portrait art */
+  .layout-split-left, .layout-split-right {
+    padding: 14mm 14mm 16mm;
+  }
+  .split-grid {
+    display: grid;
+    height: 262mm;
+    gap: 8mm;
+    align-items: center;
+  }
+  .layout-split-left .split-grid {
+    grid-template-columns: 92mm 1fr;
+  }
+  .layout-split-right .split-grid {
+    grid-template-columns: 1fr 92mm;
+  }
+  .split-grid .art-wrap {
+    height: 248mm;
+  }
+  .split-grid .text-wrap {
+    max-height: 254mm;
+    padding-top: 0;
+  }
+  .split-grid .prose {
+    font-size: ${rtl ? '12.6pt' : '12.4pt'};
+    line-height: ${rtl ? '1.88' : '1.68'};
+  }
+
+  /* 5. Comic Strip: uncropped 4:3 sequential art + numbered comic panel cards below */
+  .layout-comic-strip {
+    padding: 10mm 14mm 15mm;
+  }
+  .comic-header {
+    margin-bottom: 3.5mm;
+  }
+  .layout-comic-strip .art-wrap {
+    height: 132mm;
+    margin-bottom: 4.5mm;
+  }
+  .panels {
+    display: flex;
+    flex-direction: column;
+    gap: 3mm;
+  }
+  .panels-compact {
+    gap: 2mm;
+  }
+  .panel-card {
+    background: #FFFFFF;
+    border: 1.6pt solid #2D1B4E;
+    border-radius: 3.5mm;
+    padding: 2.8mm 4mm;
+    box-shadow: 1.6mm 1.6mm 0 rgba(45, 27, 78, 0.14);
+  }
+  .panels-compact .panel-card {
+    padding: 2mm 3.5mm;
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    gap: 2.2mm;
+    margin-bottom: 1.4mm;
+  }
+  .panel-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 5.5mm;
+    height: 5.5mm;
+    border-radius: 50%;
+    border: 1.2pt solid #2D1B4E;
+    background: #FFD147;
+    color: #2D1B4E;
+    font-family: Helvetica, Arial, sans-serif;
+    font-size: 8.5pt;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+  .speaker-pill {
+    display: inline-block;
+    border: 1.1pt solid #2D1B4E;
+    border-radius: 999px;
+    background: #F1E8FF;
+    color: #6D28D9;
+    padding: 0.4mm 2.8mm;
+    font-size: 9pt;
+    font-weight: 800;
+  }
+  .sfx-tag {
+    display: inline-block;
+    margin-inline-start: auto;
+    border: 1.2pt solid #2D1B4E;
+    border-radius: 2mm;
+    background: #FFE4E6;
+    color: #BE123C;
+    padding: 0.3mm 2.4mm;
+    font-size: 8.5pt;
+    font-weight: 900;
+    letter-spacing: ${rtl ? '0' : '0.6pt'};
+  }
+  .caption-bar {
+    background: #FEF3C7;
+    border-inline-start: 2.2pt solid #F4B81A;
+    border-radius: 1.8mm;
+    padding: 1.2mm 2.6mm;
+    margin-bottom: 1.4mm;
+    font-size: ${rtl ? '10.2pt' : '9.8pt'};
+    font-weight: 700;
+    color: #4B3869;
+    line-height: 1.45;
+  }
+  .bubble {
+    font-size: ${rtl ? '12pt' : '11.8pt'};
+    line-height: ${rtl ? '1.78' : '1.52'};
+    color: #2D1B4E;
+  }
+  .panels-compact .bubble {
+    font-size: ${rtl ? '10.8pt' : '10.5pt'};
+    line-height: ${rtl ? '1.6' : '1.4'};
+  }
+
+  /* Footer & Badges */
+  .folio-bar {
+    position: absolute;
+    bottom: 7mm;
+    inset-inline: 14mm;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 9.5pt;
+    color: #6B588E;
+  }
+  .folio {
+    font-weight: 800;
+    color: #8B5CF6;
+  }
+  .badge {
+    position: absolute;
+    bottom: 3mm;
+    inset-inline-start: 3mm;
+    background: rgba(45, 27, 78, 0.86);
+    color: #FFD147;
+    font-size: 8pt;
+    padding: 1.5mm 3mm;
+    border-radius: 3mm;
+    font-family: Helvetica, Arial, sans-serif;
+  }
+  .cover .badge { bottom: 6mm; inset-inline-start: 14mm; }
 </style>
 </head>
 <body>

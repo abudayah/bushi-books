@@ -138,6 +138,45 @@ describe('LibraryStore', () => {
     expect(normalizeBook(null)).toBeNull();
     expect(normalizeBook({ title: 'no id' })).toBeNull();
   });
+
+  it('preserves layout, aspect, sfx and visualAnchor while remaining backward-compatible with legacy books', () => {
+    const rich = normalizeBook({
+      id: 'b_rich',
+      title: 'Rich Book',
+      bible: {
+        setting: 'harbor',
+        style: '2D gouache',
+        palette: ['#FFD147'],
+        characters: [{ name: 'Jim', description: 'boy', visualAnchor: '12yo boy in navy tunic' }],
+      },
+      cover: { file: 'assets/cover.jpg', prompt: '', source: 'ai', model: 'wan2.7-image-pro', aspect: '3:4' },
+      pages: [
+        {
+          index: 1,
+          title: 'Page 1',
+          text: 'Hello',
+          layout: 'split-left',
+          panels: [{ speaker: 'Jim', text: 'Ahoy!', caption: 'Dawn', sfx: 'SPLASH!' }],
+          image: { file: 'assets/page-01.jpg', prompt: '', source: 'ai', model: 'wan2.7-image', aspect: '3:4' },
+        },
+        {
+          index: 2,
+          title: 'Legacy',
+          text: 'Old page',
+          layout: 'invalid-layout',
+          panels: [],
+          image: { file: 'assets/page-02.jpg', prompt: '', source: 'ai', model: 'wan2.7-image', aspect: '16:9' },
+        },
+      ],
+    })!;
+    expect(rich.bible.characters[0].visualAnchor).toBe('12yo boy in navy tunic');
+    expect(rich.cover.aspect).toBe('3:4');
+    expect(rich.pages[0].layout).toBe('split-left');
+    expect(rich.pages[0].image.aspect).toBe('3:4');
+    expect(rich.pages[0].panels[0].sfx).toBe('SPLASH!');
+    expect(rich.pages[1].layout).toBeUndefined();
+    expect(rich.pages[1].image.aspect).toBeUndefined();
+  });
 });
 
 describe('ConfigStore', () => {

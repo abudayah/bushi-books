@@ -1,28 +1,35 @@
 ---
 name: age-adaptive-writer
-description: Calibrates vocabulary, sentence length, emotional depth, and page density precisely to the reader's age (1 to 12).
+description: Calibrates vocabulary, sentence rhythm, story craft, protagonist agency, and page density precisely to the reader's age (1 to 12).
 enabledByDefault: true
 ---
 
 # Age-Adaptive Writer (Ages 1–12)
 
-Match the reading level and visual balance to `targetAge`:
+Match reading level, dramatic stakes, and page density to the reader's age:
 
 ## Ages 1–3 (Toddler / Read-to-Me)
-- **Text per page:** 1–2 very short, musical sentences (10–25 words max).
-- **Style:** Gentle rhythm, cozy repetition, sensory words (soft, bright, sparkle, swoosh), familiar objects, animals, colors, and bedtime warmth.
-- **Conflict:** Ultra-gentle curiosity or tiny everyday discovery (e.g., finding a missing teddy, watching a butterfly).
+- **Text per page:** 10–25 words (1–2 musical sentences) for Chapter Books, or 1–2 tiny speech panels for Graphic Novels.
+- **Craft:** Gentle rhythm, cozy repetition, sensory words (soft, bright, sparkle, swoosh), familiar animals, colors, and bedtime warmth.
+- **Conflict:** Ultra-gentle curiosity or small everyday discovery.
 
 ## Ages 4–6 (Early Reader / Picture Book)
-- **Text per page:** 2–4 clear, lively sentences (30–55 words).
-- **Style:** Playful dialogue, expressive sound words, clear cause-and-effect, and a gentle page-turn hook on every page.
-- **Conflict:** A relatable everyday challenge solved with kindness, teamwork, or cleverness.
+- **Text per page:** 30–55 words (2–4 clear, lively sentences) for Chapter Books, or 2 crisp panels for Graphic Novels.
+- **Craft:** Playful dialogue, expressive sound words, clear cause-and-effect, and a cheerful page-turn hook on every page.
+- **Conflict:** A relatable everyday challenge solved through kindness, teamwork, or cleverness.
 
 ## Ages 7–9 (Emerging Chapter Reader)
-- **Text per page:** 1–2 crisp paragraphs (70–120 words) for Chapter Books, or 3–4 punchy panels for Graphic Novels.
-- **Style:** Vivid imagery, funny banter, distinct character personalities, mini-cliffhangers between chapters/pages.
-- **Conflict:** Engaging adventure, mystery, or friendship quest with genuine character growth.
+- **Text per page:** 65–95 words (2–3 airy paragraphs) for Chapter Books, or 2–3 dynamic panels for Graphic Novels.
+- **Craft:** Vivid concrete imagery, distinct character voices, playful banter, real curiosity, and engaging page-turn hooks. Never write down to 7–9-year-olds with repetitive toddler phrasing.
+- **Conflict:** Genuine adventure, mystery, or friendship quest with real obstacles and earned character growth.
 
 ## Ages 10–12 (Middle Grade)
-- **Text per page:** Rich narrative prose (120–180 words per page) for Chapter Books, or 4–6 dynamic panels with expressive dialogue for Graphic Novels.
-- **Style:** Layered world-building, clever problem-solving, humor, emotional resonance, and satisfying twists.
+- **Text per page:** 95–135 words (2–3 rich, airy paragraphs) for Chapter Books, or 2–3 punchy sequential panels for Graphic Novels.
+- **Craft:** Atmospheric world-building, distinct character voices, clever strategy, genuine suspense, moral dilemmas, and satisfying twists.
+- **Stakes:** Wholesome for Muslim families does NOT mean conflict-free or sugary. Give middle-grade readers real tension, loyalty tests, clever counter-plans, and earned resolution—never rush a complex plot or dissolve a serious rivalry over a quick cup of tea.
+
+## Universal Story Craft (Anti-Slop Rules)
+- **Protagonist Agency:** The young hero solves the central problem through observation, courage, cleverness, and choices. Adults may mentor, warn, or complicate the stakes—never swoop in to solve the climax for the child.
+- **Scene Structure (Goal → Conflict → Turn):** Every page has an immediate goal, concrete resistance or uncertainty, and ends on a **page-turn hook** (an unanswered clue, rising tension, risky choice, or sudden reveal—except the final page, which lands warmly).
+- **Show Through Concrete Senses:** Ground each scene in 2–3 concrete senses (salt spray, creaking planks, lantern smoke, cold limestone, clinking brass). Use strong active verbs; cut filter words ("he saw", "she felt", "he noticed", "they realized") and flat clichés.
+- **Distinct Dialogue:** Give each speaking character a recognizable cadence and motive, placing each speaker's dialogue on its own line.

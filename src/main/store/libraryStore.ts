@@ -1,6 +1,6 @@
 import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { clampAge, clampPages } from '../../shared/limits';
+import { clampAge, clampPages, isImageAspect, isPageLayout } from '../../shared/limits';
 import { GENRES, type Book, type BookImage, type BookPage, type BookSummary, type Genre } from '../../shared/types';
 import { ensureDir, readJson, safeSegment, writeJson } from './json';
 
@@ -15,17 +15,22 @@ function normalizeImage(input: unknown): BookImage {
     source,
     model: typeof raw.model === 'string' ? raw.model : null,
     note: typeof raw.note === 'string' ? raw.note : undefined,
+    aspect: isImageAspect(raw.aspect) ? raw.aspect : undefined,
   };
 }
 
 function normalizePage(input: unknown, index: number): BookPage {
   const raw = (input && typeof input === 'object' ? input : {}) as Partial<BookPage>;
   const panels = Array.isArray(raw.panels)
-    ? raw.panels.map((p) => ({
-        speaker: typeof p?.speaker === 'string' ? p.speaker : '',
-        text: typeof p?.text === 'string' ? p.text : '',
-        caption: typeof p?.caption === 'string' ? p.caption : '',
-      }))
+    ? raw.panels.map((p) => {
+        const sfx = typeof p?.sfx === 'string' ? p.sfx.trim() : '';
+        return {
+          speaker: typeof p?.speaker === 'string' ? p.speaker : '',
+          text: typeof p?.text === 'string' ? p.text : '',
+          caption: typeof p?.caption === 'string' ? p.caption : '',
+          ...(sfx ? { sfx } : {}),
+        };
+      })
     : [];
   return {
     index,
@@ -33,6 +38,7 @@ function normalizePage(input: unknown, index: number): BookPage {
     text: typeof raw.text === 'string' ? raw.text : '',
     panels,
     image: normalizeImage(raw.image),
+    layout: isPageLayout(raw.layout) ? raw.layout : undefined,
   };
 }
 
@@ -70,10 +76,14 @@ export function normalizeBook(input: unknown): Book | null {
       palette: Array.isArray(bible?.palette) ? bible.palette.filter((c): c is string => typeof c === 'string') : [],
       style: typeof bible?.style === 'string' ? bible.style : '',
       characters: Array.isArray(bible?.characters)
-        ? bible.characters.map((c) => ({
-            name: typeof c?.name === 'string' ? c.name : '',
-            description: typeof c?.description === 'string' ? c.description : '',
-          }))
+        ? bible.characters.map((c) => {
+            const visualAnchor = typeof c?.visualAnchor === 'string' ? c.visualAnchor.trim() : '';
+            return {
+              name: typeof c?.name === 'string' ? c.name : '',
+              description: typeof c?.description === 'string' ? c.description : '',
+              ...(visualAnchor ? { visualAnchor } : {}),
+            };
+          })
         : [],
     },
     cover: normalizeImage(raw.cover),

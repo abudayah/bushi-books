@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coverPrompt, outlineMessages, pagePrompt } from '../src/main/ai/prompts';
+import { coverPrompt, outlineMessages, pagePrompt, storyMessages } from '../src/main/ai/prompts';
 import { ageStyle } from '../src/shared/limits';
 import { normalizeBook } from '../src/main/store/libraryStore';
 import type { Book } from '../src/shared/types';
@@ -12,42 +12,104 @@ function book(overrides: Partial<Book> = {}): Book {
     language: 'en',
     pageCount: 4,
     outline: 'A small fox helps the moon find its way back to bed.',
-    pages: [{ index: 1, title: 'One', text: 'Hello', panels: [], image: { file: null, source: 'none' } }],
+    bible: {
+      setting: 'a starry hillside',
+      style: 'warm 2D gouache storybook illustration',
+      palette: ['#FFD166', '#118AB2'],
+      characters: [
+        {
+          name: 'Layla',
+          description: 'curious 11-year-old girl',
+          visualAnchor: '11-year-old girl, bright mustard-yellow cotton headscarf, teal long-sleeved tunic, brown boots, brass lantern',
+        },
+        {
+          name: 'Grandmother',
+          description: 'wise grandmother',
+          visualAnchor: '68-year-old woman, warm saffron-gold headscarf, forest-green long dress, woven basket',
+        },
+      ],
+    },
+    pages: [{ index: 1, title: 'One', text: 'Layla holds her lantern on the hill.', panels: [], layout: 'chapter-opener', image: { file: null, source: 'none' } }],
   })!;
   return { ...base, ...overrides };
 }
 
 describe('cover illustration prompt', () => {
-  it('forbids every kind of lettering in any language including Arabic', () => {
+  it('forbids every kind of lettering in any language including Arabic and forbids borders/matting', () => {
     const prompt = coverPrompt(book()).toLowerCase();
-    for (const banned of ['no text', 'no title', 'no letters', 'no arabic script', 'no numbers', 'no watermark', 'no signature']) {
+    for (const banned of ['no text', 'no title', 'no letters', 'no arabic script', 'no numbers', 'no watermark', 'no signature', 'no decorative border', 'no letterboxing']) {
       expect(prompt).toContain(banned);
     }
     expect(prompt).toContain('any language or script');
+    expect(prompt).toContain('vertical 3:4 portrait');
   });
 
-  it('asks for a simple uncluttered composition with 1 to 2 characters', () => {
+  it('asks for a simple uncluttered composition with 1 to 2 characters and safe margins', () => {
     const prompt = coverPrompt(book()).toLowerCase();
     expect(prompt).toContain('simple');
     expect(prompt).toContain('uncluttered');
     expect(prompt).toContain('1 to 2 characters');
+    expect(prompt).toContain('12-15%');
   });
 
-  it('keeps page illustrations wordless too', () => {
-    const prompt = pagePrompt(book(), book().pages[0]).toLowerCase();
-    expect(prompt).toContain('no text');
-    expect(prompt).toContain('no letters');
+  it('keeps page illustrations wordless and layout-matched across all 5 layouts', () => {
+    const opener = pagePrompt(book(), { ...book().pages[0], layout: 'chapter-opener' }).toLowerCase();
+    expect(opener).toContain('no text');
+    expect(opener).toContain('no letters');
+    expect(opener).toContain('horizontal 4:3');
+
+    const splitLeft = pagePrompt(book(), { ...book().pages[0], layout: 'split-left' }).toLowerCase();
+    expect(splitLeft).toContain('vertical 3:4 portrait');
+
+    const banner = pagePrompt(book(), { ...book().pages[0], layout: 'top-banner' }).toLowerCase();
+    expect(banner).toContain('wide horizontal 3:2 panoramic');
+
+    const comicTwo = pagePrompt(book({ format: 'graphic' }), {
+      ...book().pages[0],
+      layout: 'comic-strip',
+      panels: [
+        { speaker: 'Layla', text: 'Look!', caption: '' },
+        { speaker: 'Grandmother', text: 'Stay close.', caption: '' },
+      ],
+    }).toLowerCase();
+    expect(comicTwo).toContain('exactly 2 equal side-by-side panels');
+    expect(comicTwo).toContain('zero empty or blank boxes');
+    expect(comicTwo).toContain('zero speech bubbles');
+
+    const comicThree = pagePrompt(book({ format: 'graphic' }), {
+      ...book().pages[0],
+      layout: 'comic-strip',
+      panels: [
+        { speaker: 'Layla', text: 'One', caption: '' },
+        { speaker: 'Grandmother', text: 'Two', caption: '' },
+        { speaker: 'Layla', text: 'Three!', caption: '', sfx: 'CRACK!' },
+      ],
+    }).toLowerCase();
+    expect(comicThree).toContain('exactly 3 panels');
+    expect(comicThree).toContain('zero 4th panel');
+  });
+
+  it('injects locked visualAnchor for scene characters and avoids summoning absent cast', () => {
+    const b = book();
+    const soloPage = {
+      ...b.pages[0],
+      text: 'Layla lifted her brass lantern.',
+      image: { ...b.pages[0].image, prompt: 'Layla stands alone on the ridge.' },
+    };
+    const prompt = pagePrompt(b, soloPage);
+    expect(prompt).toContain('bright mustard-yellow cotton headscarf');
+    expect(prompt).not.toContain('saffron-gold headscarf');
   });
 });
 
 describe('per-page word budget fits a real book page', () => {
   const upper = (age: number) => Number(ageStyle(age).wordsPerPage.split('-')[1]);
 
-  it('keeps ages 7-12 concise enough to render without inner scrollbars', () => {
-    expect(upper(7)).toBeLessThanOrEqual(65);
-    expect(upper(9)).toBeLessThanOrEqual(65);
-    expect(upper(11)).toBeLessThanOrEqual(80);
-    expect(upper(12)).toBeLessThanOrEqual(80);
+  it('gives middle-grade readers richer prose while staying within single-page A4 limits', () => {
+    expect(upper(7)).toBeLessThanOrEqual(95);
+    expect(upper(9)).toBeLessThanOrEqual(95);
+    expect(upper(11)).toBeGreaterThanOrEqual(120);
+    expect(upper(12)).toBeLessThanOrEqual(135);
   });
 
   it('still scales up with age', () => {
@@ -56,8 +118,8 @@ describe('per-page word budget fits a real book page', () => {
   });
 });
 
-describe('child-created stories without a typed title', () => {
-  it('asks Bushi to invent a title when the child leaves it blank', () => {
+describe('outline and story prompt craft', () => {
+  it('asks Bushi to invent a Title-Cased English title when blank and requests layouts + visualAnchor', () => {
     const messages = outlineMessages({
       profileId: 'p1',
       title: 'A story for you',
@@ -69,8 +131,43 @@ describe('child-created stories without a typed title', () => {
       age: 6,
     }, 'Layla', { skills: '', steering: [] }, true);
     const prompt = messages[1].content;
-    expect(prompt).toContain('invent a short, delightful title');
-    expect(prompt).toContain('"title": "a short, delightful title in the story language"');
+    expect(prompt).toContain('Title-Cased English title');
+    expect(prompt).toContain('"visualAnchor"');
+    expect(prompt).toContain('"layout"');
     expect(prompt).toContain('A tiny turtle who wants to visit the moon');
+  });
+
+  it('enforces strict Arabic title language lock on Arabic books', () => {
+    const messages = outlineMessages({
+      profileId: 'p1',
+      title: 'قصة جميلة',
+      idea: 'layla and the wolf in the forest',
+      format: 'graphic',
+      genre: 'adventure',
+      language: 'ar',
+      pageCount: 6,
+      age: 11,
+    }, 'Anas', { skills: '', steering: [] }, true);
+    const prompt = messages[1].content;
+    expect(prompt).toContain('Arabic script');
+    expect(prompt).toContain('NEVER English or Latin letters');
+    expect(prompt).toContain('comic-strip');
+  });
+
+  it('passes planned layout and aspect ratio into storyMessages', () => {
+    const b = book();
+    const msgs = storyMessages(
+      b,
+      [
+        { title: 'Opening', beat: 'Jim finds the map', layout: 'chapter-opener' },
+        { title: 'The Harbor', beat: 'Ship sets sail', layout: 'top-banner' },
+      ],
+      1,
+      { skills: '', steering: [] },
+      '',
+    );
+    expect(msgs[1].content).toContain('[layout: chapter-opener, image aspect: 4:3]');
+    expect(msgs[1].content).toContain('[layout: top-banner, image aspect: 3:2]');
+    expect(msgs[1].content).toContain('bright mustard-yellow cotton headscarf');
   });
 });

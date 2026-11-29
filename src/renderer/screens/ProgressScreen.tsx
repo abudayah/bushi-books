@@ -73,7 +73,11 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss }
 
       {preview ? (
         <div className="card overflow-hidden p-3">
-          <img src={preview} alt="Latest artwork" className="h-56 w-56 rounded-xl border-2 border-ink object-cover" />
+          <img
+            src={preview}
+            alt="Latest artwork"
+            className="mx-auto max-h-60 max-w-full rounded-xl border-2 border-ink bg-cream object-contain"
+          />
           <p className="mt-2 text-xs font-semibold text-ink-muted">Fresh off the easel</p>
         </div>
       ) : null}
