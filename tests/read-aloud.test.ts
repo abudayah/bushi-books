@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { buildReadAloudQueue, extractPageSpeechText, READ_ALOUD_PREFETCH_PAGES } from '../src/renderer/lib/useReadAloud';
 import type { BookPage } from '../src/shared/types';
 
-function page(index: number, text = `Page ${index}`): BookPage {
+function page(index: number, text = `Page ${index}`, title = `Title ${index}`): BookPage {
   return {
     index,
-    title: `Title ${index}`,
+    title,
     text,
     panels: [],
     image: { file: null, prompt: '', source: 'none', model: null },
@@ -21,7 +21,7 @@ describe('Continuous read-aloud queue', () => {
   });
 
   it('skips pages with no readable text without changing page order', () => {
-    const pages = [page(1, ''), page(2, 'Hello'), page(3, 'World')];
+    const pages = [page(1, '', ''), page(2, 'Hello'), page(3, 'World')];
 
     expect(buildReadAloudQueue(pages).map((item) => item.index)).toEqual([2, 3]);
     expect(extractPageSpeechText(pages[0])).toBe('Title 1');
