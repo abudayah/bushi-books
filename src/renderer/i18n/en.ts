@@ -110,6 +110,9 @@ export const en = {
   'voice.permissionOff': 'Microphone access is off. Ask a grown-up to allow it in device settings.',
   'voice.permissionBlocked': 'Microphone access was blocked. Ask a grown-up to allow it in device settings.',
   'voice.micProblem': 'The microphone had a problem. Please try again.',
+  'voice.openMicSettings': 'Open System Settings',
+  'voice.micSettingsHint':
+    'Ask a grown-up to turn on Bushi Books in System Settings → Privacy & Security → Microphone, then try again.',
   'voice.listeningNow': 'Listening… speak to Bushi, then tap Stop.',
   'voice.privacyHint':
     'Ask a grown-up before using the microphone. Your recording is sent to Alibaba Cloud for transcription and is not saved by Bushi.',

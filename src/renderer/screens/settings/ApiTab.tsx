@@ -22,6 +22,7 @@ import {
 } from '../../../shared/types';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { api, errorMessage } from '../../lib/api';
+import { audioDataUrlToBlobUrl } from '../../lib/audio';
 import { useApp } from '../../state/AppContext';
 
 interface Props {
@@ -99,6 +100,7 @@ export function ApiTab({ token, config }: Props) {
   const [previewState, setPreviewState] = useState<'idle' | 'loading' | 'playing'>('idle');
   const [previewStatus, setPreviewStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
   const previewRequestRef = useRef(0);
 
   const [apiKey, setApiKey] = useState('');
@@ -108,6 +110,13 @@ export function ApiTab({ token, config }: Props) {
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<ConnectionTestResult | null>(null);
+
+  const releasePreviewUrl = useCallback(() => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+  }, []);
 
   const stopPreview = useCallback(() => {
     previewRequestRef.current += 1;
@@ -119,11 +128,12 @@ export function ApiTab({ token, config }: Props) {
       audio.src = '';
       previewAudioRef.current = null;
     }
+    releasePreviewUrl();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
     setPreviewState('idle');
-  }, []);
+  }, [releasePreviewUrl]);
 
   useEffect(() => () => stopPreview(), [stopPreview]);
 
@@ -255,17 +265,22 @@ export function ApiTab({ token, config }: Props) {
         return;
       }
 
-      const audio = new Audio(res.audioDataUrl);
+      releasePreviewUrl();
+      const previewUrl = audioDataUrlToBlobUrl(res.audioDataUrl);
+      previewUrlRef.current = previewUrl;
+      const audio = new Audio(previewUrl);
       previewAudioRef.current = audio;
       audio.onended = () => {
         if (previewRequestRef.current === reqId) {
           previewAudioRef.current = null;
+          releasePreviewUrl();
           setPreviewState('idle');
         }
       };
       audio.onerror = () => {
         if (previewRequestRef.current === reqId) {
           previewAudioRef.current = null;
+          releasePreviewUrl();
           setPreviewState('idle');
           setPreviewStatus({ ok: false, text: t('api.ttsPreviewFailed', { reason: 'Audio playback error.' }) });
         }
