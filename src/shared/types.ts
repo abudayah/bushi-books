@@ -428,6 +428,7 @@ export interface DebugLogEntry {
   title: string;
   detail?: string;
   usage?: TokenUsage;
+  imageCount?: number;
 }
 
 export interface DiagnosticEntry {
@@ -440,6 +441,8 @@ export interface DiagnosticEntry {
   status?: number;
   model?: string | null;
   durationMs?: number;
+  usage?: TokenUsage;
+  imageCount?: number;
 }
 
 export interface DiagnosticsReport {

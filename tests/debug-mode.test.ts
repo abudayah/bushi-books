@@ -52,6 +52,7 @@ let events: GenerationProgress[] = [];
 let generator: BookGenerator;
 let config: ConfigStore;
 let library: LibraryStore;
+let diagnostics: DiagnosticsStore;
 let profileId = '';
 
 const request = (overrides: Partial<GenerateRequest> = {}): GenerateRequest => ({
@@ -73,13 +74,14 @@ beforeEach(() => {
   const profiles = new ProfileStore(root);
   library = new LibraryStore(root);
   profileId = profiles.create({ name: 'Layla', age: 6, avatar: '🦊' }).id;
+  diagnostics = new DiagnosticsStore(root, config);
   generator = new BookGenerator({
     config,
     skills: () => loadSkills(fileURLToPath(new URL('../skills', import.meta.url))),
     library,
     profiles,
     state: new StateStore(root),
-    diagnostics: new DiagnosticsStore(root, config),
+    diagnostics,
     emit: (progress) => events.push(progress),
   });
   config.update({ api: { apiKey: TEXT_KEY, imageApiKey: IMAGE_KEY } });
@@ -238,5 +240,55 @@ describe('generator debug telemetry', () => {
     expect(last.debugLog.some((e) => e.status === 'error' && e.title.includes('placeholder'))).toBe(true);
     expect(library.get(last.bookId)!.cover.source).toBe('placeholder');
     expect(JSON.stringify(events)).not.toContain(TEXT_KEY);
+  });
+});
+describe('token & timing accounting reaches diagnostics', () => {
+  it('reports the tokens a failed attempt already spent', async () => {
+    config.update({ debugMode: true });
+    let call = 0;
+    chatJsonMock.mockImplementation(async (_api: unknown, _model: string, _messages: unknown, options: any) => {
+      call += 1;
+      if (call === 1) {
+        options?.onUsage?.({ inputTokens: 1200, outputTokens: 800, cachedTokens: 600 });
+        return outlineResponse;
+      }
+      throw new Error('fetch failed');
+    });
+
+    generator.start(request());
+    const last = await settle();
+    expect(last.phase).toBe('error');
+
+    const summary = diagnostics.entries().find((e) => e.message === 'Failed — spend so far');
+    expect(summary).toBeTruthy();
+    expect(summary!.usage).toEqual({ inputTokens: 1200, outputTokens: 800, cachedTokens: 600, thinkingTokens: 0 });
+    expect(summary!.durationMs).toBeGreaterThanOrEqual(0);
+
+    const exported = diagnostics.exportPayload({ appVersion: '1.0.11', platform: 'darwin' });
+    const entries = exported.entries as { message: string; cachedPercent?: number | null }[];
+    expect(entries.find((e) => e.message === 'Failed — spend so far')!.cachedPercent).toBe(50);
+  });
+
+  it('carries total time, image count and book totals on a completed book', async () => {
+    config.update({ debugMode: true });
+    let call = 0;
+    chatJsonMock.mockImplementation(async (_api: unknown, _model: string, _messages: unknown, options: any) => {
+      call += 1;
+      options?.onUsage?.({ inputTokens: 100, outputTokens: 50, cachedTokens: 25 });
+      return call === 1 ? outlineResponse : storyResponse;
+    });
+
+    generator.start(request());
+    const last = await settle();
+    expect(last.phase).toBe('done');
+
+    const done = diagnostics.entries().find((e) => e.message === 'Book complete')!;
+    expect(done.durationMs).toBeGreaterThanOrEqual(0);
+    expect(done.imageCount).toBe(5);
+    expect(done.usage!.inputTokens).toBeGreaterThan(0);
+
+    const imageEntries = diagnostics.entries().filter((e) => e.imageCount === 1);
+    expect(imageEntries).toHaveLength(5);
+    for (const entry of imageEntries) expect(entry.durationMs).toBeGreaterThanOrEqual(0);
   });
 });

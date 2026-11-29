@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { scrubSecrets } from '../../shared/scrub';
-import type { DiagnosticEntry, DiagnosticsReport } from '../../shared/types';
+import type { DiagnosticEntry, DiagnosticsReport, TokenUsage } from '../../shared/types';
 import { errorDiagnosticDetail, findHttpStatus } from '../ai/http';
 import type { ConfigStore } from './configStore';
 import { ensureDir, newId, readJson, writeJson } from './json';
@@ -9,6 +9,25 @@ const MAX_PERSISTED = 200;
 const MAX_VERBOSE = 400;
 const MAX_DETAIL = 600;
 const MAX_MESSAGE = 300;
+
+/** Same formula the usage cards use, so the export and the UI never disagree. */
+export function cachedPercent(usage: TokenUsage): number | null {
+  if (!usage.inputTokens) return null;
+  return Math.min(100, Math.round((usage.cachedTokens / usage.inputTokens) * 100));
+}
+
+function normalizeUsage(raw: unknown): TokenUsage | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const usage = raw as Partial<TokenUsage>;
+  const count = (value: unknown): number => Math.max(0, Math.floor(Number(value) || 0));
+  const normalized: TokenUsage = {
+    inputTokens: count(usage.inputTokens),
+    outputTokens: count(usage.outputTokens),
+    cachedTokens: count(usage.cachedTokens),
+    ...(typeof usage.thinkingTokens === 'number' ? { thinkingTokens: count(usage.thinkingTokens) } : {}),
+  };
+  return normalized.inputTokens || normalized.outputTokens || normalized.cachedTokens ? normalized : undefined;
+}
 
 function normalizeEntry(raw: unknown): DiagnosticEntry | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -28,7 +47,23 @@ function normalizeEntry(raw: unknown): DiagnosticEntry | null {
     ...(typeof entry.status === 'number' ? { status: entry.status } : {}),
     ...(typeof entry.model === 'string' ? { model: entry.model } : {}),
     ...(typeof entry.durationMs === 'number' ? { durationMs: entry.durationMs } : {}),
+    ...(normalizeUsage(entry.usage) ? { usage: normalizeUsage(entry.usage) } : {}),
+    ...(typeof entry.imageCount === 'number' ? { imageCount: Math.max(0, Math.floor(entry.imageCount)) } : {}),
   };
+}
+
+function usageLine(entry: DiagnosticEntry): string {
+  if (!entry.usage && entry.imageCount === undefined) return '';
+  const parts: string[] = [];
+  if (entry.usage) {
+    const pct = cachedPercent(entry.usage);
+    parts.push(
+      `tokens in=${entry.usage.inputTokens} out=${entry.usage.outputTokens} cached=${entry.usage.cachedTokens}${pct !== null ? ` (${pct}%)` : ''}`,
+    );
+    if (entry.usage.thinkingTokens) parts.push(`thinking=${entry.usage.thinkingTokens}`);
+  }
+  if (entry.imageCount !== undefined) parts.push(`images=${entry.imageCount}`);
+  return `    ${parts.join(' ')}`;
 }
 
 /**
@@ -73,7 +108,11 @@ export class DiagnosticsStore {
     return record;
   }
 
-  recordError(source: string, error: unknown): DiagnosticEntry {
+  recordError(
+    source: string,
+    error: unknown,
+    meta?: { durationMs?: number; model?: string | null },
+  ): DiagnosticEntry {
     const message = error instanceof Error ? error.message : String(error);
     const detail = errorDiagnosticDetail(error);
     const status = findHttpStatus(error);
@@ -83,13 +122,29 @@ export class DiagnosticsStore {
         message,
         ...(detail ? { detail } : {}),
         ...(status !== undefined ? { status } : {}),
+        ...(meta?.durationMs !== undefined ? { durationMs: meta.durationMs } : {}),
+        ...(typeof meta?.model === 'string' ? { model: meta.model } : {}),
       },
       'error',
     );
   }
 
-  recordWarning(source: string, message: string, detail?: string): DiagnosticEntry {
-    return this.append({ source, message, ...(detail ? { detail } : {}) }, 'warn');
+  recordWarning(
+    source: string,
+    message: string,
+    detail?: string,
+    meta?: { durationMs?: number; model?: string | null },
+  ): DiagnosticEntry {
+    return this.append(
+      {
+        source,
+        message,
+        ...(detail ? { detail } : {}),
+        ...(meta?.durationMs !== undefined ? { durationMs: meta.durationMs } : {}),
+        ...(typeof meta?.model === 'string' ? { model: meta.model } : {}),
+      },
+      'warn',
+    );
   }
 
   recordDebug(entry: Omit<DiagnosticEntry, 'id' | 'at' | 'level'>): void {
@@ -130,6 +185,7 @@ export class DiagnosticsStore {
         [
           `[${entry.at}] ${entry.level.toUpperCase()} ${entry.source}${entry.status !== undefined ? ` (HTTP ${entry.status})` : ''}${entry.model ? ` | ${entry.model}` : ''}${entry.durationMs !== undefined ? ` | ${entry.durationMs}ms` : ''}`,
           `    ${entry.message}`,
+          usageLine(entry),
           entry.detail ? `    ${entry.detail.replace(/\n/g, '\n    ')}` : '',
         ]
           .filter(Boolean)
@@ -146,7 +202,10 @@ export class DiagnosticsStore {
       platform: meta.platform,
       debugMode: this.config.load().debugMode === true,
       exportedAt: new Date().toISOString(),
-      entries: this.entries(),
+      entries: this.entries().map((entry) => ({
+        ...entry,
+        ...(entry.usage ? { cachedPercent: cachedPercent(entry.usage) } : {}),
+      })),
     };
   }
 }
