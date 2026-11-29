@@ -17,6 +17,8 @@ extraResources:
     to: skills
     filter:
       - '**/SKILL.md'
+  - from: starter-books
+    to: starter-books
 
 asar: true
 

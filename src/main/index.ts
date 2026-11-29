@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { ASSET_SCHEME } from '../shared/ipc';
 import { buildPdfHtml } from './pdf/template';
-import { builtInSkillsPath, createServices, registerIpc, type Services } from './ipc';
+import { builtInSkillsPath, createServices, registerIpc, starterBooksPath, type Services } from './ipc';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -113,6 +113,7 @@ if (!gotLock) {
     app.setName('Bushi Books');
     const root = app.getPath('userData');
     services = createServices(root, builtInSkillsPath(), () => mainWindow);
+    services.library.seedStarterBooks(starterBooksPath());
     registerAssetProtocol(services);
     registerIpc(services);
     if (process.platform === 'darwin' && app.dock) {

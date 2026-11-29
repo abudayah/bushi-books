@@ -180,6 +180,7 @@ export interface Book {
   age: number;
   pageCount: number;
   favorite: boolean;
+  bundled?: boolean;
   status: BookStatus;
   createdAt: string;
   updatedAt: string;
@@ -203,6 +204,7 @@ export interface BookSummary {
   pageCount: number;
   readyPages: number;
   favorite: boolean;
+  bundled?: boolean;
   status: BookStatus;
   createdAt: string;
   updatedAt: string;

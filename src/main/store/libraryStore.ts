@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { clampAge, clampPages } from '../../shared/limits';
 import { GENRES, type Book, type BookImage, type BookPage, type BookSummary, type Genre } from '../../shared/types';
@@ -57,6 +57,7 @@ export function normalizeBook(input: unknown): Book | null {
     age: clampAge(raw.age),
     pageCount,
     favorite: raw.favorite === true,
+    bundled: raw.bundled === true,
     status:
       raw.status === 'complete' || raw.status === 'cancelled' || raw.status === 'failed'
         ? raw.status
@@ -95,6 +96,7 @@ export function toSummary(book: Book): BookSummary {
     pageCount: book.pageCount,
     readyPages: book.pages.filter((p) => p.image.file !== null).length,
     favorite: book.favorite,
+    bundled: book.bundled === true,
     status: book.status,
     createdAt: book.createdAt,
     updatedAt: book.updatedAt,
@@ -143,7 +145,7 @@ export class LibraryStore {
   summaries(filter: { profileId?: string | null; search?: string } = {}): BookSummary[] {
     const search = (filter.search ?? '').trim().toLowerCase();
     return this.list()
-      .filter((b) => !filter.profileId || b.profileId === filter.profileId)
+      .filter((b) => !filter.profileId || b.bundled || b.profileId === filter.profileId)
       .filter((b) => !search || `${b.title} ${b.author} ${b.idea}`.toLowerCase().includes(search))
       .map(toSummary);
   }
@@ -161,8 +163,28 @@ export class LibraryStore {
   }
 
   remove(id: string): void {
+    const book = this.get(id);
+    if (book?.bundled) throw new Error('Starter books are part of Bushi Books and cannot be deleted.');
     const dir = this.bookDir(id);
     if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+  }
+
+  /** Copies any bundled starter books into userData/library if not already present. */
+  seedStarterBooks(starterDir: string): void {
+    if (!existsSync(starterDir)) return;
+    ensureDir(this.dir);
+    for (const entry of readdirSync(starterDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const srcDir = join(starterDir, entry.name);
+      const srcBookFile = join(srcDir, 'book.json');
+      if (!existsSync(srcBookFile)) continue;
+      const parsed = normalizeBook(readJson<unknown>(srcBookFile, null));
+      if (!parsed) continue;
+      const destDir = this.bookDir(parsed.id);
+      if (existsSync(join(destDir, 'book.json'))) continue;
+      cpSync(srcDir, destDir, { recursive: true });
+      writeJson(this.bookFile(parsed.id), { ...parsed, bundled: true });
+    }
   }
 
   setFavorite(id: string, favorite: boolean): Book {

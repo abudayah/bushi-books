@@ -144,6 +144,7 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
                     By {book.author} · Age {book.age} · {book.pageCount}p · {formatShort(book.format)} · {book.language === 'ar' ? 'AR' : 'EN'}
                   </p>
                   <p className="mt-0.5 text-[10px] font-medium text-ink-muted/80">
+                    {book.bundled ? 'Starter · ' : ''}
                     {GENRE_LABELS[book.genre]} · {formatDate(book.createdAt)}
                     {book.status !== 'complete' ? ` · ${book.status === 'generating' ? 'Writing…' : book.status === 'cancelled' ? 'Stopped' : 'Retry'}` : ''}
                   </p>
@@ -166,13 +167,15 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
                     >
                       {book.favorite ? '★' : '☆'}
                     </button>
-                    <button
-                      className="btn btn-danger px-2 py-1 text-[11px]"
-                      title="Delete"
-                      onClick={() => setPendingDelete(book)}
-                    >
-                      🗑
-                    </button>
+                    {!book.bundled ? (
+                      <button
+                        className="btn btn-danger px-2 py-1 text-[11px]"
+                        title="Delete"
+                        onClick={() => setPendingDelete(book)}
+                      >
+                        🗑
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               </div>

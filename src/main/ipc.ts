@@ -227,3 +227,7 @@ export function registerIpc(services: Services): void {
 export function builtInSkillsPath(): string {
   return app.isPackaged ? join(process.resourcesPath, 'skills') : join(app.getAppPath(), 'skills');
 }
+
+export function starterBooksPath(): string {
+  return app.isPackaged ? join(process.resourcesPath, 'starter-books') : join(app.getAppPath(), 'starter-books');
+}

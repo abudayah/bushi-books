@@ -203,3 +203,24 @@ describe('StateStore daily limit', () => {
     expect(new StateStore(root).activeProfileId()).toBe('kid_9');
   });
 });
+
+describe('LibraryStore starter books', () => {
+  it('seeds bundled starter books, shows them for every profile, and blocks deletion', () => {
+    const starterDir = join(root, 'starter-src');
+    const starterLib = new LibraryStore(starterDir);
+    const starterBook = starterLib.save({
+      ...sampleBook('starter-1', ''),
+      title: 'Treasure Island',
+      bundled: true,
+    });
+    starterLib.writeAsset(starterBook.id, 'cover.jpg', Buffer.from('img'));
+
+    const lib = new LibraryStore(root);
+    lib.seedStarterBooks(join(starterDir, 'library'));
+
+    const forAnyKid = lib.summaries({ profileId: 'kid_someone_else' });
+    expect(forAnyKid.some((b) => b.id === 'starter-1' && b.bundled === true)).toBe(true);
+    expect(() => lib.remove('starter-1')).toThrow(/cannot be deleted/i);
+    expect(lib.get('starter-1')).not.toBeNull();
+  });
+});
