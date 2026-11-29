@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   ageStyle,
+  aspectForLayout,
+  chapterNumberForPage,
   clampAge,
   clampPages,
+  defaultPageLayout,
   formatLabel,
+  formatPageCount,
   formatShort,
   HARD_MAX_PAGES,
+  isImageAspect,
+  isPageLayout,
   localizeDigits,
   MIN_PAGES,
+  sizeForAspect,
 } from '../src/shared/limits';
 import { genreLabel } from '../src/shared/types';
 import { normalizeBook } from '../src/main/store/libraryStore';
@@ -90,5 +97,73 @@ describe('Arabic book chrome', () => {
     expect(localizeDigits(8, 'ar')).toBe('٨');
     expect(localizeDigits(12, 'ar')).toBe('١٢');
     expect(localizeDigits(12)).toBe('12');
+  });
+
+  it('applies Arabic counted-noun grammar to page counts', () => {
+    expect(formatPageCount(1, 'ar')).toBe('صفحة واحدة');
+    expect(formatPageCount(2, 'ar')).toBe('صفحتان');
+    expect(formatPageCount(3, 'ar')).toBe('3 صفحات');
+    expect(formatPageCount(6, 'ar')).toBe('6 صفحات');
+    expect(formatPageCount(10, 'ar')).toBe('10 صفحات');
+    expect(formatPageCount(11, 'ar')).toBe('11 صفحة');
+    expect(formatPageCount(25, 'ar')).toBe('25 صفحة');
+    expect(formatPageCount(1, 'en')).toBe('1 page');
+    expect(formatPageCount(10, 'en')).toBe('10 pages');
+  });
+});
+
+describe('predefined page layouts and aspect ratios', () => {
+  it('validates known layouts and aspect strings', () => {
+    expect(isPageLayout('chapter-opener')).toBe(true);
+    expect(isPageLayout('split-left')).toBe(true);
+    expect(isPageLayout('split-right')).toBe(true);
+    expect(isPageLayout('top-banner')).toBe(true);
+    expect(isPageLayout('comic-strip')).toBe(true);
+    expect(isPageLayout('unknown')).toBe(false);
+    expect(isImageAspect('3:4')).toBe(true);
+    expect(isImageAspect('4:3')).toBe(true);
+    expect(isImageAspect('3:2')).toBe(true);
+    expect(isImageAspect('1:1')).toBe(true);
+    expect(isImageAspect('16:9')).toBe(false);
+  });
+
+  it('respects stored layout and falls back to balanced defaults for legacy books', () => {
+    expect(defaultPageLayout({ format: 'chapter' }, { index: 3, panels: [], layout: 'top-banner' })).toBe('top-banner');
+    expect(defaultPageLayout({ format: 'chapter' }, { index: 1, panels: [] })).toBe('chapter-opener');
+    expect(defaultPageLayout({ format: 'chapter' }, { index: 2, panels: [] })).toBe('split-left');
+    expect(defaultPageLayout({ format: 'chapter' }, { index: 3, panels: [] })).toBe('top-banner');
+    expect(defaultPageLayout({ format: 'chapter' }, { index: 4, panels: [] })).toBe('split-right');
+    expect(defaultPageLayout({ format: 'graphic' }, { index: 1, panels: [] })).toBe('comic-strip');
+    expect(defaultPageLayout({ format: 'graphic' }, { index: 1, panels: [], layout: 'top-banner' })).toBe('top-banner');
+  });
+
+  it('maps each layout to exact Bailian and OpenAI pixel sizes', () => {
+    expect(aspectForLayout('split-left')).toBe('3:4');
+    expect(aspectForLayout('split-right')).toBe('3:4');
+    expect(aspectForLayout('chapter-opener')).toBe('4:3');
+    expect(aspectForLayout('comic-strip')).toBe('4:3');
+    expect(aspectForLayout('top-banner')).toBe('3:2');
+
+    expect(sizeForAspect('3:4', 'dashscope')).toBe('960*1280');
+    expect(sizeForAspect('3:4', 'openai')).toBe('960x1280');
+    expect(sizeForAspect('4:3', 'dashscope')).toBe('1280*960');
+    expect(sizeForAspect('4:3', 'openai')).toBe('1280x960');
+    expect(sizeForAspect('3:2', 'dashscope')).toBe('1344*896');
+    expect(sizeForAspect('3:2', 'openai')).toBe('1344x896');
+    expect(sizeForAspect('1:1', 'dashscope')).toBe('1024*1024');
+    expect(sizeForAspect('1:1', 'openai')).toBe('1024x1024');
+  });
+
+  it('numbers chapter-opener pages sequentially (1, 2, 3) regardless of page index', () => {
+    const pages = [
+      { index: 1, panels: [], layout: 'chapter-opener' as const },
+      { index: 2, panels: [], layout: 'split-left' as const },
+      { index: 5, panels: [], layout: 'chapter-opener' as const },
+      { index: 10, panels: [], layout: 'chapter-opener' as const },
+    ];
+    const book = { format: 'chapter' as const, pages };
+    expect(chapterNumberForPage(book, pages[0])).toBe(1);
+    expect(chapterNumberForPage(book, pages[2])).toBe(2);
+    expect(chapterNumberForPage(book, pages[3])).toBe(3);
   });
 });

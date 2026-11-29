@@ -1,15 +1,26 @@
-import { clampAge, clampPages, HARD_MAX_PAGES } from '../../shared/limits';
+import {
+  aspectForLayout,
+  clampAge,
+  clampPages,
+  defaultPageLayout,
+  HARD_MAX_PAGES,
+  isPageLayout,
+  sizeForAspect,
+} from '../../shared/limits';
 import { MCP_SERVERS, MODEL_CATALOG, SMART_ROUTING, STEERING_COMMANDS } from '../../shared/catalog';
 import { planRoutes, runWithFallback } from '../../shared/routing';
 import type {
   ApiConfig,
   Book,
+  BookFormat,
   BookImage,
   BookPage,
   DebugLogEntry,
   GenerateRequest,
   GenerationPhase,
   GenerationProgress,
+  ImageAspect,
+  PageLayout,
   Panel,
   StyleBible,
 } from '../../shared/types';
@@ -31,6 +42,7 @@ import {
   pagePrompt,
   storyMessages,
   type OutlineResponse,
+  type PlannedBeat,
   type PromptContext,
   type StoryResponse,
 } from './prompts';
@@ -85,7 +97,15 @@ function normalizeBible(input: OutlineResponse['bible']): StyleBible {
     characters: (input?.characters ?? [])
       .filter((c) => typeof c?.name === 'string' && c.name.trim())
       .slice(0, 5)
-      .map((c) => ({ name: c.name!.trim(), description: c.description?.trim() ?? '' })),
+      .map((c) => {
+        const visualAnchor = c.visualAnchor?.trim() ?? '';
+        const description = c.description?.trim() || visualAnchor;
+        return {
+          name: c.name!.trim(),
+          description,
+          ...(visualAnchor ? { visualAnchor } : {}),
+        };
+      }),
   };
 }
 
@@ -94,12 +114,16 @@ function normalizePanels(input: StoryResponse['pages']): Panel[] {
   if (!Array.isArray(panels)) return [];
   return panels
     .filter((p) => (p?.text ?? '').trim() || (p?.caption ?? '').trim())
-    .slice(0, 6)
-    .map((p) => ({
-      speaker: p.speaker?.trim() ?? '',
-      text: p.text?.trim() ?? '',
-      caption: p.caption?.trim() ?? '',
-    }));
+    .slice(0, 3)
+    .map((p) => {
+      const sfx = p.sfx?.trim() ?? '';
+      return {
+        speaker: p.speaker?.trim() ?? '',
+        text: p.text?.trim() ?? '',
+        caption: p.caption?.trim() ?? '',
+        ...(sfx ? { sfx } : {}),
+      };
+    });
 }
 
 export class BookGenerator {
@@ -330,11 +354,12 @@ export class BookGenerator {
       );
       this.guard(job);
 
-      const beats = this.normalizeBeats(outline.value.pages, book.pageCount);
+      const beats = this.normalizeBeats(outline.value.pages, book.pageCount, book.format);
+      const fallbackTitle = book.language === 'ar' ? 'قصة جميلة' : 'A story for you';
       book = this.persist({
         ...book,
         title: job.generateTitle
-          ? (outline.value.title?.trim().slice(0, 90) || book.idea.trim().split(/[.!?؟\n]/)[0].trim().slice(0, 90) || 'A story for you')
+          ? (outline.value.title?.trim().slice(0, 90) || book.idea.trim().split(/[.!?؟\n]/)[0].trim().slice(0, 90) || fallbackTitle)
           : book.title,
         outline: outline.value.outline?.trim() || book.idea || book.title,
         bible: normalizeBible(outline.value.bible),
@@ -404,16 +429,19 @@ export class BookGenerator {
         const returned = story.value.pages ?? [];
         for (let i = 0; i < slice.length; i += 1) {
           const raw = returned[i];
+          const layout = slice[i].layout;
           const page: BookPage = {
             index: start + i + 1,
             title: raw?.title?.trim() || slice[i].title,
             text: raw?.text?.trim() || slice[i].beat,
             panels: book.format === 'graphic' ? normalizePanels([raw ?? {}]) : [],
+            layout,
             image: {
               file: null,
               prompt: raw?.illustration?.trim() || slice[i].beat,
               source: 'none',
               model: null,
+              aspect: aspectForLayout(layout),
             },
           };
           book = this.persist({
@@ -449,10 +477,13 @@ export class BookGenerator {
       for (let i = 0; i < book.pages.length; i += 1) {
         this.guard(job);
         const page = book.pages[i];
+        const layout = defaultPageLayout(book, page);
+        const aspect = aspectForLayout(layout);
+        const size = sizeForAspect(aspect, 'dashscope');
         this.emit(job, 'page', `Illustrating page ${page.index}…`, 60 + (i / book.pageCount) * 38, page.index, book);
-        const image = await this.paint(job, book, pagePrompt(book, page), `page-${String(page.index).padStart(2, '0')}`, routes.page, '1K');
+        const image = await this.paint(job, book, pagePrompt(book, page), `page-${String(page.index).padStart(2, '0')}`, routes.page, size, aspect);
         const pages = [...book.pages];
-        pages[i] = { ...page, image };
+        pages[i] = { ...page, layout, image };
         book = this.persist({ ...book, pages, modelsUsed: { ...book.modelsUsed, page: image.model ?? book.modelsUsed.page } });
         this.emit(job, 'page', `Page ${page.index} illustrated`, 60 + ((i + 1) / book.pageCount) * 38, page.index, book);
       }
@@ -500,14 +531,29 @@ export class BookGenerator {
     };
   }
 
-  private normalizeBeats(pages: OutlineResponse['pages'], pageCount: number): { title: string; beat: string }[] {
+  private normalizeBeats(pages: OutlineResponse['pages'], pageCount: number, format: BookFormat): PlannedBeat[] {
     const source = Array.isArray(pages) ? pages : [];
-    const out: { title: string; beat: string }[] = [];
+    const out: PlannedBeat[] = [];
     for (let i = 0; i < pageCount; i += 1) {
       const raw = source[i];
+      const index = i + 1;
+      const fallbackLayout = defaultPageLayout({ format }, { index, panels: [] });
+      let layout: PageLayout = isPageLayout(raw?.layout) ? raw.layout : fallbackLayout;
+      if (format === 'chapter' && layout === 'comic-strip') {
+        layout = fallbackLayout;
+      }
+      if (format === 'chapter' && index === 1 && !isPageLayout(raw?.layout)) {
+        layout = 'chapter-opener';
+      }
+      // Prevent monotonous 3-in-a-row runs in chapter books
+      if (format === 'chapter' && out.length >= 2 && out[i - 1].layout === layout && out[i - 2].layout === layout) {
+        const alternatives: PageLayout[] = ['split-left', 'top-banner', 'split-right'];
+        layout = alternatives.find((alt) => alt !== layout) ?? fallbackLayout;
+      }
       out.push({
-        title: raw?.title?.trim() || `Page ${i + 1}`,
+        title: raw?.title?.trim() || `Page ${index}`,
         beat: raw?.beat?.trim() || raw?.title?.trim() || 'the story continues with a small, kind surprise',
+        layout,
       });
     }
     return out;
@@ -519,10 +565,11 @@ export class BookGenerator {
 
   private async paintCover(job: Job, book: Book, models: string[]): Promise<Book> {
     const prompt = coverPrompt(book);
-    const image = await this.paint(job, book, prompt, 'cover', models, '2K');
+    const aspect: ImageAspect = '3:4';
+    const image = await this.paint(job, book, prompt, 'cover', models, sizeForAspect(aspect, 'dashscope'), aspect);
     return this.persist({
       ...book,
-      cover: { ...image, prompt },
+      cover: { ...image, prompt, aspect },
       modelsUsed: { ...book.modelsUsed, cover: image.model ?? book.modelsUsed.cover },
     });
   }
@@ -535,6 +582,7 @@ export class BookGenerator {
     baseName: string,
     models: string[],
     size: string,
+    aspect: ImageAspect = '1:1',
   ): Promise<BookImage> {
     const config = this.deps.config.load();
     const phase: GenerationPhase = baseName === 'cover' ? 'cover' : 'page';
@@ -550,10 +598,10 @@ export class BookGenerator {
             model,
             status: 'start',
             title: `${label} request`,
-            detail: `size: ${size}\nprompt: ${prompt.slice(0, 200)}`,
+            detail: `size: ${size} (${aspect})\nprompt: ${prompt.slice(0, 200)}`,
           });
           try {
-            const value = await generateImage(config.api, model, prompt, { signal: job.controller.signal, size });
+            const value = await generateImage(config.api, model, prompt, { signal: job.controller.signal, size, aspect });
             this.debug(job, {
               phase,
               model,
@@ -580,7 +628,7 @@ export class BookGenerator {
       );
       this.guard(job);
       const file = this.deps.library.writeAsset(book.id, `${baseName}.${result.value.ext}`, result.value.buffer);
-      return { file, prompt, source: 'ai', model: result.value.model, note: result.value.transport };
+      return { file, prompt, source: 'ai', model: result.value.model, note: result.value.transport, aspect };
     } catch (error) {
       if (error instanceof CancelledError || job.cancelled) throw new CancelledError();
       const reason = this.scrub(error instanceof Error ? error.message : String(error));
@@ -599,7 +647,7 @@ export class BookGenerator {
         isCover: baseName === 'cover',
       });
       const file = this.deps.library.writeAsset(book.id, `${baseName}.svg`, Buffer.from(svg, 'utf8'));
-      return { file, prompt, source: 'placeholder', model: null, note: reason };
+      return { file, prompt, source: 'placeholder', model: null, note: reason, aspect: '1:1' };
     }
   }
 
@@ -624,9 +672,12 @@ export class BookGenerator {
     const index = book.pages.findIndex((p) => p.index === pageIndex);
     if (index < 0) throw new Error('That page does not exist.');
     const page = book.pages[index];
-    const image = await this.paint(job, book, pagePrompt(book, page), `page-${String(page.index).padStart(2, '0')}`, routes.page, '1K');
+    const layout = defaultPageLayout(book, page);
+    const aspect = aspectForLayout(layout);
+    const size = sizeForAspect(aspect, 'dashscope');
+    const image = await this.paint(job, book, pagePrompt(book, page), `page-${String(page.index).padStart(2, '0')}`, routes.page, size, aspect);
     const pages = [...book.pages];
-    pages[index] = { ...page, image };
+    pages[index] = { ...page, layout, image };
     return this.persist({ ...book, pages });
   }
 }

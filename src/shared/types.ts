@@ -1,6 +1,18 @@
 export type BookFormat = 'chapter' | 'graphic';
 export type BookLanguage = 'en' | 'ar';
 
+export const PAGE_LAYOUTS = [
+  'chapter-opener',
+  'split-left',
+  'split-right',
+  'top-banner',
+  'comic-strip',
+] as const;
+export type PageLayout = (typeof PAGE_LAYOUTS)[number];
+
+export const IMAGE_ASPECTS = ['3:4', '4:3', '3:2', '1:1'] as const;
+export type ImageAspect = (typeof IMAGE_ASPECTS)[number];
+
 export const GENRES = [
   'adventure',
   'bedtime',
@@ -133,6 +145,8 @@ export interface SafeConfig extends Omit<AppConfig, 'pin' | 'api'> {
 export interface CharacterNote {
   name: string;
   description: string;
+  /** Locked English visual anchor (hair/hijab/hat color+style, exact modest garment colors, 1 signature prop). */
+  visualAnchor?: string;
 }
 
 export interface StyleBible {
@@ -150,12 +164,14 @@ export interface BookImage {
   source: ImageSource;
   model: string | null;
   note?: string;
+  aspect?: ImageAspect;
 }
 
 export interface Panel {
   speaker: string;
   text: string;
   caption: string;
+  sfx?: string;
 }
 
 export interface BookPage {
@@ -164,6 +180,7 @@ export interface BookPage {
   text: string;
   panels: Panel[];
   image: BookImage;
+  layout?: PageLayout;
 }
 
 export type BookStatus = 'generating' | 'complete' | 'cancelled' | 'failed';

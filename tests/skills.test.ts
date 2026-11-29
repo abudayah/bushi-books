@@ -10,11 +10,12 @@ const shippedSkills = fileURLToPath(new URL('../skills', import.meta.url));
 describe('shipped skills', () => {
   const skills = loadSkills(shippedSkills);
 
-  it('loads all five built-in SKILL.md files', () => {
+  it('loads all six built-in SKILL.md files', () => {
     expect(skills.map((s) => s.id).sort()).toEqual([
       'age-adaptive-writer',
       'arabic-tashkeel',
       'book-cover-designer',
+      'character-continuity',
       'format-pacer',
       'muslim-kids-values',
     ]);
@@ -38,11 +39,14 @@ describe('shipped skills', () => {
     expect(block).toMatch(/Prophets/i);
   });
 
-  it('includes age, format and Arabic guidance', () => {
+  it('includes age, format, character continuity, and Arabic guidance', () => {
     const block = skillsPromptBlock(skills);
     expect(block).toContain('Age-Adaptive Writer');
     expect(block).toContain('Graphic Novel Pacer');
+    expect(block).toContain('Character Continuity Lock');
+    expect(block).toContain('visualAnchor');
     expect(block).toMatch(/tashkeel/i);
+    expect(block).toMatch(/Strict Arabic Language Lock/i);
   });
 });
 

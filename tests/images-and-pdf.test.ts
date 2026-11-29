@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   compressImage,
   dashscopeRoot,
+  dashscopeSize,
+  fallbackOpenAiSize,
   hasCustomImageEndpoint,
   imageApiKey,
   imageBaseUrl,
   pixelSize,
+  sizeForAspect,
   transportOrder,
 } from '../src/main/ai/imageClient';
 import { placeholderSvg } from '../src/main/ai/placeholder';
@@ -26,10 +29,20 @@ function api(overrides: Partial<ApiConfig> = {}): ApiConfig {
 }
 
 describe('image size and storage weight', () => {
-  it('translates DashScope size tiers into pixels for OpenAI-compatible endpoints', () => {
+  it('translates DashScope size tiers and aspect pixel strings for OpenAI and DashScope endpoints', () => {
     expect(pixelSize('1K')).toBe('1024x1024');
     expect(pixelSize('2K')).toBe('2048x2048');
     expect(pixelSize('1024x1024')).toBe('1024x1024');
+    expect(pixelSize('960*1280')).toBe('960x1280');
+    expect(dashscopeSize('960x1280')).toBe('960*1280');
+    expect(dashscopeSize('1280*960')).toBe('1280*960');
+    expect(dashscopeSize('1K')).toBe('1K');
+    expect(sizeForAspect('3:4', 'dashscope')).toBe('960*1280');
+    expect(sizeForAspect('3:2', 'openai')).toBe('1344x896');
+    expect(fallbackOpenAiSize('960x1280')).toBe('1024x1792');
+    expect(fallbackOpenAiSize('1024x1792')).toBe('1024x1024');
+    expect(fallbackOpenAiSize('1344x896')).toBe('1792x1024');
+    expect(fallbackOpenAiSize('1024x1024')).toBe('1024x1024');
   });
 
   it('keeps the original bytes when no Electron image codec is available (Vitest/Node)', () => {
@@ -136,17 +149,53 @@ function book(overrides: Partial<Book> = {}): Book {
 }
 
 describe('PDF template', () => {
-  it('renders LTR for English and RTL for Arabic', () => {
+  it('renders LTR for English and RTL for Arabic with <bdi> isolation and Arabic pluralization', () => {
     expect(buildPdfHtml(book())).toContain('dir="ltr"');
-    const arabic = buildPdfHtml(book({ language: 'ar' }));
+    const arabic = buildPdfHtml(book({ language: 'ar', pageCount: 10 }));
     expect(arabic).toContain('dir="rtl"');
     expect(arabic).toContain('lang="ar"');
-    expect(arabic).toContain('بقلم Layla');
+    expect(arabic).toContain('بقلم <bdi>Layla</bdi>');
+    expect(arabic).toContain('10 صفحات');
+    expect(buildPdfHtml(book({ language: 'ar', pageCount: 12 }))).toContain('12 صفحة');
   });
 
-  it('includes the author on the cover and title page', () => {
+  it('includes the author wrapped in <bdi> on the title page', () => {
     const html = buildPdfHtml(book());
-    expect(html).toContain('Written by Layla');
+    expect(html).toContain('Written by <bdi>Layla</bdi>');
+  });
+
+  it('uses zero-crop object-fit contain on covers and story art and supports all 5 layouts', () => {
+    const multi = book({
+      pageCount: 5,
+      pages: [
+        { index: 1, title: 'Ch 1', text: 'Opening scene.', panels: [], layout: 'chapter-opener', image: { file: 'assets/page-01.jpg', prompt: '', source: 'ai', model: 'wan2.7-image' } },
+        { index: 2, title: 'Left', text: 'Split left scene.', panels: [], layout: 'split-left', image: { file: 'assets/page-02.jpg', prompt: '', source: 'ai', model: 'wan2.7-image' } },
+        { index: 3, title: 'Right', text: 'Split right scene.', panels: [], layout: 'split-right', image: { file: 'assets/page-03.jpg', prompt: '', source: 'ai', model: 'wan2.7-image' } },
+        { index: 4, title: 'Banner', text: 'Panoramic vista.', panels: [], layout: 'top-banner', image: { file: 'assets/page-04.jpg', prompt: '', source: 'ai', model: 'wan2.7-image' } },
+        {
+          index: 5,
+          title: 'Comic',
+          text: 'Action beat.',
+          panels: [
+            { speaker: 'Sinbad', text: 'Hoist the sail!', caption: 'At dawn the sea roared.', sfx: 'WHOOSH!' },
+            { speaker: 'Rami', text: 'Hold tight!', caption: '' },
+          ],
+          layout: 'comic-strip',
+          image: { file: 'assets/page-05.jpg', prompt: '', source: 'ai', model: 'wan2.7-image' },
+        },
+      ],
+    });
+    const html = buildPdfHtml(multi);
+    expect(html).toContain('object-fit: contain;');
+    expect(html).not.toContain('object-fit: cover');
+    expect(html).toContain('layout-chapter-opener');
+    expect(html).toContain('layout-split-left');
+    expect(html).toContain('layout-split-right');
+    expect(html).toContain('layout-top-banner');
+    expect(html).toContain('layout-comic-strip');
+    expect(html).toContain('WHOOSH!');
+    expect(html).toContain('speaker-pill');
+    expect(html).toContain('panel-num');
   });
 
   it('embeds local assets through the bushi protocol and prints page numbers', () => {
