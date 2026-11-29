@@ -96,7 +96,7 @@ Add these repository secrets under **Settings → Secrets and variables → Acti
 
 Both secrets must be set. When they are absent, the workflow still builds Windows, but the installer is unsigned. The certificate should be kept stable across releases. Losing it or replacing it changes the signing identity.
 
-**Windows update verification:** Because a self-signed certificate is not trusted on a user's machine, the packaged Windows updater is configured to use the SHA-512 hashes in GitHub's HTTPS-hosted update metadata rather than requiring a trusted Authenticode certificate chain. This is a deliberate trade-off. When a trusted code-signing certificate is available, enable `win.verifyUpdateCodeSignature` and set `win.sign.publisherName` to the certificate's exact subject before publishing a release.
+**Windows update verification:** Because a self-signed certificate is not trusted on a user's machine, the packaged Windows updater is configured to use the SHA-512 hashes in GitHub's HTTPS-hosted update metadata rather than requiring a trusted Authenticode certificate chain. This is a deliberate trade-off. When a trusted code-signing certificate is available, enable `win.verifyUpdateCodeSignature` and set `win.signtoolOptions.publisherName` to the certificate's exact subject before publishing a release.
 
 ### First launch on macOS
 
