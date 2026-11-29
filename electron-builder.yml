@@ -32,19 +32,22 @@ mac:
   # Ad-hoc signing gives the app a consistent code signature, but is not Developer ID signing or notarization.
   identity: "-"
   notarize: false
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     NSMicrophoneUsageDescription: Bushi Books uses the microphone to turn a child’s spoken story idea into editable text.
   icon: build/icon.icns
   category: public.app-category.education
+  # GitHub rewrites spaces in asset names to dots, which would break the url in latest-mac.yml.
+  artifactName: BushiBooks-${version}-${arch}-mac.${ext}
   target:
     - target: dmg
       arch:
         - arm64
-        - x64
     - target: zip
       arch:
         - arm64
-        - x64
   darkModeSupport: true
 
 dmg:

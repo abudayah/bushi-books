@@ -97,6 +97,7 @@ export interface IpcMap {
   'library:regenerate': { req: { bookId: string; pageIndex: number | null }; res: Book };
   'reader:explainWord': { req: { word: string; context: string; language: 'en' | 'ar' }; res: { word: string; explanation: string } };
   'voice:permission': { req: void; res: { granted: boolean } };
+  'voice:openMicSettings': { req: void; res: OperationResult };
   'voice:transcribe': { req: { audioData: string; language: BookLanguage }; res: { text: string } };
   'tts:synthesizePage': {
     req: { bookId: string; pageIndex: number; text: string; language: BookLanguage };

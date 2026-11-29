@@ -32,8 +32,10 @@ function toDataUrl(blob: Blob): Promise<string> {
 
 export function VoiceInput({ language, onTranscript, disabled = false, compact = false }: Props) {
   const { t } = useI18n();
+  const isMac = api.platform === 'darwin';
   const [status, setStatus] = useState<VoiceStatus>('idle');
   const [message, setMessage] = useState('');
+  const [micBlocked, setMicBlocked] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -87,6 +89,7 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
 
   const startRecording = async () => {
     setMessage('');
+    setMicBlocked(false);
     if (disabled) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setMessage(t('voice.unavailable'));
@@ -97,7 +100,8 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
       const permission = await api.invoke('voice:permission');
       if (disposedRef.current) return;
       if (!permission.granted) {
-        throw new Error(t('voice.permissionOff'));
+        setMicBlocked(true);
+        throw new Error(isMac ? t('voice.micSettingsHint') : t('voice.permissionOff'));
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -142,10 +146,21 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
       cleanUp();
       if (disposedRef.current) return;
       setStatus('idle');
-      const messageText = error instanceof Error && error.name === 'NotAllowedError'
-        ? t('voice.permissionBlocked')
-        : errorMessage(error);
-      setMessage(messageText);
+      const blocked = error instanceof Error && error.name === 'NotAllowedError';
+      if (blocked) {
+        setMicBlocked(true);
+        setMessage(isMac ? t('voice.micSettingsHint') : t('voice.permissionBlocked'));
+      } else {
+        setMessage(errorMessage(error));
+      }
+    }
+  };
+
+  const openMicSettings = async () => {
+    try {
+      await api.invoke('voice:openMicSettings');
+    } catch (error) {
+      setMessage(errorMessage(error));
     }
   };
 
@@ -187,6 +202,15 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
       ) : (
         <span className="text-xs text-ink-muted">{t('voice.upTo45')}</span>
       )}
+      {micBlocked && isMac ? (
+        <button
+          type="button"
+          className="btn btn-ghost px-3 py-1.5 text-xs"
+          onClick={() => void openMicSettings()}
+        >
+          {t('voice.openMicSettings')}
+        </button>
+      ) : null}
     </div>
   );
 }

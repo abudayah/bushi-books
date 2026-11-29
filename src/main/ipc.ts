@@ -240,6 +240,14 @@ export function registerIpc(services: Services): void {
     granted: process.platform !== 'darwin' || await systemPreferences.askForMediaAccess('microphone'),
   }));
 
+  handle('voice:openMicSettings', async () => {
+    if (process.platform !== 'darwin') {
+      return { ok: false, message: 'Microphone settings are only available on macOS.' };
+    }
+    await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone');
+    return { ok: true, message: 'Opened System Settings → Microphone.' };
+  });
+
   handle('voice:transcribe', async (req) => {
     const currentConfig = config.load();
     return transcribeVoice(currentConfig.api, req.audioData, req.language);

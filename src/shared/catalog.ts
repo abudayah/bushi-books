@@ -9,9 +9,8 @@ export const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta
 export const GEMINI_PRO_MODEL = 'gemini-2.5-pro';
 export const GEMINI_FLASH_MODEL = 'gemini-2.5-flash';
 
-export const GEMINI_TTS_PRIMARY_MODEL = 'gemini-3.8-flash-tts';
-export const GEMINI_TTS_FALLBACK_MODEL = 'gemini-2.5-flash-preview-tts';
-export const GEMINI_TTS_MODELS = [GEMINI_TTS_PRIMARY_MODEL, GEMINI_TTS_FALLBACK_MODEL] as const;
+export const GEMINI_TTS_PRIMARY_MODEL = 'gemini-2.5-flash-preview-tts';
+export const GEMINI_TTS_MODELS = [GEMINI_TTS_PRIMARY_MODEL] as const;
 
 export const DEFAULT_GEMINI_STORY_MODEL = 'auto';
 export const DEFAULT_TTS_VOICE: TtsVoice = 'Sulafat';
@@ -61,8 +60,7 @@ export const GEMINI_MODEL_CATALOG: ModelEntry[] = [
   { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', kind: 'text', enabled: true },
   { id: GEMINI_PRO_MODEL, label: 'Gemini 2.5 Pro', kind: 'text', enabled: true },
   { id: GEMINI_FLASH_MODEL, label: 'Gemini 2.5 Flash', kind: 'text', enabled: true },
-  { id: GEMINI_TTS_PRIMARY_MODEL, label: 'Gemini 3.8 Flash TTS', kind: 'audio', enabled: true },
-  { id: GEMINI_TTS_FALLBACK_MODEL, label: 'Gemini 2.5 Flash Preview TTS', kind: 'audio', enabled: true },
+  { id: GEMINI_TTS_PRIMARY_MODEL, label: 'Gemini 2.5 Flash Preview TTS', kind: 'audio', enabled: true },
 ];
 
 export interface RegionPreset {
