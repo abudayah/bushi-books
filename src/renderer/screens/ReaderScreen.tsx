@@ -106,7 +106,6 @@ export function ReaderScreen({ bookId, onBack }: Props) {
       if (flip) return;
       const target = dir === 'next' ? spread + 1 : spread - 1;
       if (target < 0 || target >= totalSpreads) return;
-      readAloud.stop();
       setFlip(dir);
       setTurned(false);
       timers.current.push(
@@ -120,10 +119,6 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     },
     [flip, readAloud, spread, totalSpreads],
   );
-
-  useEffect(() => {
-    readAloud.stop();
-  }, [spread, fullscreen, bookId, readAloud.stop]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -273,7 +268,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
           <button
             className={`btn px-3 py-1.5 text-sm ${readAloud.status !== 'idle' ? 'btn-gold' : 'btn-ghost'}`}
             disabled={readAloudDisabled}
-            onClick={() => readAloud.togglePages(spreadPages)}
+            onClick={() => readAloud.togglePages(book.pages, spreadPages[0]?.index)}
             title={readAloudHint}
             aria-label={readAloudHint}
           >
