@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { AVATARS } from '../../shared/types';
 import { MAX_AGE, MIN_AGE } from '../../shared/limits';
+import { AVATARS } from '../../shared/types';
+import { useI18n } from '../i18n';
 
 export interface ProfileDraft {
   name: string;
@@ -16,6 +17,7 @@ interface Props {
 }
 
 export function ProfileForm({ initial, submitLabel, busy, onSubmit }: Props) {
+  const { t } = useI18n();
   const [name, setName] = useState(initial?.name ?? '');
   const [age, setAge] = useState(initial?.age ?? 7);
   const [avatar, setAvatar] = useState(initial?.avatar ?? AVATARS[0]);
@@ -30,27 +32,27 @@ export function ProfileForm({ initial, submitLabel, busy, onSubmit }: Props) {
       }}
     >
       <div>
-        <label className="mb-1.5 block text-sm font-bold text-ink">What is your name?</label>
+        <label className="mb-1.5 block text-sm font-bold text-ink">{t('profile.nameQuestion')}</label>
         <input
           className="field text-lg"
           value={name}
           maxLength={40}
           autoFocus
-          placeholder="Layla"
+          placeholder={t('profile.namePlaceholder')}
           onChange={(event) => setName(event.target.value)}
         />
       </div>
 
       <div>
         <label className="mb-1.5 block text-sm font-bold text-ink">
-          How old are you? <span className="text-purple-dark">{age}</span>
+          {t('profile.ageQuestion')} <span className="text-purple-dark">{age}</span>
         </label>
         <input
           type="range"
           min={MIN_AGE}
           max={MAX_AGE}
           value={age}
-          className="w-full accent-[#8B5CF6]"
+          className="range-accent w-full"
           onChange={(event) => setAge(Number(event.target.value))}
         />
         <div className="mt-1 flex justify-between text-xs font-semibold text-ink-muted">
@@ -60,7 +62,7 @@ export function ProfileForm({ initial, submitLabel, busy, onSubmit }: Props) {
       </div>
 
       <div>
-        <label className="mb-2 block text-sm font-bold text-ink">Pick your buddy</label>
+        <label className="mb-2 block text-sm font-bold text-ink">{t('profile.pickBuddy')}</label>
         <div className="grid grid-cols-6 gap-2">
           {AVATARS.map((option) => (
             <button
@@ -68,7 +70,7 @@ export function ProfileForm({ initial, submitLabel, busy, onSubmit }: Props) {
               type="button"
               onClick={() => setAvatar(option)}
               className={`rounded-2xl border-2 border-ink py-2 text-2xl transition ${
-                avatar === option ? 'bg-gold shadow-[0_3px_0_#2D1B4E]' : 'bg-subtle hover:bg-surface'
+                avatar === option ? 'bg-gold shadow-ink-sm' : 'bg-subtle hover:bg-surface'
               }`}
             >
               {option}

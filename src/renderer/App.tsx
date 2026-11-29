@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { GenerationProgress, UpdateStatus } from '../shared/types';
-import { api, errorMessage } from './lib/api';
-import { useApp } from './state/AppContext';
 import { ProfileSwitcher } from './components/ProfileSwitcher';
 import { Toasts } from './components/Toasts';
+import { useI18n } from './i18n';
+import { api, errorMessage } from './lib/api';
+import { DadSettings } from './screens/DadSettings';
 import { LibraryScreen } from './screens/LibraryScreen';
-import { WizardScreen } from './screens/WizardScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
 import { ReaderScreen } from './screens/ReaderScreen';
-import { DadSettings } from './screens/DadSettings';
 import { WelcomeScreen } from './screens/WelcomeScreen';
+import { WizardScreen } from './screens/WizardScreen';
+import { useApp } from './state/AppContext';
 
 type View = 'library' | 'wizard' | 'progress' | 'reader' | 'settings';
 
 export function App() {
   const { ready, profiles, config, notify } = useApp();
+  const { t } = useI18n();
   const [view, setView] = useState<View>('library');
   const [bookId, setBookId] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -27,14 +29,17 @@ export function App() {
     return api.onUpdate(setUpdate);
   }, []);
 
-  const openBook = useCallback((id: string) => {
-    setBookId(id);
-    if (progress && (progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error')) {
-      setJobId(null);
-      setProgress(null);
-    }
-    setView('reader');
-  }, [progress]);
+  const openBook = useCallback(
+    (id: string) => {
+      setBookId(id);
+      if (progress && (progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error')) {
+        setJobId(null);
+        setProgress(null);
+      }
+      setView('reader');
+    },
+    [progress],
+  );
 
   const cancelJob = useCallback(async () => {
     if (!jobId) return;
@@ -59,7 +64,7 @@ export function App() {
         jobId,
         bookId: '',
         phase: 'queued',
-        message: 'Warming up the magic ink…',
+        message: t('app.warmingInk'),
         percent: 1,
         pageIndex: null,
         totalPages: 0,
@@ -72,16 +77,14 @@ export function App() {
 
   return (
     <div className="app-bg flex h-full flex-col">
+      {/* Keep physical pl-24 on macOS so window traffic lights on the physical left never overlap header buttons in LTR or RTL. */}
       <header
         className={`drag-bar flex h-16 shrink-0 items-center gap-3 border-b-2 border-ink bg-surface px-5 ${api.platform === 'darwin' ? 'pl-24' : ''}`}
       >
-        <button
-          className="flex items-center gap-2.5"
-          onClick={() => setView('library')}
-        >
+        <button className="flex items-center gap-2.5" onClick={() => setView('library')}>
           <img src="./icon.png" alt="" className="h-[38px] w-[38px] rounded-xl border-2 border-ink" />
           <span className="text-lg font-extrabold tracking-tight text-ink">
-            Bushi <span className="text-purple">Books</span>
+            {t('app.brandFirst')} <span className="text-purple">{t('app.brandSecond')}</span>
           </span>
         </button>
 
@@ -90,15 +93,15 @@ export function App() {
           <button
             className="btn btn-gold px-3 py-1.5 text-xs"
             onClick={() => setView('progress')}
-            title="Return to book generation progress"
+            title={t('app.progressTooltip')}
           >
             {activeProgress.phase === 'done'
-              ? '✨ Book ready!'
+              ? t('app.progressReady')
               : activeProgress.phase === 'error'
-                ? '⚠ Generation issue'
+                ? t('app.progressError')
                 : activeProgress.phase === 'cancelled'
-                  ? 'Stopped'
-                  : `✨ Writing… ${activeProgress.percent}%`}
+                  ? t('app.progressStopped')
+                  : t('app.progressWriting', { percent: activeProgress.percent })}
           </button>
         ) : null}
         <ProfileSwitcher />
@@ -106,17 +109,17 @@ export function App() {
           <button
             className="cursor-pointer rounded border border-slate-300 bg-slate-100 px-2.5 py-1 font-mono text-xs font-medium text-slate-700 hover:bg-slate-200"
             onClick={() => setView('settings')}
-            title="Debug Mode is on — open Dad's settings"
-            aria-label="Debug Mode is on — open Dad's settings"
+            title={t('app.debugTooltip')}
+            aria-label={t('app.debugTooltip')}
           >
-            Debug
+            {t('app.debugBadge')}
           </button>
         ) : null}
         <button
           className="btn btn-ghost px-3 py-1.5 text-lg"
           onClick={() => setView('settings')}
-          title="Dad's settings"
-          aria-label="Dad's settings"
+          title={t('app.settingsTooltip')}
+          aria-label={t('app.settingsTooltip')}
         >
           ⚙
         </button>
@@ -128,15 +131,17 @@ export function App() {
           <div className="flex-1" />
           {update.state === 'ready' ? (
             <button className="btn btn-primary px-3 py-1 text-xs" onClick={() => void api.invoke('updates:install')}>
-              Restart &amp; install
+              {t('app.updateRestart')}
             </button>
           ) : update.state === 'available' && api.platform === 'darwin' ? (
             <button className="btn btn-primary px-3 py-1 text-xs" onClick={() => void api.invoke('updates:openRelease')}>
-              Download {update.newVersion ? `v${update.newVersion}` : 'update'}
+              {t('app.updateDownload', {
+                version: update.newVersion ? `v${update.newVersion}` : t('app.updateFallback'),
+              })}
             </button>
           ) : null}
           <button className="btn btn-ghost px-3 py-1 text-xs" onClick={() => setView('settings')}>
-            Details
+            {t('app.updateDetails')}
           </button>
         </div>
       ) : null}

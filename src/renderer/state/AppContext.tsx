@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { AppInfo, DailyUsage, Profile, SafeConfig } from '../../shared/types';
+import type { AppInfo, AppTheme, DailyUsage, Profile, SafeConfig, UiLanguage } from '../../shared/types';
 import { api, errorMessage } from '../lib/api';
 
 export interface Toast {
@@ -29,6 +29,7 @@ interface AppState {
   refreshConfig: () => Promise<void>;
   refreshUsage: () => Promise<void>;
   setActiveProfile: (id: string | null) => Promise<void>;
+  setPreferences: (patch: { theme?: AppTheme; uiLanguage?: UiLanguage }) => Promise<void>;
   notify: (text: string, tone?: Toast['tone']) => void;
   dismiss: (id: number) => void;
 }
@@ -76,6 +77,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const setPreferences = useCallback(
+    async (patch: { theme?: AppTheme; uiLanguage?: UiLanguage }) => {
+      const updated = await api.invoke('config:setPreferences', patch);
+      setConfig(updated);
+    },
+    [],
+  );
+
+  // Sync theme, document dir, and lang attributes whenever config updates.
+  useEffect(() => {
+    const theme = config?.theme ?? 'classic';
+    const lang = config?.uiLanguage === 'ar' ? 'ar' : 'en';
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  }, [config?.theme, config?.uiLanguage]);
+
   useEffect(() => {
     let alive = true;
     void (async () => {
@@ -118,6 +136,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshConfig,
       refreshUsage,
       setActiveProfile,
+      setPreferences,
       notify,
       dismiss,
     }),
@@ -133,6 +152,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshConfig,
       refreshUsage,
       setActiveProfile,
+      setPreferences,
       notify,
       dismiss,
     ],

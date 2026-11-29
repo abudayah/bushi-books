@@ -58,11 +58,16 @@ export function buildPdfHtml(book: Book): string {
   </section>`);
 
   for (const page of book.pages) {
-    sheets.push(`<section class="sheet story">
-      <div class="art-wrap">
+    const hasArt = Boolean(page.image.file);
+    sheets.push(`<section class="sheet story${hasArt ? '' : ' text-only'}">
+      ${
+        hasArt
+          ? `<div class="art-wrap">
         ${imageTag(book, page.image.file, page.title, 'page-art')}
         ${placeholderBadge(page.image.source)}
-      </div>
+      </div>`
+          : ''
+      }
       <div class="text-wrap">
         ${page.title ? `<h3>${escapeXml(page.title)}</h3>` : ''}
         ${pageBody(page, rtl)}
@@ -116,6 +121,9 @@ export function buildPdfHtml(book: Book): string {
   .title-page .imprint { position: absolute; bottom: 16mm; font-size: 11pt; color: #A855F7; letter-spacing: 2pt; }
 
   .story { display: flex; flex-direction: column; padding: 12mm 14mm 16mm; }
+  .story.text-only { justify-content: center; padding: 24mm 22mm 22mm; }
+  .story.text-only .text-wrap { flex: 0 1 auto; padding-top: 0; }
+  .story.text-only .prose { font-size: 16pt; line-height: 1.9; }
   .art-wrap { position: relative; height: 128mm; border-radius: 6mm; overflow: hidden; background: #1E1136; box-shadow: 0 4mm 10mm rgba(59,29,110,0.18); }
   .page-art { width: 100%; height: 100%; object-fit: cover; display: block; }
   .missing { display: flex; align-items: center; justify-content: center; color: #E9D5FF; font-size: 13pt; }

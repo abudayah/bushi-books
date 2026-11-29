@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { useI18n } from '../i18n';
 
 interface ModalProps {
   open: boolean;
@@ -10,6 +11,8 @@ interface ModalProps {
 }
 
 export function Modal({ open, title, subtitle, onClose, children, wide }: ModalProps) {
+  const { t } = useI18n();
+
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -22,11 +25,7 @@ export function Modal({ open, title, subtitle, onClose, children, wide }: ModalP
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
-      <button
-        aria-label="Close"
-        className="absolute inset-0 bg-ink/45"
-        onClick={onClose}
-      />
+      <button aria-label={t('common.close')} className="absolute inset-0 bg-ink/45" onClick={onClose} />
       <div
         className={`card pop-in relative z-10 max-h-[88vh] w-full overflow-y-auto p-6 ${wide ? 'max-w-4xl' : 'max-w-lg'}`}
       >
@@ -35,7 +34,7 @@ export function Modal({ open, title, subtitle, onClose, children, wide }: ModalP
             <h2 className="text-xl font-extrabold text-ink">{title}</h2>
             {subtitle ? <p className="mt-1 text-sm text-ink-muted">{subtitle}</p> : null}
           </div>
-          <button className="btn btn-ghost px-3 py-1 text-sm" onClick={onClose}>
+          <button className="btn btn-ghost px-3 py-1 text-sm" onClick={onClose} aria-label={t('common.close')}>
             ✕
           </button>
         </div>

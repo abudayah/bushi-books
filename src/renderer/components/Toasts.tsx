@@ -14,7 +14,7 @@ export function Toasts() {
         <button
           key={toast.id}
           onClick={() => dismiss(toast.id)}
-          className={`fade-in pointer-events-auto rounded-2xl border-2 border-ink px-4 py-3 text-left text-sm font-bold shadow-[0_4px_0_#2D1B4E] ${TONES[toast.tone]}`}
+          className={`fade-in pointer-events-auto rounded-2xl border-2 border-ink px-4 py-3 text-start text-sm font-bold shadow-ink-md ${TONES[toast.tone]}`}
         >
           {toast.text}
         </button>

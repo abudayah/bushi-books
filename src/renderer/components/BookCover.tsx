@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useI18n } from '../i18n';
 
 interface Props {
   src: string | null;
@@ -10,9 +11,10 @@ interface Props {
 
 /** A clean physical hardcover: pure cover artwork with spine, crease, and stacked page edges — no text or buttons over the art. */
 export function BookCover({ src, title, className, onOpen, children }: Props) {
+  const { t } = useI18n();
   return (
     <div className={`hardcover group aspect-[3/4] ${className ?? ''}`}>
-      <button className="hardcover-board" onClick={onOpen} aria-label={`Read ${title}`}>
+      <button className="hardcover-board" onClick={onOpen} aria-label={t('library.readBookAria', { title })}>
         {src ? (
           <img src={src} alt={title} className="absolute inset-0 h-full w-full object-cover" draggable={false} />
         ) : (
