@@ -212,7 +212,7 @@ export function registerIpc(services: Services): void {
       throw new Error('That recording is too large. Please try a shorter one.');
     }
 
-    const match = req.audioData.match(/^data:(audio\\/(?:webm|ogg|mp4)(?:;codecs=[a-z0-9.-]+)?);base64,([a-z0-9+/]+={0,2})$/i);
+    const match = req.audioData.match(/^data:(audio\/(?:webm|ogg|mp4)(?:;codecs=[a-z0-9.-]+)?);base64,([a-z0-9+/]+={0,2})$/i);
     if (!match) throw new Error('This microphone recording format is not supported.');
     if (Buffer.byteLength(match[2], 'base64') > 10 * 1024 * 1024) {
       throw new Error('That recording is too large. Please try a shorter one.');
