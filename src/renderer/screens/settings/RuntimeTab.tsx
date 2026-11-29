@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { BookGenerationUsage, DiagnosticsReport, ModelKind, RuntimeInfo } from '../../../shared/types';
+import type { BookGenerationUsage, DiagnosticsReport, ModelKind, ProviderUsageBreakdown, RuntimeInfo, StoryProvider } from '../../../shared/types';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { api, errorMessage, formatDate } from '../../lib/api';
 import { useApp } from '../../state/AppContext';
@@ -8,6 +8,50 @@ const KINDS: ModelKind[] = ['text', 'image', 'audio', 'video'];
 
 function formatCount(n: number): string {
   return n.toLocaleString();
+}
+
+function resolveProviderBreakdown(entry: BookGenerationUsage): { provider: StoryProvider; usage: ProviderUsageBreakdown }[] {
+  if (entry.byProvider) {
+    const rows: { provider: StoryProvider; usage: ProviderUsageBreakdown }[] = [];
+    for (const provider of ['gemini', 'alibaba'] as const) {
+      const usage = entry.byProvider[provider];
+      if (usage) rows.push({ provider, usage });
+    }
+    if (rows.length > 0) return rows;
+  }
+  // Legacy entries recorded before per-provider tracking: Gemini wrote the story, Alibaba painted the images.
+  if (entry.provider === 'gemini' && entry.imageCount > 0) {
+    const rows: { provider: StoryProvider; usage: ProviderUsageBreakdown }[] = [];
+    if (entry.inputTokens > 0 || entry.outputTokens > 0 || entry.cachedTokens > 0 || entry.thinkingTokens) {
+      rows.push({
+        provider: 'gemini',
+        usage: {
+          inputTokens: entry.inputTokens,
+          outputTokens: entry.outputTokens,
+          cachedTokens: entry.cachedTokens,
+          ...(entry.thinkingTokens ? { thinkingTokens: entry.thinkingTokens } : {}),
+          imageCount: 0,
+        },
+      });
+    }
+    rows.push({
+      provider: 'alibaba',
+      usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, imageCount: entry.imageCount },
+    });
+    return rows;
+  }
+  return [
+    {
+      provider: entry.provider,
+      usage: {
+        inputTokens: entry.inputTokens,
+        outputTokens: entry.outputTokens,
+        cachedTokens: entry.cachedTokens,
+        ...(entry.thinkingTokens ? { thinkingTokens: entry.thinkingTokens } : {}),
+        imageCount: entry.imageCount,
+      },
+    },
+  ];
 }
 
 function cacheRatio(entry: Pick<BookGenerationUsage, 'inputTokens' | 'cachedTokens'>): number | null {
@@ -285,6 +329,8 @@ export function RuntimeTab({ token }: { token: string }) {
             <div className="space-y-2">
               {info.recentUsage.slice(0, 8).map((entry) => {
                 const hitPct = cacheRatio(entry);
+                const breakdown = resolveProviderBreakdown(entry);
+                const multiProvider = breakdown.length > 1;
                 return (
                   <div
                     key={`${entry.bookId}-${entry.completedAt}`}
@@ -295,11 +341,13 @@ export function RuntimeTab({ token }: { token: string }) {
                         <bdi>{entry.bookTitle}</bdi>
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={`chip ${entry.provider === 'gemini' ? 'chip-gold' : ''}`}>
-                          {entry.provider === 'gemini'
-                            ? t('runtime.usageProviderGemini')
-                            : t('runtime.usageProviderAlibaba')}
-                        </span>
+                        {breakdown.map(({ provider }) => (
+                          <span key={provider} className={`chip ${provider === 'gemini' ? 'chip-gold' : ''}`}>
+                            {provider === 'gemini'
+                              ? t('runtime.usageProviderGemini')
+                              : t('runtime.usageProviderAlibaba')}
+                          </span>
+                        ))}
                         <span className="text-[11px] font-semibold text-ink-muted">{formatDate(entry.completedAt)}</span>
                       </div>
                     </div>
@@ -317,6 +365,44 @@ export function RuntimeTab({ token }: { token: string }) {
                       ) : null}
                       <span>{t('usage.images', { count: formatCount(entry.imageCount) })}</span>
                     </div>
+                    {multiProvider ? (
+                      <div className="mt-2 space-y-1 border-t border-ink/10 pt-2">
+                        {breakdown.map(({ provider, usage }) => {
+                          const pHitPct = cacheRatio(usage);
+                          const hasTokens = usage.inputTokens > 0 || usage.outputTokens > 0 || usage.cachedTokens > 0 || Boolean(usage.thinkingTokens);
+                          return (
+                            <div
+                              key={provider}
+                              className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] font-semibold text-ink-muted"
+                            >
+                              <span className="w-16 shrink-0 font-sans font-bold text-ink">
+                                {provider === 'gemini'
+                                  ? t('runtime.usageProviderGemini')
+                                  : t('runtime.usageProviderAlibaba')}
+                              </span>
+                              {hasTokens ? (
+                                <>
+                                  <span>{t('usage.in', { count: formatCount(usage.inputTokens) })}</span>
+                                  <span>{t('usage.out', { count: formatCount(usage.outputTokens) })}</span>
+                                  {usage.cachedTokens > 0 ? (
+                                    <span className="text-[#166534]">
+                                      {t('usage.cached', { count: formatCount(usage.cachedTokens) })}
+                                      {pHitPct !== null ? ` (${t('runtime.usageCachedPct', { pct: pHitPct })})` : ''}
+                                    </span>
+                                  ) : null}
+                                  {usage.thinkingTokens ? (
+                                    <span>{t('usage.thinking', { count: formatCount(usage.thinkingTokens) })}</span>
+                                  ) : null}
+                                </>
+                              ) : null}
+                              {usage.imageCount > 0 ? (
+                                <span>{t('usage.images', { count: formatCount(usage.imageCount) })}</span>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : null}
                   </div>
                 );
               })}

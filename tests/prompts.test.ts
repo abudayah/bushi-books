@@ -52,6 +52,30 @@ describe('cover illustration prompt', () => {
     expect(prompt).toContain('12-15%');
   });
 
+  it('front-loads locked character visualAnchors on the cover and prioritizes the main hero', () => {
+    const b = book({
+      characters: [
+        { id: 'c1', name: 'Grandmother', role: 'family', type: 'human', appearance: 'saffron-gold headscarf', personality: ['wise'] },
+        { id: 'c2', name: 'Tariq', role: 'main', type: 'human', appearance: 'navy vest, red cap', personality: ['brave'] },
+      ],
+      bible: {
+        ...book().bible,
+        characters: [
+          { name: 'Grandmother', description: 'wise grandmother', visualAnchor: '68-year-old woman, warm saffron-gold headscarf, forest-green long dress' },
+          { name: 'Sidekick', description: 'clever fox', visualAnchor: 'small orange fox, green bandana' },
+          { name: 'Tariq', description: 'brave boy', visualAnchor: '9-year-old boy, curly dark hair, navy long-sleeved vest, red cap, wooden compass' },
+        ],
+      },
+    });
+    const prompt = coverPrompt(b);
+    const featuredIdx = prompt.indexOf('Featured characters');
+    const compositionIdx = prompt.indexOf('Composition:');
+    expect(featuredIdx).toBeGreaterThan(-1);
+    expect(featuredIdx).toBeLessThan(compositionIdx);
+    expect(prompt).toContain('Tariq (9-year-old boy, curly dark hair, navy long-sleeved vest, red cap, wooden compass)');
+    expect(prompt).not.toContain('Sidekick');
+  });
+
   it('keeps page illustrations wordless and layout-matched across all 5 layouts', () => {
     const opener = pagePrompt(book(), { ...book().pages[0], layout: 'chapter-opener' }).toLowerCase();
     expect(opener).toContain('no text');

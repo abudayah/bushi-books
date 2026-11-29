@@ -25,6 +25,9 @@ interface AppState {
   info: AppInfo | null;
   usage: DailyUsage | null;
   toasts: Toast[];
+  dadToken: string | null;
+  setDadToken: (token: string | null) => void;
+  lockDad: () => void;
   refreshProfiles: () => Promise<void>;
   refreshConfig: () => Promise<void>;
   refreshUsage: () => Promise<void>;
@@ -44,6 +47,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [usage, setUsage] = useState<DailyUsage | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [dadToken, setDadToken] = useState<string | null>(null);
+
+  const lockDad = useCallback(() => {
+    setDadToken((current) => {
+      if (current) void api.invoke('pin:lock', { token: current });
+      return null;
+    });
+  }, []);
 
   const notify = useCallback((text: string, tone: Toast['tone'] = 'info') => {
     const id = Date.now() + Math.random();
@@ -132,6 +143,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       info,
       usage,
       toasts,
+      dadToken,
+      setDadToken,
+      lockDad,
       refreshProfiles,
       refreshConfig,
       refreshUsage,
@@ -148,6 +162,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       info,
       usage,
       toasts,
+      dadToken,
+      lockDad,
       refreshProfiles,
       refreshConfig,
       refreshUsage,

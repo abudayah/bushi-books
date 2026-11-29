@@ -3,14 +3,13 @@ import type { UnlockResult } from '../../shared/ipc';
 import type { PinRecord } from '../../shared/types';
 import { hashPin, isPinFormat, verifyPin } from './pin';
 
-const TOKEN_TTL_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 const BASE_LOCKOUT_MS = 60 * 1000;
 const MAX_LOCKOUT_MS = 30 * 60 * 1000;
 
-/** Short-lived unlock tokens so Dad's PIN is never sent on every settings write. */
+/** Unlock tokens stay active for the app session until Dad explicitly locks or changes the PIN. */
 export class DadSession {
-  private readonly tokens = new Map<string, number>();
+  private readonly tokens = new Set<string>();
   private failures = 0;
   private lockoutRound = 0;
   private lockedUntil = 0;
@@ -28,7 +27,7 @@ export class DadSession {
       this.failures = 0;
       this.lockoutRound = 0;
       const token = randomBytes(24).toString('hex');
-      this.tokens.set(token, now + TOKEN_TTL_MS);
+      this.tokens.add(token);
       return { ok: true, token, message: 'Welcome back, Dad.', attemptsLeft: MAX_ATTEMPTS };
     }
     this.failures += 1;
@@ -49,14 +48,7 @@ export class DadSession {
   }
 
   check(token: string): boolean {
-    const expiry = this.tokens.get(token);
-    if (!expiry) return false;
-    if (Date.now() > expiry) {
-      this.tokens.delete(token);
-      return false;
-    }
-    this.tokens.set(token, Date.now() + TOKEN_TTL_MS);
-    return true;
+    return this.tokens.has(token);
   }
 
   require(token: string): void {

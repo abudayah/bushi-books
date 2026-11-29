@@ -415,10 +415,31 @@ function styleSuffix(book: Book, characters: CharacterNote[], maxActorsLabel = '
     .join('. ');
 }
 
+function selectCoverCast(book: Book): CharacterNote[] {
+  const cast = mergedCharacters(book);
+  if (cast.length === 0) return [];
+  const mainNames = new Set(
+    (book.characters ?? [])
+      .filter((c) => c.role === 'main')
+      .map((c) => c.name.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  if (mainNames.size > 0) {
+    const mains = cast.filter((c) => mainNames.has(c.name.trim().toLowerCase()));
+    const others = cast.filter((c) => !mainNames.has(c.name.trim().toLowerCase()));
+    return [...mains, ...others].slice(0, 2);
+  }
+  return cast.slice(0, 2);
+}
+
 export function coverPrompt(book: Book): string {
-  const coverCast = mergedCharacters(book).slice(0, 2);
+  const coverCast = selectCoverCast(book);
+  const castBlock =
+    coverCast.length > 0
+      ? `\nFeatured characters (MUST match these exact locked designs — identical age, hair or headscarf colour, modest outfit, footwear, and signature prop as the interior story pages): ${formatCharacterAnchors(coverCast)}.`
+      : '';
   return `Pure wordless 2D children's book cover illustration — artwork ONLY, absolutely ZERO text, ZERO typography, ZERO borders or matting.
-Depict the main hero of "${book.title}" in one iconic, atmospheric, story-true moment: ${book.outline}
+Depict the main hero of "${book.title}" in one iconic, atmospheric, story-true moment: ${book.outline}${castBlock}
 Composition: vertical 3:4 portrait full-bleed storybook cover, simple uncluttered scene with 1 to 2 characters cleanly framed in the safe center area with generous 12-15% margin on all four edges so heads, hats, and props are never close to the edge, set against an open charming backdrop (NO crowded details, NO busy patterns, NO outer frame or colored border).
 ${styleSuffix(book, coverCast, '1 to 2 characters')}.
 Strict final check: ${NO_TEXT_RULE}. Pure edge-to-edge illustration only — no book title, no author name, no Arabic or English letters anywhere.`;

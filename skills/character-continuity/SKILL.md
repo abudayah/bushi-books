@@ -13,8 +13,8 @@ Before drafting page 1, create a locked **Character Bible** for 2 to 4 named cha
 - **Modest long-sleeved outfit garment + explicit colors & footwear** (long sleeves, longer hemlines, loose trousers/robes).
 - **1 signature prop** (e.g., `"brass compass on a brown leather cord"`, `"wooden staff with silver crescent cap"`).
 
-On EVERY page illustration prompt:
-- Copy the compact `visualAnchor` verbatim for **only the characters who actually appear on that page**.
+On EVERY page illustration prompt AND on the book cover:
+- Copy the compact `visualAnchor` verbatim for **only the characters who actually appear on that page** (and the main hero + optional companion on the cover).
 - Never paraphrase clothing colors, never swap headscarf/coat/tunic colors, and never invent unlisted characters.
 
 ## 2. Limb, Pose & Safe-Framing Discipline

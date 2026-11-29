@@ -107,6 +107,22 @@ describe('Dad session', () => {
     expect(() => session.require(token!)).toThrow();
   });
 
+  it('keeps an unlocked token active indefinitely until explicitly locked', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      const session = new DadSession();
+      const { token } = session.unlock(TEST_PIN, hashPin(TEST_PIN));
+      vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+      expect(session.check(token!)).toBe(true);
+      expect(() => session.require(token!)).not.toThrow();
+      session.lock(token!);
+      expect(session.check(token!)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('changes the PIN and invalidates existing tokens', () => {
     const session = new DadSession();
     const record = hashPin(TEST_PIN);

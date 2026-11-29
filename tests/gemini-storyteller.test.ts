@@ -749,7 +749,7 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
     }
 
     // Verify cumulative token & image accounting
-    expect(final.usage).toEqual({
+    expect(final.usage).toMatchObject({
       inputTokens: 2500,
       outputTokens: 1070,
       cachedTokens: 900,
@@ -757,7 +757,7 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
       imageCount: 5,
     });
 
-    // Verify persisted in StateStore and reloaded cleanly
+    // Verify persisted in StateStore and reloaded cleanly with per-provider breakdown
     const persisted = new StateStore(root).recentGenerationUsage();
     expect(persisted).toHaveLength(1);
     expect(persisted[0]).toMatchObject({
@@ -770,6 +770,21 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
       thinkingTokens: 200,
       imageCount: 5,
       status: 'complete',
+      byProvider: {
+        gemini: {
+          inputTokens: 2500,
+          outputTokens: 1070,
+          cachedTokens: 900,
+          thinkingTokens: 200,
+          imageCount: 0,
+        },
+        alibaba: {
+          inputTokens: 0,
+          outputTokens: 0,
+          cachedTokens: 0,
+          imageCount: 5,
+        },
+      },
     });
 
     // Neither secret may ever leak into progress events or warnings

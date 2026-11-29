@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { BookGenerationUsage, DailyUsage } from '../../shared/types';
+import type { BookGenerationUsage, DailyUsage, ProviderUsageBreakdown, StoryProvider } from '../../shared/types';
 import { readJson, writeJson } from './json';
 
 const MAX_USAGE_HISTORY = 20;
@@ -23,10 +23,40 @@ function today(): string {
   return localDateKey();
 }
 
+function normalizeProviderBreakdown(raw: unknown): ProviderUsageBreakdown | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<ProviderUsageBreakdown>;
+  const inputTokens = Math.max(0, Math.floor(Number(item.inputTokens) || 0));
+  const outputTokens = Math.max(0, Math.floor(Number(item.outputTokens) || 0));
+  const cachedTokens = Math.max(0, Math.floor(Number(item.cachedTokens) || 0));
+  const thinkingTokens =
+    item.thinkingTokens !== undefined ? Math.max(0, Math.floor(Number(item.thinkingTokens) || 0)) : undefined;
+  const imageCount = Math.max(0, Math.floor(Number(item.imageCount) || 0));
+  if (inputTokens === 0 && outputTokens === 0 && cachedTokens === 0 && !thinkingTokens && imageCount === 0) {
+    return null;
+  }
+  return {
+    inputTokens,
+    outputTokens,
+    cachedTokens,
+    ...(thinkingTokens ? { thinkingTokens } : {}),
+    imageCount,
+  };
+}
+
 function normalizeUsageEntry(raw: unknown): BookGenerationUsage | null {
   if (!raw || typeof raw !== 'object') return null;
   const entry = raw as Partial<BookGenerationUsage>;
   if (typeof entry.bookId !== 'string' || !entry.bookId) return null;
+  let byProvider: Partial<Record<StoryProvider, ProviderUsageBreakdown>> | undefined;
+  if (entry.byProvider && typeof entry.byProvider === 'object') {
+    const next: Partial<Record<StoryProvider, ProviderUsageBreakdown>> = {};
+    for (const key of ['gemini', 'alibaba'] as const) {
+      const normalized = normalizeProviderBreakdown((entry.byProvider as Record<string, unknown>)[key]);
+      if (normalized) next[key] = normalized;
+    }
+    if (Object.keys(next).length > 0) byProvider = next;
+  }
   return {
     bookId: entry.bookId,
     bookTitle: typeof entry.bookTitle === 'string' ? entry.bookTitle : 'Untitled',
@@ -44,6 +74,7 @@ function normalizeUsageEntry(raw: unknown): BookGenerationUsage | null {
       entry.status === 'complete' || entry.status === 'cancelled' || entry.status === 'failed'
         ? entry.status
         : 'complete',
+    ...(byProvider ? { byProvider } : {}),
   };
 }
 

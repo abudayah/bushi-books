@@ -238,6 +238,10 @@ export interface TokenUsage {
   thinkingTokens?: number;
 }
 
+export interface ProviderUsageBreakdown extends TokenUsage {
+  imageCount: number;
+}
+
 export interface BookGenerationUsage extends TokenUsage {
   bookId: string;
   bookTitle: string;
@@ -246,6 +250,8 @@ export interface BookGenerationUsage extends TokenUsage {
   modelsUsed: Partial<Record<RouteTask, string>>;
   completedAt: string;
   status: BookStatus;
+  /** Per-provider token & image breakdown (e.g. Gemini for story + Alibaba for images/fallback). */
+  byProvider?: Partial<Record<StoryProvider, ProviderUsageBreakdown>>;
 }
 
 export interface RuntimeInfo {

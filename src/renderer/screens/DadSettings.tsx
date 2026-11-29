@@ -25,9 +25,8 @@ const TABS = [
 type TabId = (typeof TABS)[number]['id'];
 
 export function DadSettings({ onBack }: Props) {
-  const { config, refreshConfig, notify } = useApp();
+  const { config, refreshConfig, notify, dadToken: token, setDadToken: setToken, lockDad } = useApp();
   const { t, isRtl } = useI18n();
-  const [token, setToken] = useState<string | null>(null);
   const [pinError, setPinError] = useState('');
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<TabId>('appearance');
@@ -51,7 +50,7 @@ export function DadSettings({ onBack }: Props) {
         setBusy(false);
       }
     },
-    [refreshConfig],
+    [refreshConfig, setToken],
   );
 
   const toggleDebug = useCallback(async () => {
@@ -70,11 +69,10 @@ export function DadSettings({ onBack }: Props) {
   }, [token, config, refreshConfig, notify, t]);
 
   const relock = useCallback(() => {
-    if (token) void api.invoke('pin:lock', { token });
-    setToken(null);
+    lockDad();
     setPinError('');
     notify(t('settings.lockedToast'), 'info');
-  }, [token, notify, t]);
+  }, [lockDad, notify, t]);
 
   if (!config) return <div className="card h-64 animate-pulse opacity-40" />;
 

@@ -86,9 +86,13 @@ class CancelledError extends Error {
   }
 }
 
-interface JobUsage extends TokenUsage {
+interface ProviderUsage extends TokenUsage {
   thinkingTokens: number;
   imageCount: number;
+}
+
+interface JobUsage extends ProviderUsage {
+  byProvider: Record<StoryProvider, ProviderUsage>;
 }
 
 interface Job {
@@ -111,15 +115,39 @@ interface Job {
   } | null;
 }
 
-function emptyUsage(): JobUsage {
+function emptyProviderUsage(): ProviderUsage {
   return { inputTokens: 0, outputTokens: 0, cachedTokens: 0, thinkingTokens: 0, imageCount: 0 };
 }
 
-function addTokenUsage(target: JobUsage, delta: TokenUsage): void {
-  target.inputTokens += Math.max(0, Math.floor(delta.inputTokens || 0));
-  target.outputTokens += Math.max(0, Math.floor(delta.outputTokens || 0));
-  target.cachedTokens += Math.max(0, Math.floor(delta.cachedTokens || 0));
-  target.thinkingTokens += Math.max(0, Math.floor(delta.thinkingTokens || 0));
+function emptyUsage(): JobUsage {
+  return {
+    ...emptyProviderUsage(),
+    byProvider: {
+      gemini: emptyProviderUsage(),
+      alibaba: emptyProviderUsage(),
+    },
+  };
+}
+
+function providerForModel(model: string | null | undefined, fallback: StoryProvider): StoryProvider {
+  if (!model) return fallback;
+  return model.trim().toLowerCase().startsWith('gemini') ? 'gemini' : 'alibaba';
+}
+
+function addTokenUsage(target: JobUsage, delta: TokenUsage, provider: StoryProvider = 'alibaba'): void {
+  const input = Math.max(0, Math.floor(delta.inputTokens || 0));
+  const output = Math.max(0, Math.floor(delta.outputTokens || 0));
+  const cached = Math.max(0, Math.floor(delta.cachedTokens || 0));
+  const thinking = Math.max(0, Math.floor(delta.thinkingTokens || 0));
+  target.inputTokens += input;
+  target.outputTokens += output;
+  target.cachedTokens += cached;
+  target.thinkingTokens += thinking;
+  const bucket = target.byProvider[provider];
+  bucket.inputTokens += input;
+  bucket.outputTokens += output;
+  bucket.cachedTokens += cached;
+  bucket.thinkingTokens += thinking;
 }
 
 function formatUsageSummary(usage: TokenUsage & { imageCount?: number }): string {
@@ -641,7 +669,7 @@ export class BookGenerator {
                   validate: isValidOutlineResponse,
                   onUsage: (usage) => {
                     callUsage = usage;
-                    addTokenUsage(job.usage, usage);
+                    addTokenUsage(job.usage, usage, providerForModel(model, storyProvider));
                   },
                 },
               );
@@ -748,7 +776,7 @@ export class BookGenerator {
                   validate: isValidStoryResponse,
                   onUsage: (usage) => {
                     callUsage = usage;
-                    addTokenUsage(job.usage, usage);
+                    addTokenUsage(job.usage, usage, providerForModel(model, storyProvider));
                   },
                 },
               );
@@ -1006,6 +1034,19 @@ export class BookGenerator {
   }
 
   private recordUsage(job: Job, book: Book, provider: StoryProvider): void {
+    const byProvider: Partial<Record<StoryProvider, { inputTokens: number; outputTokens: number; cachedTokens: number; thinkingTokens?: number; imageCount: number }>> = {};
+    for (const key of ['gemini', 'alibaba'] as const) {
+      const bucket = job.usage.byProvider[key];
+      if (bucket.inputTokens > 0 || bucket.outputTokens > 0 || bucket.cachedTokens > 0 || bucket.thinkingTokens > 0 || bucket.imageCount > 0) {
+        byProvider[key] = {
+          inputTokens: bucket.inputTokens,
+          outputTokens: bucket.outputTokens,
+          cachedTokens: bucket.cachedTokens,
+          ...(bucket.thinkingTokens > 0 ? { thinkingTokens: bucket.thinkingTokens } : {}),
+          imageCount: bucket.imageCount,
+        };
+      }
+    }
     this.deps.state.recordGenerationUsage({
       bookId: book.id,
       bookTitle: book.title,
@@ -1018,6 +1059,7 @@ export class BookGenerator {
       modelsUsed: { ...book.modelsUsed },
       completedAt: new Date().toISOString(),
       status: book.status,
+      ...(Object.keys(byProvider).length > 0 ? { byProvider } : {}),
     });
   }
 
@@ -1116,7 +1158,7 @@ export class BookGenerator {
     try {
       const verdict = await verifySafetyWithModel(config.api, safetyModel, provider, kind, text, {
         signal: job.controller.signal,
-        onUsage: (usage) => addTokenUsage(job.usage, usage),
+        onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(safetyModel, provider)),
       });
       if (!verdict.safe) {
         this.debug(job, {
@@ -1195,7 +1237,7 @@ export class BookGenerator {
           storyProvider,
           activePrompt,
           promptCheck.issues,
-          { signal: job.controller.signal, onUsage: (usage) => addTokenUsage(job.usage, usage) },
+          { signal: job.controller.signal, onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(safetyModel, storyProvider)) },
         );
       }
 
@@ -1263,7 +1305,7 @@ export class BookGenerator {
           storyProvider,
           activePrompt,
           ['Provider moderation rejected the previous prompt'],
-          { signal: job.controller.signal, onUsage: (usage) => addTokenUsage(job.usage, usage) },
+          { signal: job.controller.signal, onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(safetyModel, storyProvider)) },
         );
         result = await attemptPaint(activePrompt);
       }
@@ -1278,6 +1320,7 @@ export class BookGenerator {
         }
       }
       job.usage.imageCount += 1;
+      job.usage.byProvider.alibaba.imageCount += 1;
       return {
         file,
         ...(thumbFile ? { thumbFile } : {}),
