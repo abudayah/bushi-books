@@ -208,7 +208,7 @@ export function registerIpc(services: Services): void {
     if (!currentConfig.api.apiKey) {
       throw new Error('Dad needs to add the Alibaba API key in Settings first.');
     }
-    if (req.audioData.length > 14 * 1024 * 1024) {
+    if (typeof req.audioData !== 'string' || req.audioData.length > 14 * 1024 * 1024) {
       throw new Error('That recording is too large. Please try a shorter one.');
     }
 
