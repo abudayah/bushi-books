@@ -29,6 +29,13 @@ export function extractPageSpeechText(page: BookPage): string {
   return parts.join('\n').trim();
 }
 
+export function buildReadAloudQueue(pages: BookPage[], startPageIndex?: number): BookPage[] {
+  const readable = pages.filter((page) => extractPageSpeechText(page).length > 0);
+  if (startPageIndex === undefined) return readable;
+  const start = readable.findIndex((page) => page.index === startPageIndex);
+  return start >= 0 ? readable.slice(start) : readable;
+}
+
 function pageRequestKey(page: BookPage, config: SafeConfig): string {
   return [
     page.index,
@@ -160,13 +167,9 @@ export function useReadAloud(book: Book | null, config: SafeConfig | null) {
       }
       if (!book) return;
 
-      const queue = pages
-        .map((page) => ({ page, text: extractPageSpeechText(page) }))
-        .filter((item) => item.text.length > 0);
-      if (queue.length === 0) return;
-
-      const startIndex = startPageIndex === undefined ? 0 : queue.findIndex((item) => item.page.index === startPageIndex);
-      const ordered = startIndex >= 0 ? queue.slice(startIndex) : queue;
+      const orderedPages = buildReadAloudQueue(pages, startPageIndex);
+      if (orderedPages.length === 0) return;
+      const ordered = orderedPages.map((page) => ({ page, text: extractPageSpeechText(page) }));
 
       const reqId = requestIdRef.current + 1;
       requestIdRef.current = reqId;
