@@ -1,6 +1,11 @@
-import { GEMINI_BASE_URL, GEMINI_FLASH_MODEL } from '../../shared/catalog';
-import { resolveStoryProvider } from '../../shared/routing';
-import type { ApiConfig, GeminiTestResult, StoryProvider } from '../../shared/types';
+import { GEMINI_FLASH_MODEL, GEMINI_NATIVE_BASE_URL } from '../../shared/catalog';
+import {
+  resolveGeminiThinkingBudget,
+  resolveStoryProvider,
+  type GeminiThinkingTask,
+  type StoryRouteContext,
+} from '../../shared/routing';
+import type { ApiConfig, GeminiTestResult, StoryProvider, TokenUsage } from '../../shared/types';
 import { extractJson, HttpError, httpJson } from './http';
 
 export interface ChatMessage {
@@ -8,9 +13,34 @@ export interface ChatMessage {
   content: string;
 }
 
+interface OpenAiUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  prompt_tokens_details?: { cached_tokens?: number };
+}
+
 interface ChatCompletion {
   choices?: { message?: { content?: string }; text?: string }[];
+  usage?: OpenAiUsage;
   error?: { message?: string };
+}
+
+export interface GeminiUsageMetadata {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  cachedContentTokenCount?: number;
+  thoughtsTokenCount?: number;
+  totalTokenCount?: number;
+}
+
+export interface GeminiGenerateContentResponse {
+  candidates?: {
+    content?: {
+      parts?: { text?: string; thought?: boolean }[];
+    };
+  }[];
+  usageMetadata?: GeminiUsageMetadata;
+  error?: { message?: string; status?: string; code?: number };
 }
 
 export interface TextCallOptions {
@@ -19,10 +49,81 @@ export interface TextCallOptions {
   maxTokens?: number;
   provider?: StoryProvider;
   jsonMode?: boolean;
+  thinkingBudget?: number;
+  thinkingTask?: GeminiThinkingTask;
+  routeContext?: StoryRouteContext;
+  onUsage?: (usage: TokenUsage) => void;
 }
 
 export function chatEndpoint(baseUrl: string): string {
   return `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
+}
+
+export function geminiGenerateContentEndpoint(model: string): string {
+  return `${GEMINI_NATIVE_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`;
+}
+
+export function parseGeminiUsage(meta?: GeminiUsageMetadata | null): TokenUsage | null {
+  if (!meta) return null;
+  const inputTokens = Math.max(0, Math.floor(Number(meta.promptTokenCount) || 0));
+  const candidateTokens = Math.max(0, Math.floor(Number(meta.candidatesTokenCount) || 0));
+  const thinkingTokens = Math.max(0, Math.floor(Number(meta.thoughtsTokenCount) || 0));
+  const cachedTokens = Math.max(0, Math.floor(Number(meta.cachedContentTokenCount) || 0));
+  const outputTokens = candidateTokens + thinkingTokens;
+  if (inputTokens === 0 && outputTokens === 0 && cachedTokens === 0) return null;
+  return { inputTokens, outputTokens, cachedTokens, thinkingTokens };
+}
+
+export function parseOpenAiUsage(usage?: OpenAiUsage | null): TokenUsage | null {
+  if (!usage) return null;
+  const inputTokens = Math.max(0, Math.floor(Number(usage.prompt_tokens) || 0));
+  const outputTokens = Math.max(0, Math.floor(Number(usage.completion_tokens) || 0));
+  const cachedTokens = Math.max(0, Math.floor(Number(usage.prompt_tokens_details?.cached_tokens) || 0));
+  if (inputTokens === 0 && outputTokens === 0 && cachedTokens === 0) return null;
+  return { inputTokens, outputTokens, cachedTokens };
+}
+
+function buildGeminiRequestBody(
+  model: string,
+  messages: ChatMessage[],
+  options: TextCallOptions,
+): Record<string, unknown> {
+  const systemParts = messages
+    .filter((m) => m.role === 'system' && m.content.trim())
+    .map((m) => ({ text: m.content }));
+  const contents = messages
+    .filter((m) => m.role !== 'system')
+    .map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content }],
+    }));
+
+  const thinkingBudget =
+    options.thinkingBudget !== undefined
+      ? (/gemini-2\.5-pro/i.test(model) ? Math.max(128, Math.floor(options.thinkingBudget)) : Math.max(0, Math.floor(options.thinkingBudget)))
+      : resolveGeminiThinkingBudget(
+          model,
+          options.thinkingTask ?? (options.jsonMode ? 'story' : 'word'),
+          options.routeContext,
+        );
+
+  const baseMaxTokens = options.maxTokens ?? 4096;
+  const maxOutputTokens = Math.min(16384, baseMaxTokens + (thinkingBudget > 0 ? thinkingBudget : 0));
+
+  const generationConfig: Record<string, unknown> = {
+    temperature: options.temperature ?? 0.8,
+    maxOutputTokens,
+    thinkingConfig: { thinkingBudget },
+  };
+  if (options.jsonMode) {
+    generationConfig.responseMimeType = 'application/json';
+  }
+
+  return {
+    ...(systemParts.length > 0 ? { systemInstruction: { parts: systemParts } } : {}),
+    contents,
+    generationConfig,
+  };
 }
 
 function isGeminiAuthText(text: string): boolean {
@@ -102,24 +203,16 @@ export async function chat(
     if (!geminiKey) {
       throw new Error('No Google Gemini API key is configured. Ask Dad to add it in Settings → API & Endpoints.');
     }
-    const body: Record<string, unknown> = {
-      model,
-      messages,
-      temperature: options.temperature ?? 0.8,
-      max_tokens: options.jsonMode ? Math.max(options.maxTokens ?? 4096, 8192) : (options.maxTokens ?? 4096),
-    };
-    if (options.jsonMode) {
-      body.response_format = { type: 'json_object' };
-    }
-    let data: ChatCompletion;
+    const body = buildGeminiRequestBody(model, messages, options);
+    let data: GeminiGenerateContentResponse;
     try {
-      data = await httpJson<ChatCompletion>(
-        chatEndpoint(GEMINI_BASE_URL),
+      data = await httpJson<GeminiGenerateContentResponse>(
+        geminiGenerateContentEndpoint(model),
         {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
-            authorization: `Bearer ${geminiKey}`,
+            'x-goog-api-key': geminiKey,
           },
           body: JSON.stringify(body),
         },
@@ -130,7 +223,13 @@ export async function chat(
       throw formatGeminiError(error, model);
     }
     if (data.error?.message) throw formatGeminiError(new Error(data.error.message), model);
-    const content = data.choices?.[0]?.message?.content ?? data.choices?.[0]?.text ?? '';
+    const usage = parseGeminiUsage(data.usageMetadata);
+    if (usage) options.onUsage?.(usage);
+    const parts = data.candidates?.[0]?.content?.parts ?? [];
+    const content = parts
+      .filter((p) => !p.thought && typeof p.text === 'string')
+      .map((p) => p.text ?? '')
+      .join('');
     if (!content.trim()) throw new Error(`${model} returned an empty answer.`);
     return content;
   }
@@ -155,6 +254,8 @@ export async function chat(
     { timeoutMs: api.timeoutMs, signal: options.signal },
   );
   if (data.error?.message) throw new Error(data.error.message);
+  const usage = parseOpenAiUsage(data.usage);
+  if (usage) options.onUsage?.(usage);
   const content = data.choices?.[0]?.message?.content ?? data.choices?.[0]?.text ?? '';
   if (!content.trim()) throw new Error(`${model} returned an empty answer.`);
   return content;
@@ -172,6 +273,7 @@ export async function chatJson<T>(
 
 interface ModelList {
   data?: { id?: string }[];
+  models?: { name?: string }[];
 }
 
 export async function listModels(api: ApiConfig, signal?: AbortSignal): Promise<string[]> {
@@ -186,13 +288,15 @@ export async function listModels(api: ApiConfig, signal?: AbortSignal): Promise<
 export async function listGeminiModels(api: ApiConfig, signal?: AbortSignal): Promise<string[]> {
   const geminiKey = (api.geminiApiKey ?? '').trim();
   const data = await httpJson<ModelList>(
-    `${GEMINI_BASE_URL}/models`,
-    { method: 'GET', headers: { authorization: `Bearer ${geminiKey}` } },
+    `${GEMINI_NATIVE_BASE_URL}/models`,
+    { method: 'GET', headers: { 'x-goog-api-key': geminiKey } },
     { timeoutMs: Math.min(api.timeoutMs, 30000), signal },
   );
-  return (data.data ?? [])
-    .map((m) => (m.id ?? '').replace(/^models\//, ''))
-    .filter(Boolean);
+  const rawNames = [
+    ...(data.models ?? []).map((m) => m.name ?? ''),
+    ...(data.data ?? []).map((m) => m.id ?? ''),
+  ];
+  return [...new Set(rawNames.map((name) => name.replace(/^models\//, '')).filter(Boolean))];
 }
 
 export async function testGeminiConnection(
@@ -223,7 +327,7 @@ export async function testGeminiConnection(
         api,
         GEMINI_FLASH_MODEL,
         [{ role: 'user', content: 'Reply with the single word: ready' }],
-        { maxTokens: 32, temperature: 0, provider: 'gemini', signal },
+        { maxTokens: 32, temperature: 0, provider: 'gemini', thinkingTask: 'ping', signal },
       );
       return {
         ok: true,

@@ -107,11 +107,29 @@ export interface Skill {
   content: string;
 }
 
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  thinkingTokens?: number;
+}
+
+export interface BookGenerationUsage extends TokenUsage {
+  bookId: string;
+  bookTitle: string;
+  provider: StoryProvider;
+  imageCount: number;
+  modelsUsed: Partial<Record<RouteTask, string>>;
+  completedAt: string;
+  status: BookStatus;
+}
+
 export interface RuntimeInfo {
   routing: { task: RouteTask; models: string[] }[];
   catalog: ModelEntry[];
   skills: Omit<Skill, 'content'>[];
   mcpServers: McpServer[];
+  recentUsage?: BookGenerationUsage[];
 }
 
 export interface AppConfig {
@@ -250,6 +268,7 @@ export interface DebugLogEntry {
   status: 'start' | 'ok' | 'fallback' | 'error';
   title: string;
   detail?: string;
+  usage?: TokenUsage;
 }
 
 export interface GenerationProgress {
@@ -264,6 +283,7 @@ export interface GenerationProgress {
   error: string | null;
   activeModel: string | null;
   debugLog: DebugLogEntry[];
+  usage?: TokenUsage & { imageCount: number };
 }
 
 export interface RegenerateRequest {

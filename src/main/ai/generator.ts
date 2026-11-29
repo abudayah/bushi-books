@@ -13,6 +13,7 @@ import type {
   Panel,
   StoryProvider,
   StyleBible,
+  TokenUsage,
 } from '../../shared/types';
 import type { StartGenerationResult } from '../../shared/ipc';
 import { newId } from '../store/json';
@@ -44,6 +45,11 @@ class CancelledError extends Error {
   }
 }
 
+interface JobUsage extends TokenUsage {
+  thinkingTokens: number;
+  imageCount: number;
+}
+
 interface Job {
   id: string;
   bookId: string;
@@ -52,6 +58,7 @@ interface Job {
   cancelled: boolean;
   activeModel: string | null;
   debug: DebugLogEntry[];
+  usage: JobUsage;
   last: {
     phase: GenerationPhase;
     message: string;
@@ -60,6 +67,25 @@ interface Job {
     book: Book | null;
     error: string | null;
   } | null;
+}
+
+function emptyUsage(): JobUsage {
+  return { inputTokens: 0, outputTokens: 0, cachedTokens: 0, thinkingTokens: 0, imageCount: 0 };
+}
+
+function addTokenUsage(target: JobUsage, delta: TokenUsage): void {
+  target.inputTokens += Math.max(0, Math.floor(delta.inputTokens || 0));
+  target.outputTokens += Math.max(0, Math.floor(delta.outputTokens || 0));
+  target.cachedTokens += Math.max(0, Math.floor(delta.cachedTokens || 0));
+  target.thinkingTokens += Math.max(0, Math.floor(delta.thinkingTokens || 0));
+}
+
+function formatUsageSummary(usage: TokenUsage & { imageCount?: number }): string {
+  const parts = [`in=${usage.inputTokens}`, `out=${usage.outputTokens}`];
+  if (usage.cachedTokens > 0) parts.push(`cached=${usage.cachedTokens}`);
+  if ((usage.thinkingTokens ?? 0) > 0) parts.push(`thinking=${usage.thinkingTokens}`);
+  if (usage.imageCount !== undefined) parts.push(`images=${usage.imageCount}`);
+  return parts.join(', ');
 }
 
 export interface GeneratorDeps {
@@ -169,6 +195,7 @@ export class BookGenerator {
       cancelled: false,
       activeModel: null,
       debug: [],
+      usage: emptyUsage(),
       last: null,
     };
     this.jobs.set(job.id, job);
@@ -208,6 +235,7 @@ export class BookGenerator {
       error,
       activeModel: job.activeModel,
       debugLog: [...job.debug],
+      usage: { ...job.usage },
     });
   }
 
@@ -234,6 +262,7 @@ export class BookGenerator {
     }
     return out
       .replace(/bearer\s+[^\s'"]+/gi, 'Bearer [redacted]')
+      .replace(/(x-goog-api-key:\s*)[^\s'"]+/gi, '$1[redacted]')
       .replace(/([?&]key=)[^&\s'"]+/gi, '$1[redacted]');
   }
 
@@ -316,19 +345,30 @@ export class BookGenerator {
       this.guard(job);
 
       // 1. Outline + Character & Style Bible
+      const routeContext = { format: book.format, age: book.age, pageCount: book.pageCount };
       this.emit(job, 'outline', 'Dreaming up the story and its characters…', 4, null, book);
       const outline = await runWithFallback(
         routes.outline,
         async (model) => {
           job.activeModel = model;
           const started = Date.now();
+          let callUsage: TokenUsage | undefined;
           this.debug(job, { phase: 'outline', model, status: 'start', title: 'Outline & Style Bible request' });
           try {
             const value = await chatJson<OutlineResponse>(
               config.api,
               model,
               outlineMessages(this.toRequest(book), book.author, context, job.generateTitle),
-              { signal, temperature: 0.9 },
+              {
+                signal,
+                temperature: 0.9,
+                thinkingTask: 'outline',
+                routeContext,
+                onUsage: (usage) => {
+                  callUsage = usage;
+                  addTokenUsage(job.usage, usage);
+                },
+              },
             );
             const bible = normalizeBible(value.bible);
             this.debug(job, {
@@ -337,7 +377,15 @@ export class BookGenerator {
               status: 'ok',
               durationMs: Date.now() - started,
               title: 'Outline & Style Bible ready',
-              detail: `characters: ${bible.characters.map((c) => c.name).join(', ') || 'none'}\nsetting: ${bible.setting.slice(0, 140)}\npalette: ${bible.palette.join(', ')}`,
+              detail: [
+                `characters: ${bible.characters.map((c) => c.name).join(', ') || 'none'}`,
+                `setting: ${bible.setting.slice(0, 140)}`,
+                `palette: ${bible.palette.join(', ')}`,
+                callUsage ? `tokens: ${formatUsageSummary(callUsage)}` : '',
+              ]
+                .filter(Boolean)
+                .join('\n'),
+              usage: callUsage,
             });
             return value;
           } catch (error) {
@@ -387,6 +435,7 @@ export class BookGenerator {
           async (model) => {
             job.activeModel = model;
             const started = Date.now();
+            let callUsage: TokenUsage | undefined;
             this.debug(job, {
               phase: 'story',
               model,
@@ -398,7 +447,17 @@ export class BookGenerator {
                 config.api,
                 model,
                 storyMessages(book, slice, start + 1, context, previousTail),
-                { signal, temperature: 0.85, maxTokens: 6000 },
+                {
+                  signal,
+                  temperature: 0.85,
+                  maxTokens: 6000,
+                  thinkingTask: 'story',
+                  routeContext,
+                  onUsage: (usage) => {
+                    callUsage = usage;
+                    addTokenUsage(job.usage, usage);
+                  },
+                },
               );
               const returnedPages = value.pages ?? [];
               const panelCount = returnedPages.reduce((n, p) => n + (p.panels?.length ?? 0), 0);
@@ -408,7 +467,14 @@ export class BookGenerator {
                 status: 'ok',
                 durationMs: Date.now() - started,
                 title: `Story batch ready — pages ${start + 1}–${start + slice.length}`,
-                detail: `${returnedPages.length} page(s), ${panelCount} panel(s)\nsnippet: ${(returnedPages[0]?.text ?? '').slice(0, 140)}`,
+                detail: [
+                  `${returnedPages.length} page(s), ${panelCount} panel(s)`,
+                  `snippet: ${(returnedPages[0]?.text ?? '').slice(0, 140)}`,
+                  callUsage ? `tokens: ${formatUsageSummary(callUsage)}` : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n'),
+                usage: callUsage,
               });
               return value;
             } catch (error) {
@@ -487,6 +553,7 @@ export class BookGenerator {
       }
 
       book = this.persist({ ...book, status: 'complete' });
+      this.recordUsage(job, book, storyProvider);
       this.debug(job, {
         phase: 'done',
         model: null,
@@ -494,13 +561,22 @@ export class BookGenerator {
         title: 'Book complete',
         detail: `${book.pages.length} page(s) written and illustrated\nmodels: ${Object.entries(book.modelsUsed)
           .map(([task, model]) => `${task}=${model}`)
-          .join(', ')}`,
+          .join(', ')}\nusage: ${formatUsageSummary(job.usage)}`,
+        usage: {
+          inputTokens: job.usage.inputTokens,
+          outputTokens: job.usage.outputTokens,
+          cachedTokens: job.usage.cachedTokens,
+          thinkingTokens: job.usage.thinkingTokens,
+        },
       });
       job.activeModel = null;
       this.emit(job, 'done', 'Your book is ready!', 100, null, book);
     } catch (error) {
       if (error instanceof CancelledError || job.cancelled) {
         book = this.persist({ ...book, status: 'cancelled' });
+        if (job.usage.inputTokens > 0 || job.usage.outputTokens > 0 || job.usage.imageCount > 0) {
+          this.recordUsage(job, book, storyProvider);
+        }
         job.activeModel = null;
         this.emit(job, 'cancelled', 'Stopped — everything made so far is saved.', 100, null, book);
         return;
@@ -508,10 +584,29 @@ export class BookGenerator {
       const detail = this.scrub(error instanceof Error ? error.message : String(error));
       const friendly = friendlyGenerationError(detail, storyProvider);
       book = this.persist({ ...book, status: 'failed', warnings: [...book.warnings, detail] });
+      if (job.usage.inputTokens > 0 || job.usage.outputTokens > 0 || job.usage.imageCount > 0) {
+        this.recordUsage(job, book, storyProvider);
+      }
       this.debug(job, { phase: 'error', model: job.activeModel, status: 'error', title: 'Generation failed', detail });
       job.activeModel = null;
       this.emit(job, 'error', friendly, 100, null, book, friendly);
     }
+  }
+
+  private recordUsage(job: Job, book: Book, provider: StoryProvider): void {
+    this.deps.state.recordGenerationUsage({
+      bookId: book.id,
+      bookTitle: book.title,
+      provider,
+      inputTokens: job.usage.inputTokens,
+      outputTokens: job.usage.outputTokens,
+      cachedTokens: job.usage.cachedTokens,
+      ...(job.usage.thinkingTokens > 0 ? { thinkingTokens: job.usage.thinkingTokens } : {}),
+      imageCount: job.usage.imageCount,
+      modelsUsed: { ...book.modelsUsed },
+      completedAt: new Date().toISOString(),
+      status: book.status,
+    });
   }
 
   private toRequest(book: Book): GenerateRequest {
@@ -607,6 +702,7 @@ export class BookGenerator {
       );
       this.guard(job);
       const file = this.deps.library.writeAsset(book.id, `${baseName}.${result.value.ext}`, result.value.buffer);
+      job.usage.imageCount += 1;
       return { file, prompt, source: 'ai', model: result.value.model, note: result.value.transport };
     } catch (error) {
       if (error instanceof CancelledError || job.cancelled) throw new CancelledError();
@@ -642,6 +738,7 @@ export class BookGenerator {
       cancelled: false,
       activeModel: null,
       debug: [],
+      usage: emptyUsage(),
       last: null,
     };
 

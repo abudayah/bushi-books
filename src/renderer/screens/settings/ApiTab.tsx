@@ -14,13 +14,13 @@ const STORY_PROVIDERS: { id: StoryProvider; label: string; badge: string; detail
     id: 'alibaba',
     label: 'Alibaba Bailian',
     badge: 'Default',
-    detail: 'Qwen writes stories, illustrates pages & transcribes voice',
+    detail: 'Qwen writes stories, transcribes voice & generates illustrations',
   },
   {
     id: 'gemini',
     label: 'Google Gemini',
-    badge: 'Storyteller only',
-    detail: 'Gemini 2.5 Pro & Flash write stories; Alibaba handles art & voice',
+    badge: 'Storyteller + Voice',
+    detail: 'Gemini 2.5 Pro & Flash write stories & transcribe voice; Alibaba generates illustrations',
   },
 ];
 
@@ -97,9 +97,9 @@ export function ApiTab({ token, config }: Props) {
     <div className="space-y-5">
       <div className="space-y-4 rounded-2xl border-2 border-ink bg-subtle p-4">
         <div>
-          <p className="text-sm font-extrabold text-ink">Storyteller Provider</p>
+          <p className="text-sm font-extrabold text-ink">Storyteller &amp; Voice Provider</p>
           <p className="mt-0.5 text-xs font-semibold text-ink-muted">
-            Pick who writes the stories. Illustrations and voice transcription always stay on Alibaba Bailian.
+            Pick who writes stories and transcribes voice-to-text. Illustrations always stay on Alibaba Bailian.
           </p>
         </div>
 
@@ -148,7 +148,7 @@ export function ApiTab({ token, config }: Props) {
                 onChange={(event) => setGeminiApiKey(event.target.value)}
               />
               <p className="mt-1 text-xs font-semibold text-ink-muted">
-                Used for story writing only; Alibaba still generates illustrations &amp; voice. Stored only on this
+                Used for story writing &amp; voice-to-text; Alibaba still generates illustrations. Stored only on this
                 computer in config.json.
               </p>
             </div>
@@ -200,7 +200,7 @@ export function ApiTab({ token, config }: Props) {
         />
         <p className="mt-1 text-xs font-semibold text-ink-muted">
           {storyProvider === 'gemini'
-            ? 'Still powers illustrations and voice transcription. Stored only on this computer in config.json.'
+            ? 'Still powers all book illustrations. Stored only on this computer in config.json.'
             : 'Stored only on this computer in config.json. Never committed, never sent anywhere except Alibaba.'}
         </p>
       </div>

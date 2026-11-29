@@ -1,7 +1,17 @@
 import { useEffect, useState } from 'react';
-import type { ModelKind, RouteTask, RuntimeInfo } from '../../../shared/types';
-import { api, errorMessage } from '../../lib/api';
+import type { BookGenerationUsage, ModelKind, RouteTask, RuntimeInfo } from '../../../shared/types';
+import { api, errorMessage, formatDate } from '../../lib/api';
 import { useApp } from '../../state/AppContext';
+
+function formatCount(n: number): string {
+  return n.toLocaleString();
+}
+
+function cachePercent(entry: Pick<BookGenerationUsage, 'inputTokens' | 'cachedTokens'>): string | null {
+  if (!entry.inputTokens || !entry.cachedTokens) return null;
+  const pct = Math.min(100, Math.round((entry.cachedTokens / entry.inputTokens) * 100));
+  return `${pct}% cached`;
+}
 
 const TASK_LABELS: Record<RouteTask, string> = {
   outline: 'Outline',
@@ -80,7 +90,7 @@ export function RuntimeTab({ token }: { token: string }) {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-extrabold uppercase tracking-wider text-ink-muted">Smart model routing</h3>
           <span className={`chip ${config?.api.storyProvider === 'gemini' ? 'chip-gold' : ''}`}>
-            Storyteller: {config?.api.storyProvider === 'gemini' ? 'Google Gemini' : 'Alibaba Bailian'}
+            Storyteller + Voice: {config?.api.storyProvider === 'gemini' ? 'Google Gemini' : 'Alibaba Bailian'}
           </span>
         </div>
         <div className="space-y-2">
@@ -98,6 +108,80 @@ export function RuntimeTab({ token }: { token: string }) {
             </div>
           ))}
         </div>
+      </section>
+
+      <section>
+        <h3 className="mb-3 text-sm font-extrabold uppercase tracking-wider text-ink-muted">
+          Recent book token &amp; image usage
+        </h3>
+        {!info.recentUsage || info.recentUsage.length === 0 ? (
+          <div className="rounded-2xl border-2 border-ink bg-subtle px-4 py-3 text-xs font-semibold text-ink-muted">
+            Token and image counts will appear here after your next book is created.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {(() => {
+              const totals = info.recentUsage.reduce(
+                (acc, item) => ({
+                  inputTokens: acc.inputTokens + item.inputTokens,
+                  outputTokens: acc.outputTokens + item.outputTokens,
+                  cachedTokens: acc.cachedTokens + item.cachedTokens,
+                  imageCount: acc.imageCount + item.imageCount,
+                }),
+                { inputTokens: 0, outputTokens: 0, cachedTokens: 0, imageCount: 0 },
+              );
+              const totalCache = cachePercent(totals);
+              return (
+                <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-ink bg-subtle px-4 py-3 font-mono text-xs font-bold text-ink">
+                  <span className="chip chip-gold">{info.recentUsage.length} recent book(s)</span>
+                  <span>In: {formatCount(totals.inputTokens)}</span>
+                  <span>· Out: {formatCount(totals.outputTokens)}</span>
+                  {totals.cachedTokens > 0 ? (
+                    <span>
+                      · Cached: {formatCount(totals.cachedTokens)}
+                      {totalCache ? ` (${totalCache})` : ''}
+                    </span>
+                  ) : null}
+                  <span>· Images: {formatCount(totals.imageCount)}</span>
+                </div>
+              );
+            })()}
+
+            <div className="space-y-2">
+              {info.recentUsage.slice(0, 8).map((entry) => {
+                const hit = cachePercent(entry);
+                return (
+                  <div
+                    key={`${entry.bookId}-${entry.completedAt}`}
+                    className="rounded-2xl border-2 border-ink bg-surface px-4 py-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-ink">{entry.bookTitle}</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`chip ${entry.provider === 'gemini' ? 'chip-gold' : ''}`}>
+                          {entry.provider === 'gemini' ? 'Gemini' : 'Alibaba'}
+                        </span>
+                        <span className="text-[11px] font-semibold text-ink-muted">{formatDate(entry.completedAt)}</span>
+                      </div>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] font-semibold text-ink-muted">
+                      <span>In: {formatCount(entry.inputTokens)}</span>
+                      <span>Out: {formatCount(entry.outputTokens)}</span>
+                      {entry.cachedTokens > 0 ? (
+                        <span className="text-[#166534]">
+                          Cached: {formatCount(entry.cachedTokens)}
+                          {hit ? ` (${hit})` : ''}
+                        </span>
+                      ) : null}
+                      {entry.thinkingTokens ? <span>Thinking: {formatCount(entry.thinkingTokens)}</span> : null}
+                      <span>Images: {entry.imageCount}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       <section>

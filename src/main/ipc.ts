@@ -14,6 +14,7 @@ import type { GeminiTestResult, GenerationProgress, Skill, UpdateStatus } from '
 import { BookGenerator } from './ai/generator';
 import { chat, listModels, testGeminiConnection } from './ai/textClient';
 import { generateImage } from './ai/imageClient';
+import { transcribeVoice } from './ai/voiceClient';
 import { ConfigStore, toSafeConfig } from './store/configStore';
 import { LibraryStore, toSummary } from './store/libraryStore';
 import { ProfileStore } from './store/profileStore';
@@ -131,7 +132,13 @@ export function registerIpc(services: Services): void {
   });
 
   handle('config:get', () => toSafeConfig(config.load()));
-  handle('config:runtimeInfo', () => buildRuntimeInfo(loadSkills(services.skillsDir), resolveStoryProvider(config.load().api)));
+  handle('config:runtimeInfo', () =>
+    buildRuntimeInfo(
+      loadSkills(services.skillsDir),
+      resolveStoryProvider(config.load().api),
+      state.recentGenerationUsage(),
+    ),
+  );
   handle('config:update', (req) => {
     session.require(req.token);
     return toSafeConfig(config.update(req.patch));
@@ -220,7 +227,7 @@ export function registerIpc(services: Services): void {
           content: `Word: ${word}\nContext: ${req.context.slice(0, 500)}`,
         },
       ],
-      { maxTokens: 120, temperature: 0.2, provider },
+      { maxTokens: 120, temperature: 0.2, provider, thinkingTask: 'word' },
     );
     return { word, explanation: answer.trim().slice(0, 500) };
   });
@@ -231,69 +238,7 @@ export function registerIpc(services: Services): void {
 
   handle('voice:transcribe', async (req) => {
     const currentConfig = config.load();
-    if (!currentConfig.api.apiKey) {
-      throw new Error('Dad needs to add the Alibaba API key in Settings first.');
-    }
-    if (typeof req.audioData !== 'string' || req.audioData.length > 14 * 1024 * 1024) {
-      throw new Error('That recording is too large. Please try a shorter one.');
-    }
-
-    const match = req.audioData.match(/^data:(audio\/(?:webm|ogg|mp4)(?:;codecs=[a-z0-9.-]+)?);base64,([a-z0-9+/]+={0,2})$/i);
-    if (!match) throw new Error('This microphone recording format is not supported.');
-    if (Buffer.byteLength(match[2], 'base64') > 10 * 1024 * 1024) {
-      throw new Error('That recording is too large. Please try a shorter one.');
-    }
-
-    const model = MODEL_CATALOG.find((entry) => entry.id === 'qwen-audio-3.0-asr-flash' && entry.enabled);
-    if (!model) throw new Error('Voice transcription is not available right now.');
-
-    const mimeType = match[1].toLowerCase();
-    const format = mimeType.includes('webm') ? 'webm' : mimeType.includes('ogg') ? 'ogg' : 'mp4';
-    const endpoint = new URL(
-      '/api/v1/services/aigc/multimodal-generation/generation',
-      currentConfig.api.baseUrl,
-    ).toString();
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${currentConfig.api.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      signal: AbortSignal.timeout(Math.min(Math.max(currentConfig.api.timeoutMs, 15_000), 90_000)),
-      body: JSON.stringify({
-        model: model.id,
-        input: {
-          messages: [{
-            role: 'user',
-            content: [{
-              type: 'input_audio',
-              input_audio: { data: req.audioData },
-            }],
-          }],
-        },
-        parameters: { format, language_hints: [req.language === 'ar' ? 'ar' : 'en'] },
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Voice transcription failed (HTTP ${response.status}). Please try again or type your idea.`);
-    }
-    const payload = await response.json() as {
-      output?: {
-        text?: string;
-        sentence?: { text?: string };
-        choices?: { message?: { content?: string | { text?: string }[] } }[];
-      };
-    };
-    const choiceContent = payload.output?.choices?.[0]?.message?.content;
-    const choiceText = Array.isArray(choiceContent)
-      ? choiceContent.map((part) => part?.text ?? '').join(' ')
-      : typeof choiceContent === 'string'
-        ? choiceContent
-        : '';
-    const text = (choiceText || payload.output?.text || payload.output?.sentence?.text || '').trim().slice(0, 400);
-    if (!text) throw new Error('I couldn’t hear any words. Please try again or type your idea.');
-    return { text };
+    return transcribeVoice(currentConfig.api, req.audioData, req.language);
   });
 
   handle('generate:start', (req) => generator.start(req));

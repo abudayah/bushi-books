@@ -17,6 +17,11 @@ export interface PromptContext {
   mcpContext?: string;
 }
 
+/**
+ * Ordered for prefix-cache efficiency: static persona, safety guardrails, active skills,
+ * steering commands, and output rules stay identical at the top across outline -> story calls;
+ * dynamic per-book MCP reference material is appended at the very bottom.
+ */
 export function systemPrompt(context: PromptContext): string {
   const steering = context.steering
     .filter((s) => s.enabled && s.text.trim())
@@ -28,8 +33,8 @@ export function systemPrompt(context: PromptContext): string {
     GUARDRAILS,
     context.skills ? `ACTIVE SKILLS (follow them closely):\n${context.skills}` : '',
     steering ? `DAD'S STEERING COMMANDS (obey unless they break the safety rules):\n${steering}` : '',
-    context.mcpContext ? `REFERENCE MATERIAL FROM DAD'S MCP SERVERS:\n${context.mcpContext}` : '',
     'Always answer with a single valid JSON object and nothing else. No markdown fences, no commentary.',
+    context.mcpContext ? `REFERENCE MATERIAL FROM DAD'S MCP SERVERS:\n${context.mcpContext}` : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -50,17 +55,7 @@ export interface OutlineResponse {
 export function outlineMessages(request: GenerateRequest, author: string, context: PromptContext, generateTitle = false): ChatMessage[] {
   const style = ageStyle(request.age);
   const language = request.language === 'ar' ? 'Arabic (Modern Standard Arabic)' : 'English';
-  const user = `Plan a ${request.format === 'graphic' ? 'graphic novel' : 'chapter book'} for a ${request.age}-year-old.
-
-Title: ${generateTitle ? '(invent a short, delightful title that fits the story idea and genre)' : request.title}
-Author (the child): ${author}
-Genre: ${GENRE_LABELS[request.genre]} — ${genreSeed(request.genre)}
-Story idea: ${request.idea || (generateTitle ? '(invent something delightful based on the selected genre and reader age)' : '(invent something delightful that fits the title and genre)')}
-Language for all reader-facing text: ${language}
-Exact page count: ${request.pageCount}
-Age band: ${style.band} (${style.vocabulary})
-
-Return JSON with exactly this shape:
+  const user = `Return JSON with exactly this shape:
 {
   "title": "a short, delightful title in the story language",
   "outline": "one warm paragraph describing the whole story arc",
@@ -75,11 +70,20 @@ Return JSON with exactly this shape:
 
 Rules:
 - If a title was supplied, preserve it exactly. Otherwise, create a short title from the child’s idea (or from your own invented story if no idea was supplied).
-- "pages" MUST contain exactly ${request.pageCount} entries, in story order.
 - 2 to 4 named characters maximum. Character descriptions must be specific enough that an artist could draw them identically on every page.
 - The palette must be bright, cheerful and high contrast.
-- Write "outline", "setting" and page titles/beats in ${language}. Keep "style" in English.
-- Page 1 hooks the reader immediately; the final page settles warmly.`;
+- Keep "style" in English.
+- Page 1 hooks the reader immediately; the final page settles warmly.
+
+Book request:
+Format: ${request.format === 'graphic' ? 'graphic novel' : 'chapter book'} for a ${request.age}-year-old
+Title: ${generateTitle ? '(invent a short, delightful title that fits the story idea and genre)' : request.title}
+Author (the child): ${author}
+Genre: ${GENRE_LABELS[request.genre]} — ${genreSeed(request.genre)}
+Story idea: ${request.idea || (generateTitle ? '(invent something delightful based on the selected genre and reader age)' : '(invent something delightful that fits the title and genre)')}
+Language for all reader-facing text ("outline", "setting", page titles/beats): ${language}
+Exact page count ("pages" MUST contain exactly this many entries, in story order): ${request.pageCount}
+Age band: ${style.band} (${style.vocabulary})`;
   return [
     { role: 'system', content: systemPrompt(context) },
     { role: 'user', content: user },
@@ -131,8 +135,8 @@ export function storyMessages(
   }]
 }`;
 
-  const user = `Write pages ${startIndex} to ${startIndex + count - 1} of "${book.title}" by ${book.author}.
-
+  // Static per-book bible, schema, and rules stay at the top so prefix caching hits across every batch.
+  const user = `Book: "${book.title}" by ${book.author}
 Story outline: ${book.outline}
 Setting: ${book.bible.setting}
 Illustration style: ${book.bible.style}
@@ -145,18 +149,19 @@ Word budget per page: ${style.wordsPerPage}. Sentences per page: ${style.sentenc
 ${graphic ? `Panels per page: ${style.panelsPerPage}.` : 'Format: chapter book prose, panels must be an empty array. Split each page text into 2 to 3 short, airy paragraphs separated by a blank line (\\n\\n), with dialogue on its own line — never one dense wall of text.'}
 ${book.language === 'ar' ? 'Arabic formatting: write clean, plain Modern Standard Arabic. Do NOT put full tashkeel on every word; only add a single light diacritic on a rare ambiguous word if truly needed.' : ''}
 
-Page plan:
-${beatList}
-${previousTail ? `\nThe previous page ended with:\n"${previousTail}"\nContinue smoothly from there.` : ''}
-
 Return JSON with exactly this shape:
 ${shape}
 
 Rules:
-- "pages" MUST contain exactly ${count} entries in the same order as the page plan.
 - Every "illustration" is written in English, describes only what is visible, and never asks for lettering or words inside the picture.
 - Keep names, outfits and colours identical to the cast list.
-- Do not repeat the previous page's beat.`;
+- Do not repeat the previous page's beat.
+
+Current batch: write pages ${startIndex} to ${startIndex + count - 1}. "pages" MUST contain exactly ${count} entries in the exact order below.
+
+Page plan:
+${beatList}
+${previousTail ? `\nThe previous page ended with:\n"${previousTail}"\nContinue smoothly from there.` : ''}`;
 
   return [
     { role: 'system', content: systemPrompt(context) },

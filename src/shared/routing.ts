@@ -8,8 +8,46 @@ export interface StoryRouteContext {
   pageCount?: number;
 }
 
+export type GeminiThinkingTask = 'voice' | 'title' | 'word' | 'ping' | 'outline' | 'story';
+
 export function resolveStoryProvider(api?: Pick<ApiConfig, 'storyProvider'> | null): StoryProvider {
   return api?.storyProvider === 'gemini' ? 'gemini' : 'alibaba';
+}
+
+/**
+ * Sensible Gemini 2.5 thinkingBudget caps so internal reasoning tokens stay bounded:
+ * - voice / title / word / ping (lightweight): 0 on Flash (disabled), 128 minimum on Pro (Pro cannot be 0)
+ * - outline: low/bounded (256 Flash / 512 Pro)
+ * - story (young/short picture books): low/bounded (512)
+ * - story (chapter books / ages 8+ / long books): moderate cap (1024–1536 Pro, 768–1024 Flash)
+ */
+export function resolveGeminiThinkingBudget(
+  model: string,
+  task: GeminiThinkingTask,
+  context: StoryRouteContext = {},
+): number {
+  const isPro = /gemini-2\.5-pro/i.test(model);
+  const clampForModel = (budget: number): number => (isPro ? Math.max(128, budget) : Math.max(0, budget));
+
+  if (task === 'voice' || task === 'title' || task === 'word' || task === 'ping') {
+    return clampForModel(0);
+  }
+  if (task === 'outline') {
+    return clampForModel(isPro ? 512 : 256);
+  }
+
+  const age = context.age ?? 7;
+  const pageCount = context.pageCount ?? 8;
+  const format = context.format ?? 'chapter';
+  const isYoungOrShort = age <= 6 || (format === 'graphic' && age <= 7 && pageCount < 10);
+  if (isYoungOrShort) {
+    return clampForModel(512);
+  }
+  const isLongOrOlder = age >= 10 || pageCount >= 12;
+  if (isLongOrOlder) {
+    return clampForModel(isPro ? 1536 : 1024);
+  }
+  return clampForModel(isPro ? 1024 : 768);
 }
 
 /**

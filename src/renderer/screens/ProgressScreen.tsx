@@ -204,6 +204,31 @@ function DebugPanel({ progress }: { progress: GenerationProgress }) {
         })}
       </div>
 
+      {progress.usage &&
+      (progress.usage.inputTokens > 0 || progress.usage.outputTokens > 0 || progress.usage.imageCount > 0) ? (
+        <div className="mt-2 flex flex-wrap gap-2 font-mono text-[11px] text-slate-700">
+          <span className="rounded border border-slate-200 bg-white px-2 py-0.5">
+            In: {progress.usage.inputTokens.toLocaleString()}
+          </span>
+          <span className="rounded border border-slate-200 bg-white px-2 py-0.5">
+            Out: {progress.usage.outputTokens.toLocaleString()}
+          </span>
+          {progress.usage.cachedTokens > 0 ? (
+            <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-800">
+              Cached: {progress.usage.cachedTokens.toLocaleString()}
+            </span>
+          ) : null}
+          {progress.usage.thinkingTokens ? (
+            <span className="rounded border border-slate-200 bg-white px-2 py-0.5">
+              Thinking: {progress.usage.thinkingTokens.toLocaleString()}
+            </span>
+          ) : null}
+          <span className="rounded border border-slate-200 bg-white px-2 py-0.5">
+            Images: {progress.usage.imageCount}
+          </span>
+        </div>
+      ) : null}
+
       <div
         ref={scrollRef}
         className="mt-2 max-h-72 space-y-1.5 overflow-y-auto rounded border border-slate-200 bg-white p-2.5 font-mono text-[11px] text-slate-800"

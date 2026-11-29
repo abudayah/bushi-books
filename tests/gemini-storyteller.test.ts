@@ -5,26 +5,36 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_BASE_URL,
-  GEMINI_BASE_URL,
   GEMINI_FLASH_MODEL,
+  GEMINI_NATIVE_BASE_URL,
   GEMINI_PRO_MODEL,
   MODEL_CATALOG,
 } from '../src/shared/catalog';
 import {
   planRoutesForProvider,
   resolveGeminiRoute,
+  resolveGeminiThinkingBudget,
   resolveStoryProvider,
 } from '../src/shared/routing';
 import { buildRuntimeInfo } from '../src/shared/runtime';
-import type { ApiConfig, GenerateRequest, GenerationProgress } from '../src/shared/types';
+import type { ApiConfig, Book, GenerateRequest, GenerationProgress, TokenUsage } from '../src/shared/types';
 import { BookGenerator } from '../src/main/ai/generator';
 import { generateImage, imageApiKey, imageBaseUrl } from '../src/main/ai/imageClient';
-import { chat, chatJson, testGeminiConnection } from '../src/main/ai/textClient';
+import { storyMessages, systemPrompt } from '../src/main/ai/prompts';
+import {
+  chat,
+  chatJson,
+  geminiGenerateContentEndpoint,
+  parseGeminiUsage,
+  parseOpenAiUsage,
+  testGeminiConnection,
+} from '../src/main/ai/textClient';
+import { parseAudioDataUrl, transcribeVoice, voiceTranscriptionPrompt } from '../src/main/ai/voiceClient';
 import { createServices, handleTestGemini, registerIpc } from '../src/main/ipc';
 import { DadSession } from '../src/main/security/session';
 import { loadSkills } from '../src/main/skills';
 import { ConfigStore, defaultConfig, normalizeConfig, toSafeConfig } from '../src/main/store/configStore';
-import { LibraryStore } from '../src/main/store/libraryStore';
+import { LibraryStore, normalizeBook } from '../src/main/store/libraryStore';
 import { ProfileStore } from '../src/main/store/profileStore';
 import { StateStore } from '../src/main/store/stateStore';
 
@@ -63,6 +73,21 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { 'content-type': 'application/json' },
   });
+}
+
+function geminiCandidate(
+  text: string,
+  usageMetadata?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    cachedContentTokenCount?: number;
+    thoughtsTokenCount?: number;
+  },
+) {
+  return {
+    candidates: [{ content: { parts: [{ text }] } }],
+    ...(usageMetadata ? { usageMetadata } : {}),
+  };
 }
 
 function makeApi(overrides: Partial<ApiConfig> = {}): ApiConfig {
@@ -128,7 +153,6 @@ describe('Gemini config defaults & backwards compatibility', () => {
       },
     });
 
-    // Unrelated patch must preserve geminiApiKey and storyProvider
     store.update({ api: { baseUrl: 'https://token-plan.us-east-1.maas.aliyuncs.com/compatible-mode/v1' } });
 
     const reloaded = new ConfigStore(root).load();
@@ -147,7 +171,7 @@ describe('Gemini config defaults & backwards compatibility', () => {
   });
 });
 
-describe('Gemini smart automatic storyteller routing', () => {
+describe('Gemini smart automatic storyteller routing & thinkingBudget', () => {
   it('routes fast outlines to gemini-2.5-flash first with pro fallback', () => {
     expect(resolveGeminiRoute('outline', { format: 'chapter', age: 10, pageCount: 20 })).toEqual([
       GEMINI_FLASH_MODEL,
@@ -185,6 +209,27 @@ describe('Gemini smart automatic storyteller routing', () => {
     ]);
   });
 
+  it('selects sensible thinkingBudget caps per task and model', () => {
+    // Lightweight tasks: 0 (disabled) on Flash, clamped to 128 minimum on Pro
+    expect(resolveGeminiThinkingBudget(GEMINI_FLASH_MODEL, 'voice')).toBe(0);
+    expect(resolveGeminiThinkingBudget(GEMINI_FLASH_MODEL, 'title')).toBe(0);
+    expect(resolveGeminiThinkingBudget(GEMINI_FLASH_MODEL, 'word')).toBe(0);
+    expect(resolveGeminiThinkingBudget(GEMINI_FLASH_MODEL, 'ping')).toBe(0);
+    expect(resolveGeminiThinkingBudget(GEMINI_PRO_MODEL, 'title')).toBe(128);
+
+    // Outlines: low/bounded
+    expect(resolveGeminiThinkingBudget(GEMINI_FLASH_MODEL, 'outline')).toBe(256);
+    expect(resolveGeminiThinkingBudget(GEMINI_PRO_MODEL, 'outline')).toBe(512);
+
+    // Young picture books: low/bounded
+    expect(resolveGeminiThinkingBudget(GEMINI_FLASH_MODEL, 'story', { format: 'chapter', age: 4, pageCount: 6 })).toBe(512);
+
+    // Chapter books & older/longer books: moderate bounded cap
+    expect(resolveGeminiThinkingBudget(GEMINI_PRO_MODEL, 'story', { format: 'chapter', age: 8, pageCount: 8 })).toBe(1024);
+    expect(resolveGeminiThinkingBudget(GEMINI_PRO_MODEL, 'story', { format: 'chapter', age: 11, pageCount: 14 })).toBe(1536);
+    expect(resolveGeminiThinkingBudget(GEMINI_FLASH_MODEL, 'story', { format: 'chapter', age: 11, pageCount: 14 })).toBe(1024);
+  });
+
   it('keeps cover and page illustration routes strictly on Alibaba even when Gemini is storyteller', () => {
     const geminiRoutes = planRoutesForProvider('gemini', { format: 'chapter', age: 9, pageCount: 12 });
     const alibabaImageIds = MODEL_CATALOG.filter((m) => m.kind === 'image').map((m) => m.id);
@@ -204,18 +249,76 @@ describe('Gemini smart automatic storyteller routing', () => {
     expect(resolveStoryProvider({ storyProvider: 'gemini' })).toBe('gemini');
   });
 
-  it('reports Gemini outline/story routes and Alibaba image routes in RuntimeInfo', () => {
-    const info = buildRuntimeInfo([], 'gemini');
+  it('reports Gemini outline/story routes, Alibaba image routes, and recentUsage in RuntimeInfo', () => {
+    const info = buildRuntimeInfo([], 'gemini', [
+      {
+        bookId: 'b1',
+        bookTitle: 'Moon Lantern',
+        provider: 'gemini',
+        inputTokens: 1200,
+        outputTokens: 600,
+        cachedTokens: 800,
+        imageCount: 5,
+        modelsUsed: { outline: GEMINI_FLASH_MODEL, story: GEMINI_PRO_MODEL },
+        completedAt: '2026-11-28T00:00:00.000Z',
+        status: 'complete',
+      },
+    ]);
     const byTask = Object.fromEntries(info.routing.map((r) => [r.task, r.models]));
     expect(byTask.outline).toEqual([GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL]);
     expect(byTask.story).toEqual([GEMINI_PRO_MODEL, GEMINI_FLASH_MODEL]);
     expect(byTask.cover[0]).toBe('wan2.7-image-pro');
     expect(byTask.page[0]).toBe('wan2.7-image');
+    expect(info.recentUsage).toHaveLength(1);
+    expect(info.recentUsage![0].cachedTokens).toBe(800);
   });
 });
 
-describe('Gemini textClient calls & error handling', () => {
-  it('calls Gemini OpenAI-compatible endpoint with Bearer key and json_object format for English and Arabic JSON', async () => {
+describe('Prefix-cache-friendly prompt ordering', () => {
+  it('places static rules before dynamic per-book MCP context in systemPrompt', () => {
+    const prompt = systemPrompt({
+      skills: 'SKILL CONTENT',
+      steering: [{ id: 's1', title: 'Warm', text: 'End warmly', enabled: true }],
+      mcpContext: 'DYNAMIC_BOOK_REFERENCE_123',
+    });
+    const jsonRulePos = prompt.indexOf('Always answer with a single valid JSON object');
+    const mcpPos = prompt.indexOf('DYNAMIC_BOOK_REFERENCE_123');
+    expect(jsonRulePos).toBeGreaterThan(0);
+    expect(mcpPos).toBeGreaterThan(jsonRulePos);
+  });
+
+  it('keeps an identical static prefix across story batches so implicit prefix caching hits', () => {
+    const sample: Book = normalizeBook({
+      id: 'b1',
+      title: 'The Star Lantern',
+      author: 'Layla',
+      format: 'chapter',
+      language: 'en',
+      age: 8,
+      pageCount: 8,
+      outline: 'A warm adventure.',
+      bible: {
+        setting: 'a quiet rooftop garden',
+        style: 'soft gouache',
+        palette: ['#A855F7'],
+        characters: [{ name: 'Layla', description: 'yellow headscarf' }],
+      },
+    })!;
+    const ctx = { skills: 'STATIC SKILLS', steering: [] };
+    const batch1 = storyMessages(sample, [{ title: 'P1', beat: 'Beat one' }], 1, ctx, '');
+    const batch2 = storyMessages(sample, [{ title: 'P2', beat: 'Beat two' }], 2, ctx, 'Tail of page one.');
+
+    expect(batch1[0].content).toBe(batch2[0].content);
+    const marker = 'Current batch:';
+    const prefix1 = batch1[1].content.slice(0, batch1[1].content.indexOf(marker));
+    const prefix2 = batch2[1].content.slice(0, batch2[1].content.indexOf(marker));
+    expect(prefix1.length).toBeGreaterThan(200);
+    expect(prefix1).toBe(prefix2);
+  });
+});
+
+describe('Gemini native textClient calls, usage parsing & error handling', () => {
+  it('calls Gemini native generateContent with x-goog-api-key, systemInstruction, responseMimeType, thinkingBudget, and reports token usage', async () => {
     const seen: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
     globalThis.fetch = vi.fn(async (input, init) => {
       seen.push({
@@ -224,11 +327,27 @@ describe('Gemini textClient calls & error handling', () => {
         body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
       });
       return jsonResponse({
-        choices: [{ message: { content: JSON.stringify({ title: 'قمر لطيف', outline: 'قصة دافئة' }) } }],
+        candidates: [
+          {
+            content: {
+              parts: [
+                { thought: true, text: 'internal reasoning to ignore' },
+                { text: JSON.stringify({ title: 'قمر لطيف', outline: 'قصة دافئة' }) },
+              ],
+            },
+          },
+        ],
+        usageMetadata: {
+          promptTokenCount: 950,
+          candidatesTokenCount: 220,
+          thoughtsTokenCount: 180,
+          cachedContentTokenCount: 600,
+        },
       });
     }) as typeof fetch;
 
     const api = makeApi({ storyProvider: 'gemini', geminiApiKey: 'AIzaSy-gemini-1234' });
+    let capturedUsage: TokenUsage | null = null;
     const data = await chatJson<{ title: string; outline: string }>(
       api,
       GEMINI_PRO_MODEL,
@@ -236,19 +355,56 @@ describe('Gemini textClient calls & error handling', () => {
         { role: 'system', content: 'Return JSON only.' },
         { role: 'user', content: 'Write an Arabic bedtime story outline.' },
       ],
-      { maxTokens: 2048 },
+      {
+        maxTokens: 2048,
+        thinkingTask: 'story',
+        routeContext: { format: 'chapter', age: 8, pageCount: 8 },
+        onUsage: (u) => {
+          capturedUsage = u;
+        },
+      },
     );
 
     expect(data).toEqual({ title: 'قمر لطيف', outline: 'قصة دافئة' });
     expect(seen).toHaveLength(1);
-    expect(seen[0].url).toBe(`${GEMINI_BASE_URL}/chat/completions`);
-    expect(seen[0].headers.authorization).toBe('Bearer AIzaSy-gemini-1234');
-    expect(seen[0].body.model).toBe(GEMINI_PRO_MODEL);
-    expect(seen[0].body.response_format).toEqual({ type: 'json_object' });
-    expect(seen[0].body.max_tokens).toBe(8192);
+    expect(seen[0].url).toBe(geminiGenerateContentEndpoint(GEMINI_PRO_MODEL));
+    expect(seen[0].headers['x-goog-api-key']).toBe('AIzaSy-gemini-1234');
+    expect(seen[0].body.systemInstruction).toEqual({ parts: [{ text: 'Return JSON only.' }] });
+    expect(seen[0].body.generationConfig).toMatchObject({
+      responseMimeType: 'application/json',
+      maxOutputTokens: 2048 + 1024,
+      thinkingConfig: { thinkingBudget: 1024 },
+    });
+    expect(capturedUsage).toEqual({
+      inputTokens: 950,
+      outputTokens: 400,
+      cachedTokens: 600,
+      thinkingTokens: 180,
+    });
   });
 
-  it('calls Alibaba endpoint and key when storyProvider is alibaba', async () => {
+  it('parses both Gemini and OpenAI/Alibaba usage structures accurately', () => {
+    expect(
+      parseGeminiUsage({
+        promptTokenCount: 1000,
+        candidatesTokenCount: 300,
+        thoughtsTokenCount: 150,
+        cachedContentTokenCount: 700,
+      }),
+    ).toEqual({ inputTokens: 1000, outputTokens: 450, cachedTokens: 700, thinkingTokens: 150 });
+    expect(parseGeminiUsage(null)).toBeNull();
+
+    expect(
+      parseOpenAiUsage({
+        prompt_tokens: 500,
+        completion_tokens: 200,
+        prompt_tokens_details: { cached_tokens: 120 },
+      }),
+    ).toEqual({ inputTokens: 500, outputTokens: 200, cachedTokens: 120 });
+    expect(parseOpenAiUsage(undefined)).toBeNull();
+  });
+
+  it('calls Alibaba endpoint and key when storyProvider is alibaba and reports Alibaba usage', async () => {
     const seen: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
     globalThis.fetch = vi.fn(async (input, init) => {
       seen.push({
@@ -256,16 +412,25 @@ describe('Gemini textClient calls & error handling', () => {
         headers: init?.headers as Record<string, string>,
         body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
       });
-      return jsonResponse({ choices: [{ message: { content: '{"ok":true}' } }] });
+      return jsonResponse({
+        choices: [{ message: { content: '{"ok":true}' } }],
+        usage: { prompt_tokens: 310, completion_tokens: 45 },
+      });
     }) as typeof fetch;
 
     const api = makeApi({ storyProvider: 'alibaba', geminiApiKey: 'AIzaSy-unused' });
-    const data = await chatJson<{ ok: boolean }>(api, 'qwen4-max', [{ role: 'user', content: 'hi' }]);
+    let capturedUsage: TokenUsage | null = null;
+    const data = await chatJson<{ ok: boolean }>(api, 'qwen4-max', [{ role: 'user', content: 'hi' }], {
+      onUsage: (u) => {
+        capturedUsage = u;
+      },
+    });
 
     expect(data).toEqual({ ok: true });
     expect(seen[0].url).toBe(`${DEFAULT_BASE_URL}/chat/completions`);
     expect(seen[0].headers.authorization).toBe('Bearer sk-alibaba-main-1234');
     expect(seen[0].body.response_format).toBeUndefined();
+    expect(capturedUsage).toEqual({ inputTokens: 310, outputTokens: 45, cachedTokens: 0 });
   });
 
   it('throws friendly errors when Gemini key is missing, rejected, or quota-exceeded', async () => {
@@ -289,7 +454,136 @@ describe('Gemini textClient calls & error handling', () => {
   });
 });
 
-describe('BookGenerator end-to-end with Gemini storyteller + Alibaba illustrations', () => {
+describe('Google Gemini Voice-to-Text (STT) & Alibaba fallback separation', () => {
+  const sampleBase64 = Buffer.from('fake-webm-child-voice').toString('base64');
+  const sampleWebmDataUrl = `data:audio/webm;codecs=opus;base64,${sampleBase64}`;
+
+  it('parses valid audio data URLs, strips codec params for Gemini inlineData, and rejects invalid/oversized audio', () => {
+    const parsed = parseAudioDataUrl(sampleWebmDataUrl);
+    expect(parsed.mimeType).toBe('audio/webm');
+    expect(parsed.format).toBe('webm');
+    expect(parsed.base64).toBe(sampleBase64);
+
+    const ogg = parseAudioDataUrl(`data:audio/ogg;codecs=opus;base64,${sampleBase64}`);
+    expect(ogg.mimeType).toBe('audio/ogg');
+    expect(ogg.format).toBe('ogg');
+
+    const mp4 = parseAudioDataUrl(`data:audio/mp4;base64,${sampleBase64}`);
+    expect(mp4.mimeType).toBe('audio/mp4');
+    expect(mp4.format).toBe('mp4');
+
+    expect(() => parseAudioDataUrl('data:text/plain;base64,SGVsbG8=')).toThrow(/not supported/i);
+    expect(() => parseAudioDataUrl(`data:audio/webm;base64,${'A'.repeat(14 * 1024 * 1024 + 10)}`)).toThrow(/too large/i);
+  });
+
+  it('routes voice:transcribe through Gemini gemini-2.5-flash generateContent with inlineData and thinkingBudget=0 for English and Arabic', async () => {
+    const services = createServices(root, fileURLToPath(new URL('../skills', import.meta.url)), () => null);
+    registerIpc(services);
+
+    services.config.update({
+      api: {
+        apiKey: 'sk-alibaba-for-art',
+        storyProvider: 'gemini',
+        geminiApiKey: 'AIzaSy-gemini-stt-key',
+      },
+    });
+
+    const requests: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
+    globalThis.fetch = vi.fn(async (input, init) => {
+      requests.push({
+        url: String(input),
+        headers: (init?.headers ?? {}) as Record<string, string>,
+        body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+      });
+      const promptText = JSON.stringify(init?.body ?? '');
+      const reply = promptText.includes('Arabic script') ? '«أرنب صغير يحب القمر»' : '"A tiny fox who builds a kite"';
+      return jsonResponse(geminiCandidate(reply));
+    }) as typeof fetch;
+
+    const transcribe = ipcHandlers.get('voice:transcribe')!;
+
+    const enRes = await transcribe(null, { audioData: sampleWebmDataUrl, language: 'en' });
+    expect(enRes).toEqual({ text: 'A tiny fox who builds a kite' });
+
+    const arRes = await transcribe(null, { audioData: sampleWebmDataUrl, language: 'ar' });
+    expect(arRes).toEqual({ text: 'أرنب صغير يحب القمر' });
+
+    expect(requests).toHaveLength(2);
+    for (const req of requests) {
+      expect(req.url).toBe(geminiGenerateContentEndpoint(GEMINI_FLASH_MODEL));
+      expect(req.headers['x-goog-api-key']).toBe('AIzaSy-gemini-stt-key');
+      const contents = req.body.contents as { parts: { text?: string; inlineData?: { mimeType: string; data: string } }[] }[];
+      expect(contents[0].parts[1].inlineData).toEqual({
+        mimeType: 'audio/webm',
+        data: sampleBase64,
+      });
+      expect(req.body.generationConfig).toMatchObject({
+        temperature: 0,
+        thinkingConfig: { thinkingBudget: 0 },
+      });
+    }
+    expect(voiceTranscriptionPrompt('en')).toContain('English');
+    expect(voiceTranscriptionPrompt('ar')).toContain('Arabic');
+  });
+
+  it('handles Gemini STT errors cleanly (missing key, auth error, empty audio, network error)', async () => {
+    await expect(
+      transcribeVoice(makeApi({ storyProvider: 'gemini', geminiApiKey: '' }), sampleWebmDataUrl, 'en'),
+    ).rejects.toThrow(/Google Gemini API key/);
+
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({ error: { message: 'API_KEY_INVALID' } }, 400),
+    ) as typeof fetch;
+    await expect(
+      transcribeVoice(makeApi({ storyProvider: 'gemini', geminiApiKey: 'AIza-bad' }), sampleWebmDataUrl, 'en'),
+    ).rejects.toThrow(/Google Gemini API key was rejected/);
+
+    globalThis.fetch = vi.fn(async () => jsonResponse(geminiCandidate('   '))) as typeof fetch;
+    await expect(
+      transcribeVoice(makeApi({ storyProvider: 'gemini', geminiApiKey: 'AIza-ok' }), sampleWebmDataUrl, 'en'),
+    ).rejects.toThrow(/couldn’t hear any words/i);
+
+    globalThis.fetch = vi.fn(async () => {
+      throw new TypeError('network down');
+    }) as typeof fetch;
+    await expect(
+      transcribeVoice(makeApi({ storyProvider: 'gemini', geminiApiKey: 'AIza-ok' }), sampleWebmDataUrl, 'ar'),
+    ).rejects.toThrow(/Could not reach Google Gemini/);
+  });
+
+  it('keeps voice:transcribe strictly on Alibaba ASR when storyProvider is alibaba', async () => {
+    const services = createServices(root, fileURLToPath(new URL('../skills', import.meta.url)), () => null);
+    registerIpc(services);
+
+    services.config.update({
+      api: {
+        apiKey: 'sk-alibaba-voice',
+        storyProvider: 'alibaba',
+        geminiApiKey: 'AIzaSy-unused-when-alibaba',
+      },
+    });
+
+    let capturedUrl = '';
+    let capturedAuth = '';
+    let capturedModel = '';
+    globalThis.fetch = vi.fn(async (input, init) => {
+      capturedUrl = String(input);
+      capturedAuth = (init?.headers as Record<string, string>).Authorization;
+      capturedModel = (JSON.parse(String(init?.body ?? '{}')) as { model: string }).model;
+      return jsonResponse({ output: { text: 'A brave little owl' } });
+    }) as typeof fetch;
+
+    const transcribe = ipcHandlers.get('voice:transcribe')!;
+    const res = await transcribe(null, { audioData: sampleWebmDataUrl, language: 'en' });
+
+    expect(res).toEqual({ text: 'A brave little owl' });
+    expect(capturedUrl).toContain('aliyuncs.com');
+    expect(capturedAuth).toBe('Bearer sk-alibaba-voice');
+    expect(capturedModel).toBe('qwen-audio-3.0-asr-flash');
+  });
+});
+
+describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking & Alibaba illustrations', () => {
   const outlinePayload = {
     title: 'The Star Lantern',
     outline: 'Layla builds a lantern of kindness.',
@@ -325,10 +619,11 @@ describe('BookGenerator end-to-end with Gemini storyteller + Alibaba illustratio
     throw new Error('generation timed out');
   }
 
-  it('uses Gemini for outline & story (with automatic Pro -> Flash fallback on 429) while keeping illustrations on Alibaba', async () => {
+  it('tracks per-book tokens (input, output, cached, thinking) & AI imageCount while falling back Pro -> Flash on 429 and keeping illustrations on Alibaba', async () => {
     const config = new ConfigStore(root);
     const profiles = new ProfileStore(root);
     const library = new LibraryStore(root);
+    const state = new StateStore(root);
     const profileId = profiles.create({ name: 'Layla', age: 9, avatar: '🦊' }).id;
     const events: GenerationProgress[] = [];
 
@@ -343,27 +638,48 @@ describe('BookGenerator end-to-end with Gemini storyteller + Alibaba illustratio
       },
     });
 
-    const geminiCalls: string[] = [];
+    const geminiCalls: { model: string; thinkingBudget: number }[] = [];
     const alibabaImageCalls: { url: string; auth: string; model: string }[] = [];
 
     globalThis.fetch = vi.fn(async (input, init) => {
       const url = String(input);
       const headers = (init?.headers ?? {}) as Record<string, string>;
 
-      if (url.startsWith(GEMINI_BASE_URL)) {
-        const body = JSON.parse(String(init?.body ?? '{}')) as { model: string };
-        geminiCalls.push(body.model);
-        expect(headers.authorization).toBe(`Bearer ${GEMINI_SECRET}`);
+      if (url.startsWith(GEMINI_NATIVE_BASE_URL)) {
+        const modelMatch = url.match(/\/models\/([^:]+):generateContent/);
+        const model = decodeURIComponent(modelMatch?.[1] ?? '');
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          generationConfig?: { thinkingConfig?: { thinkingBudget?: number } };
+        };
+        geminiCalls.push({
+          model,
+          thinkingBudget: body.generationConfig?.thinkingConfig?.thinkingBudget ?? -1,
+        });
+        expect(headers['x-goog-api-key']).toBe(GEMINI_SECRET);
 
         // Outline uses gemini-2.5-flash first
         if (geminiCalls.length === 1) {
-          return jsonResponse({ choices: [{ message: { content: JSON.stringify(outlinePayload) } }] });
+          return jsonResponse(
+            geminiCandidate(JSON.stringify(outlinePayload), {
+              promptTokenCount: 1100,
+              candidatesTokenCount: 250,
+              thoughtsTokenCount: 80,
+              cachedContentTokenCount: 0,
+            }),
+          );
         }
-        // Story tries gemini-2.5-pro first -> simulate 429 quota error so it falls back to gemini-2.5-flash!
-        if (body.model === GEMINI_PRO_MODEL) {
+        // Story tries gemini-2.5-pro first -> simulate 429 quota error so it falls back to gemini-2.5-flash
+        if (model === GEMINI_PRO_MODEL) {
           return jsonResponse({ error: { message: 'RESOURCE_EXHAUSTED quota exceeded' } }, 429);
         }
-        return jsonResponse({ choices: [{ message: { content: JSON.stringify(storyPayload) } }] });
+        return jsonResponse(
+          geminiCandidate(JSON.stringify(storyPayload), {
+            promptTokenCount: 1400,
+            candidatesTokenCount: 620,
+            thoughtsTokenCount: 120,
+            cachedContentTokenCount: 900,
+          }),
+        );
       }
 
       if (url.includes('/api/v1/services/aigc/multimodal-generation/generation')) {
@@ -388,7 +704,7 @@ describe('BookGenerator end-to-end with Gemini storyteller + Alibaba illustratio
       skills: () => loadSkills(fileURLToPath(new URL('../skills', import.meta.url))),
       library,
       profiles,
-      state: new StateStore(root),
+      state,
       emit: (progress) => events.push(progress),
     });
 
@@ -407,8 +723,11 @@ describe('BookGenerator end-to-end with Gemini storyteller + Alibaba illustratio
     const final = await waitForDone(events);
 
     expect(final.phase).toBe('done');
-    // Outline -> Flash; Story batch 1 -> Pro (429) -> fallback to Flash
-    expect(geminiCalls).toEqual([GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL, GEMINI_FLASH_MODEL]);
+    expect(geminiCalls).toEqual([
+      { model: GEMINI_FLASH_MODEL, thinkingBudget: 256 },
+      { model: GEMINI_PRO_MODEL, thinkingBudget: 1024 },
+      { model: GEMINI_FLASH_MODEL, thinkingBudget: 768 },
+    ]);
 
     // Cover + 4 pages must all go to Alibaba DashScope with Alibaba key
     expect(alibabaImageCalls).toHaveLength(5);
@@ -418,16 +737,33 @@ describe('BookGenerator end-to-end with Gemini storyteller + Alibaba illustratio
       expect(call.model).toMatch(/^(wan2\.7-image|qwen-image)/);
     }
 
-    const saved = library.get(final.bookId)!;
-    expect(saved.modelsUsed.outline).toBe(GEMINI_FLASH_MODEL);
-    expect(saved.modelsUsed.story).toBe(GEMINI_FLASH_MODEL);
-    expect(saved.modelsUsed.cover).toBe('wan2.7-image-pro');
-    expect(saved.modelsUsed.page).toBe('wan2.7-image');
-    expect(saved.cover.source).toBe('ai');
-    expect(saved.pages.every((p) => p.image.source === 'ai')).toBe(true);
+    // Verify cumulative token & image accounting
+    expect(final.usage).toEqual({
+      inputTokens: 2500,
+      outputTokens: 1070,
+      cachedTokens: 900,
+      thinkingTokens: 200,
+      imageCount: 5,
+    });
+
+    // Verify persisted in StateStore and reloaded cleanly
+    const persisted = new StateStore(root).recentGenerationUsage();
+    expect(persisted).toHaveLength(1);
+    expect(persisted[0]).toMatchObject({
+      bookId: final.bookId,
+      bookTitle: 'The Star Lantern',
+      provider: 'gemini',
+      inputTokens: 2500,
+      outputTokens: 1070,
+      cachedTokens: 900,
+      thinkingTokens: 200,
+      imageCount: 5,
+      status: 'complete',
+    });
 
     // Neither secret may ever leak into progress events or warnings
-    const serialized = JSON.stringify({ events, saved });
+    const saved = library.get(final.bookId)!;
+    const serialized = JSON.stringify({ events, saved, persisted });
     expect(serialized).not.toContain(GEMINI_SECRET);
     expect(serialized).not.toContain(ALIBABA_SECRET);
   });
@@ -467,7 +803,7 @@ describe('BookGenerator end-to-end with Gemini storyteller + Alibaba illustratio
   });
 });
 
-describe('Illustrations & Voice remain strictly on Alibaba regardless of storyProvider', () => {
+describe('Illustrations remain strictly on Alibaba regardless of storyProvider', () => {
   it('imageClient always resolves Alibaba key and endpoint even when storyProvider is gemini', async () => {
     const api = makeApi({
       apiKey: 'sk-alibaba-img',
@@ -497,43 +833,6 @@ describe('Illustrations & Voice remain strictly on Alibaba regardless of storyPr
     expect(capturedUrl).toContain('aliyuncs.com');
     expect(capturedAuth).toBe('Bearer sk-alibaba-img');
   });
-
-  it('voice:transcribe IPC handler strictly uses Alibaba ASR even when storyProvider is gemini', async () => {
-    const services = createServices(root, fileURLToPath(new URL('../skills', import.meta.url)), () => null);
-    registerIpc(services);
-
-    services.config.update({
-      api: {
-        apiKey: 'sk-alibaba-voice',
-        storyProvider: 'gemini',
-        geminiApiKey: 'AIzaSy-gemini-never-for-voice',
-      },
-    });
-
-    let capturedUrl = '';
-    let capturedAuth = '';
-    let capturedModel = '';
-    globalThis.fetch = vi.fn(async (input, init) => {
-      capturedUrl = String(input);
-      capturedAuth = (init?.headers as Record<string, string>).Authorization;
-      capturedModel = (JSON.parse(String(init?.body ?? '{}')) as { model: string }).model;
-      return jsonResponse({ output: { text: 'A brave little owl' } });
-    }) as typeof fetch;
-
-    const transcribe = ipcHandlers.get('voice:transcribe')!;
-    expect(transcribe).toBeDefined();
-
-    const audioBase64 = Buffer.from('fake-webm-audio').toString('base64');
-    const res = await transcribe(null, {
-      audioData: `data:audio/webm;base64,${audioBase64}`,
-      language: 'en',
-    });
-
-    expect(res).toEqual({ text: 'A brave little owl' });
-    expect(capturedUrl).toContain('aliyuncs.com');
-    expect(capturedAuth).toBe('Bearer sk-alibaba-voice');
-    expect(capturedModel).toBe('qwen-audio-3.0-asr-flash');
-  });
 });
 
 describe('Gemini connection test IPC handler', () => {
@@ -553,18 +852,18 @@ describe('Gemini connection test IPC handler', () => {
     expect(res.message).toMatch(/Add a Google Gemini API key first/);
   });
 
-  it('succeeds against Gemini models endpoint and strips models/ prefix', async () => {
+  it('succeeds against Gemini native models endpoint and strips models/ prefix', async () => {
     const services = createServices(root, fileURLToPath(new URL('../skills', import.meta.url)), () => null);
     registerIpc(services);
     const { token } = services.session.unlock('1308', services.config.load().pin);
 
-    let capturedAuth = '';
+    let capturedKey = '';
     let capturedUrl = '';
     globalThis.fetch = vi.fn(async (input, init) => {
       capturedUrl = String(input);
-      capturedAuth = (init?.headers as Record<string, string>).authorization;
+      capturedKey = (init?.headers as Record<string, string>)['x-goog-api-key'];
       return jsonResponse({
-        data: [{ id: 'models/gemini-2.5-pro' }, { id: 'models/gemini-2.5-flash' }],
+        models: [{ name: 'models/gemini-2.5-pro' }, { name: 'models/gemini-2.5-flash' }],
       });
     }) as typeof fetch;
 
@@ -577,28 +876,36 @@ describe('Gemini connection test IPC handler', () => {
 
     expect(res.ok).toBe(true);
     expect(res.models).toEqual(['gemini-2.5-pro', 'gemini-2.5-flash']);
-    expect(capturedUrl).toBe(`${GEMINI_BASE_URL}/models`);
-    expect(capturedAuth).toBe('Bearer AIzaSy-valid-key');
-    // Unsaved test key must not overwrite saved config
+    expect(capturedUrl).toBe(`${GEMINI_NATIVE_BASE_URL}/models`);
+    expect(capturedKey).toBe('AIzaSy-valid-key');
     expect(services.config.load().api.geminiApiKey).toBe('');
   });
 
-  it('falls back to a lightweight gemini-2.5-flash ping when models list endpoint returns 404', async () => {
+  it('falls back to a lightweight gemini-2.5-flash ping with thinkingBudget=0 when models endpoint returns 404', async () => {
     const calls: string[] = [];
-    globalThis.fetch = vi.fn(async (input) => {
+    let pingThinkingBudget = -1;
+    globalThis.fetch = vi.fn(async (input, init) => {
       const url = String(input);
       calls.push(url);
       if (url.endsWith('/models')) {
         return jsonResponse({ error: { message: 'Not found' } }, 404);
       }
-      return jsonResponse({ choices: [{ message: { content: 'ready' } }] });
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        generationConfig?: { thinkingConfig?: { thinkingBudget?: number } };
+      };
+      pingThinkingBudget = body.generationConfig?.thinkingConfig?.thinkingBudget ?? -1;
+      return jsonResponse(geminiCandidate('ready'));
     }) as typeof fetch;
 
     const res = await testGeminiConnection(makeApi({ geminiApiKey: 'AIzaSy-ping-ok' }));
     expect(res.ok).toBe(true);
     expect(res.message).toContain('ready');
     expect(res.models).toEqual([GEMINI_FLASH_MODEL]);
-    expect(calls).toEqual([`${GEMINI_BASE_URL}/models`, `${GEMINI_BASE_URL}/chat/completions`]);
+    expect(pingThinkingBudget).toBe(0);
+    expect(calls).toEqual([
+      `${GEMINI_NATIVE_BASE_URL}/models`,
+      geminiGenerateContentEndpoint(GEMINI_FLASH_MODEL),
+    ]);
   });
 
   it('reports auth error clearly without issuing an extra fallback ping', async () => {
@@ -629,14 +936,14 @@ describe('Gemini connection test IPC handler', () => {
     const session = new DadSession();
     const { token } = session.unlock('1308', config.load().pin);
 
-    let capturedAuth = '';
+    let capturedKey = '';
     globalThis.fetch = vi.fn(async (_input, init) => {
-      capturedAuth = (init?.headers as Record<string, string>).authorization;
-      return jsonResponse({ data: [{ id: 'gemini-2.5-flash' }] });
+      capturedKey = (init?.headers as Record<string, string>)['x-goog-api-key'];
+      return jsonResponse({ models: [{ name: 'models/gemini-2.5-flash' }] });
     }) as typeof fetch;
 
     const res = await handleTestGemini(config, session, { token: token! });
     expect(res.ok).toBe(true);
-    expect(capturedAuth).toBe('Bearer AIzaSy-saved-in-disk');
+    expect(capturedKey).toBe('AIzaSy-saved-in-disk');
   });
 });

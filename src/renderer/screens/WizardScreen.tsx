@@ -118,7 +118,7 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
           <p className="mb-2 text-sm text-ink-muted">Tell Bushi what you would like to happen in your story.</p>
           <VoiceInput
             language={language}
-            disabled={!config?.api.hasApiKey}
+            disabled={!hasStoryKey}
             onTranscript={(transcript) => setIdea((current) => ((current.trim() ? current.trim() + ' ' : '') + transcript).slice(0, 400))}
           />
           <textarea
@@ -129,7 +129,7 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
             onChange={(event) => setIdea(event.target.value)}
           />
           <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-            Ask a grown-up before using the microphone. Your recording is sent to Alibaba Cloud for transcription and is not saved by Bushi. You can edit the words before creating your book.
+            Ask a grown-up before using the microphone. Your recording is sent to {usingGemini ? 'Google Gemini' : 'Alibaba Cloud'} for transcription and is not saved by Bushi. You can edit the words before creating your book.
           </p>
         </div>
 
