@@ -65,7 +65,8 @@ export function FullScreenReader({
       setSpeaking(false);
       return;
     }
-    const page = sheet?.kind === 'page' ? sheet.page : null;
+    const currentSheet = sheets[index] ?? null;
+    const page = currentSheet?.kind === 'page' ? currentSheet.page : null;
     if (!page) return;
     const text = [page.title, page.text, ...page.panels.map((panel) => [panel.speaker, panel.text, panel.caption].filter(Boolean).join(': '))]
       .filter(Boolean)
@@ -78,7 +79,7 @@ export function FullScreenReader({
     setSpeaking(true);
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utterance);
-  }, [rtl, sheet, speaking]);
+  }, [index, rtl, sheets, speaking]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
