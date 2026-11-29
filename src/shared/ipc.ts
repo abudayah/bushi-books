@@ -68,6 +68,7 @@ export interface IpcMap {
   'library:remove': { req: { id: string }; res: OperationResult };
   'library:favorite': { req: { id: string; favorite: boolean }; res: BookSummary };
   'library:regenerate': { req: { bookId: string; pageIndex: number | null }; res: Book };
+  'reader:explainWord': { req: { word: string; context: string; language: 'en' | 'ar' }; res: { word: string; explanation: string } };
 
   'generate:start': { req: GenerateRequest; res: StartGenerationResult };
   'generate:cancel': { req: { jobId: string }; res: OperationResult };
