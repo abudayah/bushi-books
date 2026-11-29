@@ -11,6 +11,7 @@ import { buildPdfHtml } from '../src/main/pdf/template';
 import { ConfigStore, normalizeConfig, toSafeConfig } from '../src/main/store/configStore';
 import { LibraryStore, normalizeBook } from '../src/main/store/libraryStore';
 import { ProfileStore } from '../src/main/store/profileStore';
+import { DiagnosticsStore } from '../src/main/store/diagnosticsStore';
 import { StateStore } from '../src/main/store/stateStore';
 import { loadSkills } from '../src/main/skills';
 import {
@@ -96,6 +97,7 @@ beforeEach(() => {
     library,
     profiles,
     state: new StateStore(root),
+    diagnostics: new DiagnosticsStore(root, config),
     emit: (progress) => events.push(progress),
   });
   config.update({ api: { apiKey: 'sk-test-creative-key' } });

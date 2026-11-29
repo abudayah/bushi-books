@@ -6,6 +6,8 @@ import type {
   BookSummary,
   ConnectionTestResult,
   DailyUsage,
+  DiagnosticsExportResult,
+  DiagnosticsReport,
   GeminiTestResult,
   GenerateRequest,
   GenerationProgress,
@@ -129,6 +131,10 @@ export interface IpcMap {
 
   'app:info': { req: void; res: AppInfo };
   'app:openUserData': { req: void; res: OperationResult };
+
+  'diagnostics:report': { req: { token: string }; res: DiagnosticsReport };
+  'diagnostics:export': { req: { token: string; destination?: string }; res: DiagnosticsExportResult };
+  'diagnostics:clear': { req: { token: string }; res: OperationResult };
 }
 
 export type IpcChannel = keyof IpcMap;

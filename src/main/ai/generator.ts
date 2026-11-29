@@ -23,8 +23,8 @@ import {
 } from '../../shared/limits';
 import { MCP_SERVERS, MODEL_CATALOG, SMART_ROUTING, STEERING_COMMANDS } from '../../shared/catalog';
 import { planRoutes, planRoutesForProvider, resolveStoryProvider, runWithFallback } from '../../shared/routing';
+import { scrubSecrets } from '../../shared/scrub';
 import type {
-  ApiConfig,
   Book,
   BookFormat,
   BookImage,
@@ -44,6 +44,7 @@ import type {
 import type { StartGenerationResult } from '../../shared/ipc';
 import { newId } from '../store/json';
 import type { ConfigStore } from '../store/configStore';
+import type { DiagnosticsStore } from '../store/diagnosticsStore';
 import type { LibraryStore } from '../store/libraryStore';
 import type { ProfileStore } from '../store/profileStore';
 import type { StateStore } from '../store/stateStore';
@@ -122,6 +123,7 @@ export interface GeneratorDeps {
   library: LibraryStore;
   profiles: ProfileStore;
   state: StateStore;
+  diagnostics: DiagnosticsStore;
   emit: (progress: GenerationProgress) => void;
 }
 
@@ -338,12 +340,28 @@ export class BookGenerator {
 
   /** Appends a telemetry entry and pushes it live on the last progress state. */
   private debug(job: Job, entry: Omit<DebugLogEntry, 'id' | 'at'>): void {
-    job.debug.push({
+    const record: DebugLogEntry = {
       ...entry,
       detail: entry.detail ? this.scrub(entry.detail).slice(0, 600) : undefined,
       id: newId('dbg'),
       at: new Date().toISOString(),
-    });
+    };
+    job.debug.push(record);
+    const diagnostics = this.deps.diagnostics;
+    const source = `generate:${record.phase}`;
+    if (record.status === 'error') {
+      diagnostics.recordError(source, new Error(record.detail ? `${record.title} — ${record.detail}` : record.title));
+    } else if (record.status === 'fallback') {
+      diagnostics.recordWarning(source, record.title, record.detail);
+    } else {
+      diagnostics.recordDebug({
+        source,
+        message: record.title,
+        ...(record.detail ? { detail: record.detail } : {}),
+        model: record.model,
+        ...(record.durationMs !== undefined ? { durationMs: record.durationMs } : {}),
+      });
+    }
     if (job.last) {
       const { phase, message, percent, pageIndex, book, error } = job.last;
       this.emit(job, phase, message, percent, pageIndex, book, error);
@@ -352,15 +370,7 @@ export class BookGenerator {
 
   /** Debug output must never carry API keys or Authorization headers. */
   private scrub(text: string): string {
-    const api: ApiConfig = this.deps.config.load().api;
-    let out = text;
-    for (const key of [api.apiKey, api.imageApiKey, api.geminiApiKey]) {
-      if (key) out = out.split(key).join('[redacted]');
-    }
-    return out
-      .replace(/bearer\s+[^\s'"]+/gi, 'Bearer [redacted]')
-      .replace(/(x-goog-api-key:\s*)[^\s'"]+/gi, '$1[redacted]')
-      .replace(/([?&]key=)[^&\s'"]+/gi, '$1[redacted]');
+    return scrubSecrets(text, this.deps.config.load().api);
   }
 
   private fallbackEntry(

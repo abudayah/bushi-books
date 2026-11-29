@@ -1,4 +1,5 @@
-import { app, ipcMain, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { app, dialog, ipcMain, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GEMINI_FLASH_MODEL, MODEL_CATALOG } from '../shared/catalog';
 import { resolveStoryProvider } from '../shared/routing';
@@ -17,6 +18,7 @@ import { generateImage } from './ai/imageClient';
 import { previewGeminiVoice, synthesizeBookPageTts } from './ai/ttsClient';
 import { transcribeVoice } from './ai/voiceClient';
 import { ConfigStore, toSafeConfig } from './store/configStore';
+import { DiagnosticsStore } from './store/diagnosticsStore';
 import { LibraryStore, toSummary } from './store/libraryStore';
 import { ProfileStore } from './store/profileStore';
 import { StateStore } from './store/stateStore';
@@ -32,6 +34,7 @@ export interface Services {
   profiles: ProfileStore;
   library: LibraryStore;
   state: StateStore;
+  diagnostics: DiagnosticsStore;
   session: DadSession;
   generator: BookGenerator;
   updater: Updater;
@@ -47,6 +50,7 @@ export function createServices(
   const profiles = new ProfileStore(root);
   const library = new LibraryStore(root);
   const state = new StateStore(root);
+  const diagnostics = new DiagnosticsStore(root, config);
   const session = new DadSession();
   const send = (channel: string, payload: unknown) => {
     const win = window();
@@ -58,23 +62,32 @@ export function createServices(
     library,
     profiles,
     state,
+    diagnostics,
     emit: (progress: GenerationProgress) => send(PROGRESS_EVENT, progress),
   });
-  const updater = new Updater((status: UpdateStatus) => send(UPDATE_EVENT, status));
-  return { root, skillsDir, config, profiles, library, state, session, generator, updater, window };
+  const updater = new Updater(
+    (status: UpdateStatus) => send(UPDATE_EVENT, status),
+    (source: string, error: unknown) => diagnostics.recordError(source, error),
+  );
+  return { root, skillsDir, config, profiles, library, state, diagnostics, session, generator, updater, window };
 }
 
-function handle<K extends IpcChannel>(
-  channel: K,
-  handler: (request: IpcRequest<K>, event: IpcMainInvokeEvent) => Promise<IpcResponse<K>> | IpcResponse<K>,
-): void {
-  ipcMain.handle(channel, async (event, payload: IpcRequest<K>) => {
-    try {
-      return await handler(payload, event);
-    } catch (error) {
-      throw new Error(error instanceof Error ? error.message : String(error));
-    }
-  });
+/** Many failures return { ok:false } instead of throwing, so the payload has to be inspected too. */
+function recordSoftFailure(diagnostics: DiagnosticsStore, channel: string, result: unknown): boolean {
+  if (!result || typeof result !== 'object') return false;
+  const payload = result as {
+    ok?: unknown;
+    cancelled?: unknown;
+    fallbackToSystem?: unknown;
+    message?: unknown;
+    detail?: unknown;
+  };
+  if (payload.cancelled === true) return false;
+  if (payload.ok !== false && payload.fallbackToSystem !== true) return false;
+  const message = typeof payload.message === 'string' && payload.message ? payload.message : 'Reported failure';
+  const detail = typeof payload.detail === 'string' && payload.detail ? payload.detail : undefined;
+  diagnostics.recordWarning(channel, message, detail);
+  return true;
 }
 
 export async function handleTestGemini(
@@ -92,7 +105,29 @@ export async function handleTestGemini(
 }
 
 export function registerIpc(services: Services): void {
-  const { config, profiles, library, state, session, generator, updater } = services;
+  const { config, profiles, library, state, diagnostics, session, generator, updater } = services;
+
+  const handle = <K extends IpcChannel>(
+    channel: K,
+    handler: (request: IpcRequest<K>, event: IpcMainInvokeEvent) => Promise<IpcResponse<K>> | IpcResponse<K>,
+  ): void => {
+    ipcMain.handle(channel, async (event, payload: IpcRequest<K>) => {
+      const startedAt = Date.now();
+      try {
+        const result = await handler(payload, event);
+        const failed = recordSoftFailure(diagnostics, channel, result);
+        diagnostics.recordDebug({
+          source: channel,
+          message: failed ? 'reported failure' : 'ok',
+          durationMs: Date.now() - startedAt,
+        });
+        return result;
+      } catch (error) {
+        diagnostics.recordError(channel, error);
+        throw new Error(error instanceof Error ? error.message : String(error));
+      }
+    });
+  };
 
   handle('profiles:list', () => profiles.list());
   handle('profiles:create', (req) => {
@@ -304,6 +339,39 @@ export function registerIpc(services: Services): void {
   handle('app:openUserData', async () => {
     const message = await shell.openPath(services.root);
     return { ok: !message, message: message || 'Opened the Bushi Books folder.' };
+  });
+
+  handle('diagnostics:report', (req) => {
+    session.require(req.token);
+    return diagnostics.report();
+  });
+
+  handle('diagnostics:clear', (req) => {
+    session.require(req.token);
+    diagnostics.clear();
+    return { ok: true, message: 'Diagnostics log cleared.' };
+  });
+
+  handle('diagnostics:export', async (req) => {
+    session.require(req.token);
+    let destination = req.destination;
+    if (!destination) {
+      const suggested = `bushi-books-diagnostics-${app.getVersion()}-${new Date().toISOString().slice(0, 10)}.json`;
+      const options = {
+        title: 'Save Bushi Books diagnostics',
+        defaultPath: suggested,
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      };
+      const parent = services.window();
+      const result = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
+      if (result.canceled || !result.filePath) {
+        return { ok: false, filePath: null, cancelled: true, message: 'Export cancelled.' };
+      }
+      destination = result.filePath;
+    }
+    const payload = diagnostics.exportPayload({ appVersion: app.getVersion(), platform: process.platform });
+    writeFileSync(destination, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    return { ok: true, filePath: destination, cancelled: false, message: 'Diagnostics saved.' };
   });
 }
 

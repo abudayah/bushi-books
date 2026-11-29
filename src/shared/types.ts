@@ -422,6 +422,31 @@ export interface DebugLogEntry {
   usage?: TokenUsage;
 }
 
+export interface DiagnosticEntry {
+  id: string;
+  at: string;
+  level: 'error' | 'warn' | 'debug';
+  source: string;
+  message: string;
+  detail?: string;
+  status?: number;
+  model?: string | null;
+  durationMs?: number;
+}
+
+export interface DiagnosticsReport {
+  text: string;
+  count: number;
+  lastAt: string | null;
+}
+
+export interface DiagnosticsExportResult {
+  ok: boolean;
+  filePath: string | null;
+  cancelled: boolean;
+  message: string;
+}
+
 export interface GenerationProgress {
   jobId: string;
   bookId: string;
@@ -466,6 +491,8 @@ export interface TtsSynthesizeResult {
   cached: boolean;
   fallbackToSystem: boolean;
   message?: string;
+  /** Technical cause (HTTP status / provider body) for diagnostics; never shown to the child. */
+  detail?: string;
 }
 
 export interface TtsPreviewResult {
@@ -475,6 +502,7 @@ export interface TtsPreviewResult {
   model: string | null;
   voice: string;
   message: string;
+  detail?: string;
 }
 
 export interface PdfExportRequest {

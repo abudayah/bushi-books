@@ -19,6 +19,26 @@ export class HttpError extends Error {
   }
 }
 
+/** Friendly errors keep the HttpError as `cause`; recover the technical detail for diagnostics. */
+export function errorDiagnosticDetail(error: unknown): string | undefined {
+  const http = findHttpError(error);
+  if (http) return http.body ? `HTTP ${http.status} ${http.name}: ${http.body}` : `HTTP ${http.status}`;
+  return error instanceof Error && error.name !== 'Error' ? error.name : undefined;
+}
+
+export function findHttpStatus(error: unknown): number | undefined {
+  return findHttpError(error)?.status;
+}
+
+function findHttpError(error: unknown): HttpError | null {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
+    if (current instanceof HttpError) return current;
+    current = (current as Error & { cause?: unknown }).cause;
+  }
+  return null;
+}
+
 function linkSignals(external: AbortSignal | undefined, controller: AbortController): AbortSignal {
   if (!external) return controller.signal;
   if (external.aborted) controller.abort();

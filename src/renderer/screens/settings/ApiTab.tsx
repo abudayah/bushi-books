@@ -286,11 +286,12 @@ export function ApiTab({ token, config }: Props) {
         }
       };
       setPreviewState('playing');
+      await audio.play();
+      if (previewRequestRef.current !== reqId) return;
       setPreviewStatus({
         ok: true,
         text: t('api.ttsPreviewSuccess', { voice: res.voice, model: res.model ?? 'Gemini TTS' }),
       });
-      await audio.play();
     } catch (error) {
       if (previewRequestRef.current !== reqId) return;
       setPreviewState('idle');

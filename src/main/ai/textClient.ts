@@ -153,29 +153,31 @@ export function isGeminiQuotaError(error: unknown): boolean {
 export function formatGeminiError(error: unknown, model?: string): Error {
   if (error instanceof HttpError) {
     const body = error.body || '';
+    // Keep the HttpError as `cause` so diagnostics can still report the real status and body.
+    const friendly = (message: string): Error => new Error(message, { cause: error });
     if (error.status === 401 || error.status === 403 || (error.status === 400 && isGeminiAuthText(body))) {
-      return new Error(
+      return friendly(
         'Your Google Gemini API key was rejected. Ask Dad to check or test the key in Settings → API & Endpoints.',
       );
     }
     if (error.status === 429 || isGeminiQuotaText(body)) {
-      return new Error(
+      return friendly(
         `Google Gemini quota or rate limit was reached${model ? ` for ${model}` : ''}. Wait a moment or ask Dad to check Google AI Studio quota in Settings.`,
       );
     }
     if (error.status === 404 || /not[_\s-]*found|model.*unavailable|does not exist/i.test(body)) {
-      return new Error(`Google Gemini model${model ? ` (${model})` : ''} is currently unavailable.`);
+      return friendly(`Google Gemini model${model ? ` (${model})` : ''} is currently unavailable.`);
     }
     if (error.status >= 500) {
-      return new Error(`Google Gemini is temporarily busy (HTTP ${error.status}). Please try again in a moment.`);
+      return friendly(`Google Gemini is temporarily busy (HTTP ${error.status}). Please try again in a moment.`);
     }
     if (error.status === 0) {
       if (/timed out|cancelled/i.test(error.message)) {
-        return new Error('Google Gemini took too long to reply or the request was cancelled.');
+        return friendly('Google Gemini took too long to reply or the request was cancelled.');
       }
-      return new Error('Could not reach Google Gemini. Check your internet connection and try again.');
+      return friendly('Could not reach Google Gemini. Check your internet connection and try again.');
     }
-    return new Error(`Google Gemini request failed (HTTP ${error.status}). Please check your key and try again.`);
+    return friendly(`Google Gemini request failed (HTTP ${error.status}). Please check your key and try again.`);
   }
   if (error instanceof Error) {
     if (isGeminiAuthText(error.message)) {

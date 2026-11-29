@@ -16,7 +16,7 @@ import type {
   TtsTone,
 } from '../../shared/types';
 import type { LibraryStore } from '../store/libraryStore';
-import { httpJson } from './http';
+import { errorDiagnosticDetail, httpJson } from './http';
 import {
   formatGeminiError,
   geminiGenerateContentEndpoint,
@@ -464,6 +464,7 @@ export async function synthesizeBookPageTts(
       cached: false,
       fallbackToSystem: true,
       message: error instanceof Error ? error.message : String(error),
+      ...(errorDiagnosticDetail(error) ? { detail: errorDiagnosticDetail(error) } : {}),
     };
   }
 }
@@ -507,6 +508,7 @@ export async function previewGeminiVoice(
       model: null,
       voice,
       message: error instanceof Error ? error.message : String(error),
+      ...(errorDiagnosticDetail(error) ? { detail: errorDiagnosticDetail(error) } : {}),
     };
   }
 }
