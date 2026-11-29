@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coverPrompt, pagePrompt } from '../src/main/ai/prompts';
+import { coverPrompt, outlineMessages, pagePrompt } from '../src/main/ai/prompts';
 import { ageStyle } from '../src/shared/limits';
 import { normalizeBook } from '../src/main/store/libraryStore';
 import type { Book } from '../src/shared/types';
@@ -53,5 +53,24 @@ describe('per-page word budget fits a real book page', () => {
   it('still scales up with age', () => {
     expect(upper(11)).toBeGreaterThan(upper(7));
     expect(upper(7)).toBeGreaterThan(Number(ageStyle(5).wordsPerPage.split('-')[1]));
+  });
+});
+
+describe('child-created stories without a typed title', () => {
+  it('asks Bushi to invent a title when the child leaves it blank', () => {
+    const messages = outlineMessages({
+      profileId: 'p1',
+      title: 'A story for you',
+      idea: 'A tiny turtle who wants to visit the moon',
+      format: 'chapter',
+      genre: 'adventure',
+      language: 'en',
+      pageCount: 4,
+      age: 6,
+    }, 'Layla', { skills: '', steering: [] }, true);
+    const prompt = messages[1].content;
+    expect(prompt).toContain('invent a short, delightful title');
+    expect(prompt).toContain('"title": "a short, delightful title in the story language"');
+    expect(prompt).toContain('A tiny turtle who wants to visit the moon');
   });
 });
