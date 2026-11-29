@@ -177,12 +177,12 @@ export function registerIpc(services: Services): void {
   handle('reader:explainWord', async (req) => {
     const word = req.word.trim().replace(/[^\p{L}\p{N}'-]/gu, '').slice(0, 48);
     if (!word) throw new Error('Select a word first.');
-    const config = config.load();
-    if (!config.api.apiKey) throw new Error('Dad needs to add the reading API key in Settings first.');
+    const currentConfig = config.load();
+    if (!currentConfig.api.apiKey) throw new Error('Dad needs to add the reading API key in Settings first.');
     const model = MODEL_CATALOG.find((entry) => entry.kind === 'text' && entry.enabled)?.id ?? 'qwen3.8-flash';
     const language = req.language === 'ar' ? 'Arabic' : 'English';
     const answer = await chat(
-      config.api,
+      currentConfig.api,
       model,
       [
         {
