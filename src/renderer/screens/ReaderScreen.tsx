@@ -25,6 +25,15 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   const [busy, setBusy] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const bookmarkKey = `bushi-books:bookmark:${bookId}`;
+  const [bookmarkedSpread, setBookmarkedSpread] = useState<number | null>(() => {
+    try {
+      const value = window.localStorage.getItem(`bushi-books:bookmark:${bookId}`);
+      return value === null ? null : Number(value);
+    } catch {
+      return null;
+    }
+  });
   const timers = useRef<number[]>([]);
 
   const load = useCallback(async () => {
@@ -44,6 +53,28 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    try {
+      const value = window.localStorage.getItem(bookmarkKey);
+      setBookmarkedSpread(value === null ? null : Number(value));
+    } catch {
+      setBookmarkedSpread(null);
+    }
+  }, [bookmarkKey]);
+
+  const toggleBookmark = useCallback(() => {
+    setBookmarkedSpread((current) => {
+      if (current === spread) {
+        window.localStorage.removeItem(bookmarkKey);
+        notify('Bookmark removed.', 'info');
+        return null;
+      }
+      window.localStorage.setItem(bookmarkKey, String(spread));
+      notify('Bookmark saved.', 'good');
+      return spread;
+    });
+  }, [bookmarkKey, notify, spread]);
 
   useEffect(() => {
     const list = timers.current;
@@ -269,7 +300,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
         <FullScreenReader
           book={book}
           sheets={sheets}
-          startIndex={Math.min(sheets.length - 1, 2 * spread)}
+          startIndex={bookmarkedSpread !== null ? Math.min(sheets.length - 1, 2 * bookmarkedSpread) : Math.min(sheets.length - 1, 2 * spread)}
           theme={theme}
           fontScale={fontScale}
           onTheme={setTheme}
