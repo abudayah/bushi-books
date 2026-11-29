@@ -36,6 +36,8 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
   };
 
   const limitReached = usage?.remaining !== null && usage?.remaining !== undefined && usage.remaining <= 0;
+  const usingGemini = config?.api.storyProvider === 'gemini';
+  const hasStoryKey = usingGemini ? Boolean(config?.api.hasGeminiApiKey) : Boolean(config?.api.hasApiKey);
 
   const start = async () => {
     if (!activeProfile) {
@@ -65,9 +67,11 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
 
   return (
     <div className="fade-in mx-auto max-w-2xl space-y-4">
-      {!config?.api.hasApiKey ? (
+      {!hasStoryKey ? (
         <div className="rounded-2xl border-2 border-ink bg-gold px-4 py-3 text-sm font-bold text-ink">
-          Dad hasn’t added the Alibaba API key yet. Ask Dad to open Settings (PIN) → API &amp; Endpoints.
+          {usingGemini
+            ? 'Dad hasn’t added the Google Gemini API key yet. Ask Dad to open Settings (PIN) → API & Endpoints.'
+            : 'Dad hasn’t added the Alibaba API key yet. Ask Dad to open Settings (PIN) → API & Endpoints.'}
         </div>
       ) : null}
       {limitReached ? (

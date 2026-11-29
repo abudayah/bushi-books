@@ -77,7 +77,12 @@ export function RuntimeTab({ token }: { token: string }) {
       </section>
 
       <section>
-        <h3 className="mb-3 text-sm font-extrabold uppercase tracking-wider text-ink-muted">Smart model routing</h3>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-extrabold uppercase tracking-wider text-ink-muted">Smart model routing</h3>
+          <span className={`chip ${config?.api.storyProvider === 'gemini' ? 'chip-gold' : ''}`}>
+            Storyteller: {config?.api.storyProvider === 'gemini' ? 'Google Gemini' : 'Alibaba Bailian'}
+          </span>
+        </div>
         <div className="space-y-2">
           {info.routing.map((route) => (
             <div key={route.task} className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-ink bg-surface px-4 py-3">

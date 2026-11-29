@@ -1,6 +1,6 @@
 import { clampAge, clampPages, HARD_MAX_PAGES } from '../../shared/limits';
 import { MCP_SERVERS, MODEL_CATALOG, SMART_ROUTING, STEERING_COMMANDS } from '../../shared/catalog';
-import { planRoutes, runWithFallback } from '../../shared/routing';
+import { planRoutes, planRoutesForProvider, resolveStoryProvider, runWithFallback } from '../../shared/routing';
 import type {
   ApiConfig,
   Book,
@@ -11,6 +11,7 @@ import type {
   GenerationPhase,
   GenerationProgress,
   Panel,
+  StoryProvider,
   StyleBible,
 } from '../../shared/types';
 import type { StartGenerationResult } from '../../shared/ipc';
@@ -71,6 +72,20 @@ export interface GeneratorDeps {
 }
 
 const DEFAULT_PALETTE = ['#A855F7', '#F5C451', '#F472B6', '#34D399', '#60A5FA'];
+
+function friendlyGenerationError(detail: string, storyProvider: StoryProvider): string {
+  if (!detail.startsWith('All models failed')) return detail;
+  if (storyProvider === 'gemini') {
+    if (/api key was rejected/i.test(detail)) {
+      return 'Your Google Gemini API key was rejected. Dad can check or test it in Settings → API & Endpoints.';
+    }
+    if (/quota|rate limit/i.test(detail)) {
+      return 'Google Gemini reached its quota or rate limit. Wait a moment or ask Dad to check Google AI Studio quota in Settings.';
+    }
+    return 'Bushi couldn’t reach Google Gemini right now. Dad can test the Gemini key and connection in Settings.';
+  }
+  return 'Bushi couldn’t reach the story models. Dad can check the API key and connection in Settings.';
+}
 
 function normalizeBible(input: OutlineResponse['bible']): StyleBible {
   return {
@@ -214,10 +229,12 @@ export class BookGenerator {
   private scrub(text: string): string {
     const api: ApiConfig = this.deps.config.load().api;
     let out = text;
-    for (const key of [api.apiKey, api.imageApiKey]) {
+    for (const key of [api.apiKey, api.imageApiKey, api.geminiApiKey]) {
       if (key) out = out.split(key).join('[redacted]');
     }
-    return out.replace(/bearer\s+[^\s'"]+/gi, 'Bearer [redacted]');
+    return out
+      .replace(/bearer\s+[^\s'"]+/gi, 'Bearer [redacted]')
+      .replace(/([?&]key=)[^&\s'"]+/gi, '$1[redacted]');
   }
 
   private fallbackEntry(
@@ -245,11 +262,23 @@ export class BookGenerator {
   private async run(job: Job, initial: Book): Promise<void> {
     let book = initial;
     const config = this.deps.config.load();
-    const routes = planRoutes(MODEL_CATALOG, SMART_ROUTING);
+    const storyProvider = resolveStoryProvider(config.api);
+    const routes = planRoutesForProvider(
+      storyProvider,
+      { format: book.format, age: book.age, pageCount: book.pageCount },
+      MODEL_CATALOG,
+      SMART_ROUTING,
+    );
     const signal = job.controller.signal;
 
     try {
-      if (!config.api.apiKey) {
+      if (storyProvider === 'gemini') {
+        if (!config.api.geminiApiKey) {
+          throw new Error(
+            'No Google Gemini API key is set yet. Ask Dad to add it in Settings → API & Endpoints, or switch Storyteller back to Alibaba.',
+          );
+        }
+      } else if (!config.api.apiKey) {
         throw new Error('No Alibaba API key is set yet. Ask Dad to add it in Settings → API & Endpoints.');
       }
       const activeSkills = this.deps.skills().filter((s) => s.enabled);
@@ -477,9 +506,7 @@ export class BookGenerator {
         return;
       }
       const detail = this.scrub(error instanceof Error ? error.message : String(error));
-      const friendly = detail.startsWith('All models failed')
-        ? 'Bushi couldn’t reach the story models. Dad can check the API key and connection in Settings.'
-        : detail;
+      const friendly = friendlyGenerationError(detail, storyProvider);
       book = this.persist({ ...book, status: 'failed', warnings: [...book.warnings, detail] });
       this.debug(job, { phase: 'error', model: job.activeModel, status: 'error', title: 'Generation failed', detail });
       job.activeModel = null;

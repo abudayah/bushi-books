@@ -5,6 +5,7 @@ import type {
   BookSummary,
   ConnectionTestResult,
   DailyUsage,
+  GeminiTestResult,
   GenerateRequest,
   GenerationProgress,
   Limits,
@@ -13,6 +14,7 @@ import type {
   Profile,
   RuntimeInfo,
   SafeConfig,
+  StoryProvider,
   UpdateStatus,
 } from './types';
 
@@ -22,6 +24,8 @@ export interface ApiConfigPatch {
   imageApiKey?: string;
   imageBaseUrl?: string;
   timeoutMs?: number;
+  storyProvider?: StoryProvider;
+  geminiApiKey?: string;
 }
 
 export interface ConfigPatch {
@@ -63,6 +67,7 @@ export interface IpcMap {
   'config:runtimeInfo': { req: void; res: RuntimeInfo };
   'config:update': { req: { token: string; patch: ConfigPatch }; res: SafeConfig };
   'config:test': { req: { token: string; api?: ApiConfigPatch }; res: ConnectionTestResult };
+  'config:testGemini': { req: { token: string; geminiApiKey?: string }; res: GeminiTestResult };
 
   'library:list': { req: { profileId?: string | null; search?: string } | void; res: BookSummary[] };
   'library:get': { req: { id: string }; res: Book | null };

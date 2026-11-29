@@ -3,6 +3,16 @@ import type { ModelEntry, RoutingConfig } from './types';
 /** Singapore answers reliably from outside China; cn-beijing times out internationally. */
 export const DEFAULT_BASE_URL = 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1';
 
+/** Google AI Studio Gemini OpenAI-compatible endpoint (Storyteller only). */
+export const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
+export const GEMINI_PRO_MODEL = 'gemini-2.5-pro';
+export const GEMINI_FLASH_MODEL = 'gemini-2.5-flash';
+
+export const GEMINI_MODEL_CATALOG: ModelEntry[] = [
+  { id: GEMINI_PRO_MODEL, label: 'Gemini 2.5 Pro', kind: 'text', enabled: true },
+  { id: GEMINI_FLASH_MODEL, label: 'Gemini 2.5 Flash', kind: 'text', enabled: true },
+];
+
 export interface RegionPreset {
   id: string;
   label: string;

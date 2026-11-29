@@ -1,6 +1,36 @@
-import { MODEL_CATALOG, SMART_ROUTING } from './catalog';
-import type { ModelEntry, ModelKind, RouteTask, RoutingConfig } from './types';
+import { GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL, MODEL_CATALOG, SMART_ROUTING } from './catalog';
+import type { ApiConfig, BookFormat, ModelEntry, ModelKind, RouteTask, RoutingConfig, StoryProvider } from './types';
 import { ROUTE_TASKS } from './types';
+
+export interface StoryRouteContext {
+  format?: BookFormat;
+  age?: number;
+  pageCount?: number;
+}
+
+export function resolveStoryProvider(api?: Pick<ApiConfig, 'storyProvider'> | null): StoryProvider {
+  return api?.storyProvider === 'gemini' ? 'gemini' : 'alibaba';
+}
+
+/**
+ * Smart automatic Gemini model selection (no model picker for kids):
+ * - Outlines / titles (fast tasks) -> Flash first, Pro fallback
+ * - Richer story writing (ages 8+, long books 10+ pages, or chapter books ages 7+) -> Pro first, Flash fallback
+ * - Younger / shorter books -> Flash first, Pro fallback
+ */
+export function resolveGeminiRoute(
+  task: 'outline' | 'story',
+  context: StoryRouteContext = {},
+): string[] {
+  if (task === 'outline') {
+    return [GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL];
+  }
+  const age = context.age ?? 7;
+  const pageCount = context.pageCount ?? 8;
+  const format = context.format ?? 'chapter';
+  const needsPro = age >= 8 || pageCount >= 10 || (format === 'chapter' && age >= 7);
+  return needsPro ? [GEMINI_PRO_MODEL, GEMINI_FLASH_MODEL] : [GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL];
+}
 
 export const TASK_KIND: Record<RouteTask, ModelKind> = {
   outline: 'text',
@@ -32,6 +62,26 @@ export function planRoutes(
   const out = {} as Record<RouteTask, string[]>;
   for (const task of ROUTE_TASKS) out[task] = resolveRoute(task, catalog, routing);
   return out;
+}
+
+/**
+ * Plans routes for the active storyteller provider.
+ * When Google Gemini is active, ONLY outline and story routes switch to Gemini;
+ * cover and page illustration routes always stay on Alibaba.
+ */
+export function planRoutesForProvider(
+  storyProvider: StoryProvider = 'alibaba',
+  context: StoryRouteContext = {},
+  catalog: ModelEntry[] = MODEL_CATALOG,
+  routing: RoutingConfig = SMART_ROUTING,
+): Record<RouteTask, string[]> {
+  const routes = planRoutes(catalog, routing);
+  if (storyProvider !== 'gemini') return routes;
+  return {
+    ...routes,
+    outline: resolveGeminiRoute('outline', context),
+    story: resolveGeminiRoute('story', context),
+  };
 }
 
 export async function runWithFallback<T>(

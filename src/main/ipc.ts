@@ -1,6 +1,7 @@
 import { app, ipcMain, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
-import { MODEL_CATALOG } from '../shared/catalog';
+import { GEMINI_FLASH_MODEL, MODEL_CATALOG } from '../shared/catalog';
+import { resolveStoryProvider } from '../shared/routing';
 import { buildRuntimeInfo } from '../shared/runtime';
 import {
   PROGRESS_EVENT,
@@ -9,9 +10,9 @@ import {
   type IpcRequest,
   type IpcResponse,
 } from '../shared/ipc';
-import type { GenerationProgress, Skill, UpdateStatus } from '../shared/types';
+import type { GeminiTestResult, GenerationProgress, Skill, UpdateStatus } from '../shared/types';
 import { BookGenerator } from './ai/generator';
-import { chat, listModels } from './ai/textClient';
+import { chat, listModels, testGeminiConnection } from './ai/textClient';
 import { generateImage } from './ai/imageClient';
 import { ConfigStore, toSafeConfig } from './store/configStore';
 import { LibraryStore, toSummary } from './store/libraryStore';
@@ -74,6 +75,20 @@ function handle<K extends IpcChannel>(
   });
 }
 
+export async function handleTestGemini(
+  config: ConfigStore,
+  session: DadSession,
+  req: { token: string; geminiApiKey?: string },
+): Promise<GeminiTestResult> {
+  session.require(req.token);
+  const current = config.load();
+  const api =
+    req.geminiApiKey !== undefined
+      ? config.applyApiPatch(current.api, { geminiApiKey: req.geminiApiKey })
+      : current.api;
+  return testGeminiConnection(api);
+}
+
 export function registerIpc(services: Services): void {
   const { config, profiles, library, state, session, generator, updater } = services;
 
@@ -116,11 +131,12 @@ export function registerIpc(services: Services): void {
   });
 
   handle('config:get', () => toSafeConfig(config.load()));
-  handle('config:runtimeInfo', () => buildRuntimeInfo(loadSkills(services.skillsDir)));
+  handle('config:runtimeInfo', () => buildRuntimeInfo(loadSkills(services.skillsDir), resolveStoryProvider(config.load().api)));
   handle('config:update', (req) => {
     session.require(req.token);
     return toSafeConfig(config.update(req.patch));
   });
+  handle('config:testGemini', (req) => handleTestGemini(config, session, req));
   handle('config:test', async (req) => {
     session.require(req.token);
     const current = config.load();
@@ -142,7 +158,7 @@ export function registerIpc(services: Services): void {
           api,
           first?.id ?? 'qwen3.8-flash',
           [{ role: 'user', content: 'Reply with the single word: ready' }],
-          { maxTokens: 16, temperature: 0 },
+          { maxTokens: 16, temperature: 0, provider: 'alibaba' },
         );
         ok = true;
         message = `Chat works (${answer.trim().slice(0, 40)}). The model list endpoint is not available.`;
@@ -178,8 +194,18 @@ export function registerIpc(services: Services): void {
     const word = req.word.trim().replace(/[^\p{L}\p{N}'-]/gu, '').slice(0, 48);
     if (!word) throw new Error('Select a word first.');
     const currentConfig = config.load();
-    if (!currentConfig.api.apiKey) throw new Error('Dad needs to add the reading API key in Settings first.');
-    const model = MODEL_CATALOG.find((entry) => entry.kind === 'text' && entry.enabled)?.id ?? 'qwen3.8-flash';
+    const provider = resolveStoryProvider(currentConfig.api);
+    if (provider === 'gemini') {
+      if (!currentConfig.api.geminiApiKey) {
+        throw new Error('Dad needs to add the Google Gemini API key in Settings first.');
+      }
+    } else if (!currentConfig.api.apiKey) {
+      throw new Error('Dad needs to add the reading API key in Settings first.');
+    }
+    const model =
+      provider === 'gemini'
+        ? GEMINI_FLASH_MODEL
+        : (MODEL_CATALOG.find((entry) => entry.kind === 'text' && entry.enabled)?.id ?? 'qwen3.8-flash');
     const language = req.language === 'ar' ? 'Arabic' : 'English';
     const answer = await chat(
       currentConfig.api,
@@ -194,7 +220,7 @@ export function registerIpc(services: Services): void {
           content: `Word: ${word}\nContext: ${req.context.slice(0, 500)}`,
         },
       ],
-      { maxTokens: 120, temperature: 0.2 },
+      { maxTokens: 120, temperature: 0.2, provider },
     );
     return { word, explanation: answer.trim().slice(0, 500) };
   });
