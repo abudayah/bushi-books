@@ -56,8 +56,7 @@ win:
   # A self-signed certificate is not trusted by Windows on users' machines.
   # Keep updater SHA-512 verification enabled, but do not require a trusted Authenticode chain.
   verifyUpdateCodeSignature: false
-  sign:
-    type: signtool
+  signtoolOptions:
     signingHashAlgorithms:
       - sha256
   target:
