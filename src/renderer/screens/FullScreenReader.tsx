@@ -5,6 +5,8 @@ import type { Book } from '../../shared/types';
 import { BookSheet, type ReaderTheme, type Sheet } from '../components/BookSheet';
 import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
+import { useReadAloud } from '../lib/useReadAloud';
+import { useApp } from '../state/AppContext';
 
 interface Props {
   book: Book;
@@ -27,23 +29,23 @@ export function FullScreenReader({
   onFontScale,
   onClose,
 }: Props) {
+  const { config } = useApp();
   const { t } = useI18n();
   const [index, setIndex] = useState(startIndex);
-  const [speaking, setSpeaking] = useState(false);
   const [bookmarked, setBookmarked] = useState(false);
   const [selectedWord, setSelectedWord] = useState('');
   const [wordExplanation, setWordExplanation] = useState('');
   const [explainingWord, setExplainingWord] = useState(false);
+  const readAloud = useReadAloud(book, config);
   const rtl = book.language === 'ar';
   const bookmarkKey = `bushi-books:bookmark:${book.id}`;
 
   const step = useCallback(
     (delta: number) => {
-      window.speechSynthesis.cancel();
-      setSpeaking(false);
+      readAloud.stop();
       setIndex((current) => Math.min(sheets.length - 1, Math.max(0, current + delta)));
     },
-    [sheets.length],
+    [readAloud, sheets.length],
   );
 
   useEffect(() => {
@@ -55,9 +57,10 @@ export function FullScreenReader({
     }
   }, [bookmarkKey, index]);
 
-  useEffect(() => {
-    return () => window.speechSynthesis.cancel();
-  }, []);
+  const handleClose = useCallback(() => {
+    readAloud.stop();
+    onClose();
+  }, [onClose, readAloud]);
 
   const toggleBookmark = useCallback(() => {
     const spread = Math.max(0, Math.floor((index - 2) / 2));
@@ -99,34 +102,19 @@ export function FullScreenReader({
   }, []);
 
   const toggleReadAloud = useCallback(() => {
-    if (speaking) {
-      window.speechSynthesis.cancel();
-      setSpeaking(false);
-      return;
-    }
     const currentSheet = sheets[index] ?? null;
     const page = currentSheet?.kind === 'page' ? currentSheet.page : null;
+    if (readAloud.status !== 'idle') {
+      readAloud.stop();
+      return;
+    }
     if (!page) return;
-    const text = [
-      page.title,
-      page.text,
-      ...page.panels.map((panel) => [panel.speaker, panel.text, panel.caption].filter(Boolean).join(': ')),
-    ]
-      .filter(Boolean)
-      .join('\n');
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = rtl ? 'ar' : 'en-US';
-    utterance.rate = 0.9;
-    utterance.onend = () => setSpeaking(false);
-    utterance.onerror = () => setSpeaking(false);
-    setSpeaking(true);
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utterance);
-  }, [index, rtl, sheets, speaking]);
+    readAloud.togglePages([page]);
+  }, [index, readAloud, sheets]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') handleClose();
       else if (event.key === 'ArrowRight') step(rtl ? -1 : 1);
       else if (event.key === 'ArrowLeft') step(rtl ? 1 : -1);
       else if (event.key === '+' || event.key === '=') onFontScale(Math.min(2.2, +(fontScale + 0.15).toFixed(2)));
@@ -134,7 +122,7 @@ export function FullScreenReader({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [step, rtl, onClose, onFontScale, fontScale]);
+  }, [step, rtl, handleClose, onFontScale, fontScale]);
 
   const sheet = sheets[index] ?? null;
   const cozy = theme === 'cozy';
@@ -175,13 +163,22 @@ export function FullScreenReader({
         <button className={`${chrome} px-3 py-1 text-sm`} onClick={toggleBookmark} title={t('reader.bookmarkTooltip')}>
           {bookmarked ? `🔖 ${t('reader.saved')}` : `🔖 ${t('reader.bookmark')}`}
         </button>
-        <button className={`${chrome} px-3 py-1 text-sm`} onClick={toggleReadAloud} title={t('reader.readAloudTooltip')}>
-          {speaking ? `⏹ ${t('reader.stopAloud')}` : `🔊 ${t('reader.readAloud')}`}
+        <button
+          className={`${chrome} px-3 py-1 text-sm`}
+          disabled={sheet?.kind !== 'page' && readAloud.status === 'idle'}
+          onClick={toggleReadAloud}
+          title={t('reader.readAloudTooltip')}
+        >
+          {readAloud.status === 'loading'
+            ? `⏳ ${t('reader.loadingAloud')}`
+            : readAloud.status === 'playing'
+              ? `⏹ ${t('reader.stopAloud')}`
+              : `🔊 ${t('reader.readAloud')}`}
         </button>
         <button className={`${chrome} px-3 py-1 text-sm`} onClick={() => onTheme(cozy ? 'paper' : 'cozy')}>
           {cozy ? `📄 ${t('reader.cream')}` : `🌙 ${t('reader.night')}`}
         </button>
-        <button className={`${chrome} px-3 py-1 text-sm`} onClick={onClose}>
+        <button className={`${chrome} px-3 py-1 text-sm`} onClick={handleClose}>
           ✕ {t('reader.exitEsc')}
         </button>
       </div>

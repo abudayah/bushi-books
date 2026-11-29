@@ -1,17 +1,68 @@
-import type { ModelEntry, RoutingConfig } from './types';
+import type { ModelEntry, RoutingConfig, TtsSpeed, TtsTone, TtsVoice } from './types';
 
 /** Singapore answers reliably from outside China; cn-beijing times out internationally. */
 export const DEFAULT_BASE_URL = 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1';
 
-/** Google AI Studio Gemini endpoints (Storyteller + Voice-to-Text). */
+/** Google AI Studio Gemini endpoints (Storyteller, Voice-to-Text & Expressive TTS). */
 export const GEMINI_NATIVE_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 export const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
 export const GEMINI_PRO_MODEL = 'gemini-2.5-pro';
 export const GEMINI_FLASH_MODEL = 'gemini-2.5-flash';
 
+export const GEMINI_TTS_PRIMARY_MODEL = 'gemini-3.8-flash-tts';
+export const GEMINI_TTS_FALLBACK_MODEL = 'gemini-2.5-flash-preview-tts';
+export const GEMINI_TTS_MODELS = [GEMINI_TTS_PRIMARY_MODEL, GEMINI_TTS_FALLBACK_MODEL] as const;
+
+export const DEFAULT_GEMINI_STORY_MODEL = 'auto';
+export const DEFAULT_TTS_VOICE: TtsVoice = 'Sulafat';
+export const DEFAULT_TTS_TONE: TtsTone = 'warm-playful';
+export const DEFAULT_TTS_SPEED: TtsSpeed = 'normal';
+
+export interface GeminiStoryModelPreset {
+  id: string;
+  label: string;
+}
+
+export const GEMINI_STORY_MODEL_PRESETS: GeminiStoryModelPreset[] = [
+  { id: 'auto', label: 'Auto (Recommended)' },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+];
+
+export interface TtsVoicePreset {
+  id: TtsVoice;
+  label: string;
+  description: string;
+}
+
+export const GEMINI_TTS_VOICES: TtsVoicePreset[] = [
+  { id: 'Sulafat', label: 'Sulafat', description: 'Warm Storyteller' },
+  { id: 'Aoede', label: 'Aoede', description: 'Gentle & Melodic' },
+  { id: 'Puck', label: 'Puck', description: 'Cheerful & Playful' },
+  { id: 'Orus', label: 'Orus', description: 'Warm Classic Dad' },
+  { id: 'Kore', label: 'Kore', description: 'Clear & Calm' },
+  { id: 'Zephyr', label: 'Zephyr', description: 'Bright & Friendly' },
+];
+
+/** Filters discovered Gemini model IDs down to compatible text storytelling models. */
+export function filterCompatibleGeminiStoryModels(models: string[]): string[] {
+  const excluded = /(?:embedding|tts|imagen|veo|aqa|robotics|computer-use|native-audio|audio|live|lyria|bisheng|learnlm|vision)/i;
+  return [...new Set(models.map((m) => m.replace(/^models\//, '').trim()))]
+    .filter((id) => /^gemini-/i.test(id) && !excluded.test(id))
+    .sort();
+}
+
 export const GEMINI_MODEL_CATALOG: ModelEntry[] = [
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', kind: 'text', enabled: true },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon', kind: 'text', enabled: true },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', kind: 'text', enabled: true },
   { id: GEMINI_PRO_MODEL, label: 'Gemini 2.5 Pro', kind: 'text', enabled: true },
   { id: GEMINI_FLASH_MODEL, label: 'Gemini 2.5 Flash', kind: 'text', enabled: true },
+  { id: GEMINI_TTS_PRIMARY_MODEL, label: 'Gemini 3.8 Flash TTS', kind: 'audio', enabled: true },
+  { id: GEMINI_TTS_FALLBACK_MODEL, label: 'Gemini 2.5 Flash Preview TTS', kind: 'audio', enabled: true },
 ];
 
 export interface RegionPreset {

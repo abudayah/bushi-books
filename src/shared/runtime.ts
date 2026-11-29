@@ -1,4 +1,4 @@
-import { MCP_SERVERS, MODEL_CATALOG } from './catalog';
+import { MCP_SERVERS, MODEL_CATALOG, SMART_ROUTING } from './catalog';
 import { planRoutesForProvider } from './routing';
 import {
   ROUTE_TASKS,
@@ -13,8 +13,9 @@ export function buildRuntimeInfo(
   skills: Skill[],
   storyProvider: StoryProvider = 'alibaba',
   recentUsage?: BookGenerationUsage[],
+  geminiStoryModel?: string,
 ): RuntimeInfo {
-  const routes = planRoutesForProvider(storyProvider);
+  const routes = planRoutesForProvider(storyProvider, {}, MODEL_CATALOG, SMART_ROUTING, geminiStoryModel);
   return {
     routing: ROUTE_TASKS.map((task) => ({ task, models: routes[task] })),
     catalog: MODEL_CATALOG,

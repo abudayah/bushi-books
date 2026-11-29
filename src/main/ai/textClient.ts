@@ -98,14 +98,16 @@ function buildGeminiRequestBody(
       parts: [{ text: m.content }],
     }));
 
-  const thinkingBudget =
-    options.thinkingBudget !== undefined
+  const supportsThinkingBudget = /gemini-2\.5/i.test(model) || options.thinkingBudget !== undefined;
+  const thinkingBudget = supportsThinkingBudget
+    ? options.thinkingBudget !== undefined
       ? (/gemini-2\.5-pro/i.test(model) ? Math.max(128, Math.floor(options.thinkingBudget)) : Math.max(0, Math.floor(options.thinkingBudget)))
       : resolveGeminiThinkingBudget(
           model,
           options.thinkingTask ?? (options.jsonMode ? 'story' : 'word'),
           options.routeContext,
-        );
+        )
+    : 0;
 
   const baseMaxTokens = options.maxTokens ?? 4096;
   const maxOutputTokens = Math.min(16384, baseMaxTokens + (thinkingBudget > 0 ? thinkingBudget : 0));
@@ -113,7 +115,7 @@ function buildGeminiRequestBody(
   const generationConfig: Record<string, unknown> = {
     temperature: options.temperature ?? 0.8,
     maxOutputTokens,
-    thinkingConfig: { thinkingBudget },
+    ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget } } : {}),
   };
   if (options.jsonMode) {
     generationConfig.responseMimeType = 'application/json';

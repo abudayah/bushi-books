@@ -52,14 +52,25 @@ export function resolveGeminiThinkingBudget(
 
 /**
  * Smart automatic Gemini model selection (no model picker for kids):
- * - Outlines / titles (fast tasks) -> Flash first, Pro fallback
- * - Richer story writing (ages 8+, long books 10+ pages, or chapter books ages 7+) -> Pro first, Flash fallback
- * - Younger / shorter books -> Flash first, Pro fallback
+ * - When Dad picks a specific `geminiStoryModel` (not `'auto'`), use it as primary with safe fallback to `gemini-2.5-flash`
+ *   (or `gemini-2.5-pro` when `gemini-2.5-flash` itself is selected).
+ * - When `'auto'`:
+ *   - Outlines / titles (fast tasks) -> Flash first, Pro fallback
+ *   - Richer story writing (ages 8+, long books 10+ pages, or chapter books ages 7+) -> Pro first, Flash fallback
+ *   - Younger / shorter books -> Flash first, Pro fallback
  */
 export function resolveGeminiRoute(
   task: 'outline' | 'story',
   context: StoryRouteContext = {},
+  preferredModel?: string,
 ): string[] {
+  const override = typeof preferredModel === 'string' ? preferredModel.trim() : '';
+  if (override && override !== 'auto') {
+    if (override === GEMINI_FLASH_MODEL) {
+      return [GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL];
+    }
+    return [override, GEMINI_FLASH_MODEL];
+  }
   if (task === 'outline') {
     return [GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL];
   }
@@ -112,13 +123,14 @@ export function planRoutesForProvider(
   context: StoryRouteContext = {},
   catalog: ModelEntry[] = MODEL_CATALOG,
   routing: RoutingConfig = SMART_ROUTING,
+  geminiStoryModel?: string,
 ): Record<RouteTask, string[]> {
   const routes = planRoutes(catalog, routing);
   if (storyProvider !== 'gemini') return routes;
   return {
     ...routes,
-    outline: resolveGeminiRoute('outline', context),
-    story: resolveGeminiRoute('story', context),
+    outline: resolveGeminiRoute('outline', context, geminiStoryModel),
+    story: resolveGeminiRoute('story', context, geminiStoryModel),
   };
 }
 
