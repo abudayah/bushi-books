@@ -13,6 +13,7 @@ import { GENRES, type Book, type BookImage, type BookPage, type BookSummary, typ
 import { ensureDir, readJson, safeSegment, writeJson } from './json';
 
 const ASSET_PATTERN = /^assets\/[A-Za-z0-9._-]+$/;
+const TTS_CACHE_PATTERN = /^tts-cache\/[A-Za-z0-9._-]+$/;
 
 function normalizeImage(input: unknown): BookImage {
   const raw = (input && typeof input === 'object' ? input : {}) as Partial<BookImage>;
@@ -152,9 +153,11 @@ export class LibraryStore {
     return join(this.bookDir(id), 'book.json');
   }
 
-  /** Resolves a library asset path, refusing anything that escapes userData/library. */
+  /** Resolves a library asset or TTS cache path, refusing anything that escapes userData/library. */
   assetPath(bookId: string, relativeFile: string): string {
-    if (!ASSET_PATTERN.test(relativeFile)) throw new Error('Invalid asset path.');
+    if (!ASSET_PATTERN.test(relativeFile) && !TTS_CACHE_PATTERN.test(relativeFile)) {
+      throw new Error('Invalid asset path.');
+    }
     const base = resolve(this.bookDir(bookId));
     const target = resolve(base, relativeFile);
     if (!target.startsWith(base + sep)) throw new Error('Invalid asset path.');
@@ -230,6 +233,15 @@ export class LibraryStore {
     const relative = `assets/${safeSegment(fileName)}`;
     const target = this.assetPath(bookId, relative);
     ensureDir(join(this.bookDir(bookId), 'assets'));
+    writeFileSync(target, data);
+    return relative;
+  }
+
+  /** Writes a cached TTS audio file into library/<id>/tts-cache and returns the stored relative path. */
+  writeTtsCache(bookId: string, fileName: string, data: Buffer): string {
+    const relative = `tts-cache/${safeSegment(fileName)}`;
+    const target = this.assetPath(bookId, relative);
+    ensureDir(join(this.bookDir(bookId), 'tts-cache'));
     writeFileSync(target, data);
     return relative;
   }

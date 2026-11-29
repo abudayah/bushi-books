@@ -1,4 +1,5 @@
 import { app, BrowserWindow, net, protocol, session, shell } from 'electron';
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { ASSET_SCHEME } from '../shared/ipc';
@@ -41,6 +42,18 @@ function registerAssetProtocol(current: Services): void {
         const bookId = parts[1];
         const relative = parts.slice(2).join('/');
         const target = current.library.assetPath(bookId, relative);
+        if (relative.startsWith('tts-cache/')) {
+          const bytes = readFileSync(target);
+          const contentType = relative.toLowerCase().endsWith('.mp3') ? 'audio/mpeg' : 'audio/wav';
+          return new Response(bytes, {
+            status: 200,
+            headers: {
+              'content-type': contentType,
+              'content-length': String(bytes.byteLength),
+              'accept-ranges': 'bytes',
+            },
+          });
+        }
         return await net.fetch(pathToFileURL(target).toString());
       }
 

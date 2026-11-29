@@ -3,6 +3,7 @@ import type { Book } from '../../shared/types';
 import { BookSheet, buildSheets, type ReaderTheme, type Sheet } from '../components/BookSheet';
 import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
+import { useReadAloud } from '../lib/useReadAloud';
 import { useApp } from '../state/AppContext';
 import { FullScreenReader } from './FullScreenReader';
 
@@ -16,7 +17,7 @@ type FlipDir = 'next' | 'prev';
 const FLIP_MS = 680;
 
 export function ReaderScreen({ bookId, onBack }: Props) {
-  const { notify } = useApp();
+  const { config, notify } = useApp();
   const { t, isRtl: uiRtl } = useI18n();
   const [book, setBook] = useState<Book | null>(null);
   const [spread, setSpread] = useState(0);
@@ -27,6 +28,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   const [busy, setBusy] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const readAloud = useReadAloud(book, config);
   const bookmarkKey = `bushi-books:bookmark:${bookId}`;
   const [bookmarkedSpread, setBookmarkedSpread] = useState<number | null>(() => {
     try {
@@ -96,6 +98,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
       if (flip) return;
       const target = dir === 'next' ? spread + 1 : spread - 1;
       if (target < 0 || target >= totalSpreads) return;
+      readAloud.stop();
       setFlip(dir);
       setTurned(false);
       timers.current.push(
@@ -107,8 +110,12 @@ export function ReaderScreen({ bookId, onBack }: Props) {
         }, FLIP_MS + 30),
       );
     },
-    [flip, spread, totalSpreads],
+    [flip, readAloud, spread, totalSpreads],
   );
+
+  useEffect(() => {
+    readAloud.stop();
+  }, [spread, fullscreen, bookId, readAloud.stop]);
 
   const forward = useCallback(() => go('next'), [go]);
   const backward = useCallback(() => go('prev'), [go]);
@@ -200,6 +207,9 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   } as CSSProperties;
 
   const sheetProps = { book, theme, fontScale };
+  const spreadPages = [sheetAt(2 * spread), sheetAt(2 * spread + 1)]
+    .filter((sheet): sheet is Extract<Sheet, { kind: 'page' }> => sheet?.kind === 'page')
+    .map((sheet) => sheet.page);
   const leftAction = rtl ? forward : backward;
   const rightAction = rtl ? backward : forward;
   const leftDisabled = flip !== null || (rtl ? spread >= totalSpreads - 1 : spread === 0);
@@ -209,7 +219,13 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   return (
     <div className="fade-in flex h-full flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn btn-ghost" onClick={onBack}>
+        <button
+          className="btn btn-ghost"
+          onClick={() => {
+            readAloud.stop();
+            onBack();
+          }}
+        >
           {backArrow} {t('reader.bookshelf')}
         </button>
         <div className="min-w-0 flex-1">
@@ -231,6 +247,18 @@ export function ReaderScreen({ bookId, onBack }: Props) {
               {busy ? '…' : '🎨'}
             </button>
           ) : null}
+          <button
+            className={`btn px-3 py-1.5 text-sm ${readAloud.status !== 'idle' ? 'btn-gold' : 'btn-ghost'}`}
+            disabled={spreadPages.length === 0 && readAloud.status === 'idle'}
+            onClick={() => readAloud.togglePages(spreadPages)}
+            title={t('reader.readAloudTooltip')}
+          >
+            {readAloud.status === 'loading'
+              ? `⏳ ${t('reader.loadingAloud')}`
+              : readAloud.status === 'playing'
+                ? `⏹ ${t('reader.stopAloud')}`
+                : `🔊 ${t('reader.readAloud')}`}
+          </button>
           <button
             className={`btn px-3 py-1.5 text-sm ${bookmarkedSpread === spread ? 'btn-gold' : 'btn-ghost'}`}
             onClick={toggleBookmark}

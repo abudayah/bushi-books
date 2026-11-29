@@ -14,6 +14,7 @@ import type { GeminiTestResult, GenerationProgress, Skill, UpdateStatus } from '
 import { BookGenerator } from './ai/generator';
 import { chat, listModels, testGeminiConnection } from './ai/textClient';
 import { generateImage } from './ai/imageClient';
+import { previewGeminiVoice, synthesizeBookPageTts } from './ai/ttsClient';
 import { transcribeVoice } from './ai/voiceClient';
 import { ConfigStore, toSafeConfig } from './store/configStore';
 import { LibraryStore, toSummary } from './store/libraryStore';
@@ -132,13 +133,15 @@ export function registerIpc(services: Services): void {
   });
 
   handle('config:get', () => toSafeConfig(config.load()));
-  handle('config:runtimeInfo', () =>
-    buildRuntimeInfo(
+  handle('config:runtimeInfo', () => {
+    const currentApi = config.load().api;
+    return buildRuntimeInfo(
       loadSkills(services.skillsDir),
-      resolveStoryProvider(config.load().api),
+      resolveStoryProvider(currentApi),
       state.recentGenerationUsage(),
-    ),
-  );
+      currentApi.geminiStoryModel,
+    );
+  });
   handle('config:update', (req) => {
     session.require(req.token);
     return toSafeConfig(config.update(req.patch));
@@ -240,6 +243,35 @@ export function registerIpc(services: Services): void {
   handle('voice:transcribe', async (req) => {
     const currentConfig = config.load();
     return transcribeVoice(currentConfig.api, req.audioData, req.language);
+  });
+
+  handle('tts:synthesizePage', async (req) => {
+    const currentConfig = config.load();
+    return synthesizeBookPageTts(currentConfig.api, library, {
+      bookId: req.bookId,
+      pageIndex: req.pageIndex,
+      text: req.text,
+      language: req.language,
+    });
+  });
+
+  handle('tts:previewVoice', async (req) => {
+    session.require(req.token);
+    const currentConfig = config.load();
+    const effectiveApi = config.applyApiPatch(currentConfig.api, {
+      ...(req.geminiApiKey !== undefined ? { geminiApiKey: req.geminiApiKey } : {}),
+      ...(req.ttsVoice !== undefined ? { ttsVoice: req.ttsVoice } : {}),
+      ...(req.ttsTone !== undefined ? { ttsTone: req.ttsTone } : {}),
+      ...(req.ttsCustomDirection !== undefined ? { ttsCustomDirection: req.ttsCustomDirection } : {}),
+      ...(req.ttsSpeed !== undefined ? { ttsSpeed: req.ttsSpeed } : {}),
+    });
+    return previewGeminiVoice(effectiveApi, {
+      language: req.language,
+      voice: effectiveApi.ttsVoice,
+      tone: effectiveApi.ttsTone,
+      customDirection: effectiveApi.ttsCustomDirection,
+      speed: effectiveApi.ttsSpeed,
+    });
   });
 
   handle('generate:start', (req) => generator.start(req));

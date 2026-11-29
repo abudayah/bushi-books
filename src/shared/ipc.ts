@@ -16,6 +16,11 @@ import type {
   RuntimeInfo,
   SafeConfig,
   StoryProvider,
+  TtsPreviewResult,
+  TtsProvider,
+  TtsSpeed,
+  TtsSynthesizeResult,
+  TtsTone,
   UiLanguage,
   UpdateStatus,
 } from './types';
@@ -28,6 +33,12 @@ export interface ApiConfigPatch {
   timeoutMs?: number;
   storyProvider?: StoryProvider;
   geminiApiKey?: string;
+  geminiStoryModel?: string;
+  ttsProvider?: TtsProvider;
+  ttsVoice?: string;
+  ttsTone?: TtsTone;
+  ttsCustomDirection?: string;
+  ttsSpeed?: TtsSpeed;
 }
 
 export interface AppPreferencesPatch {
@@ -87,6 +98,22 @@ export interface IpcMap {
   'reader:explainWord': { req: { word: string; context: string; language: 'en' | 'ar' }; res: { word: string; explanation: string } };
   'voice:permission': { req: void; res: { granted: boolean } };
   'voice:transcribe': { req: { audioData: string; language: BookLanguage }; res: { text: string } };
+  'tts:synthesizePage': {
+    req: { bookId: string; pageIndex: number; text: string; language: BookLanguage };
+    res: TtsSynthesizeResult;
+  };
+  'tts:previewVoice': {
+    req: {
+      token: string;
+      language: BookLanguage;
+      geminiApiKey?: string;
+      ttsVoice?: string;
+      ttsTone?: TtsTone;
+      ttsCustomDirection?: string;
+      ttsSpeed?: TtsSpeed;
+    };
+    res: TtsPreviewResult;
+  };
 
   'generate:start': { req: GenerateRequest; res: StartGenerationResult };
   'generate:cancel': { req: { jobId: string }; res: OperationResult };

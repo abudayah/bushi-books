@@ -1,8 +1,24 @@
 import { join } from 'node:path';
-import { DEFAULT_BASE_URL } from '../../shared/catalog';
+import {
+  DEFAULT_BASE_URL,
+  DEFAULT_GEMINI_STORY_MODEL,
+  DEFAULT_TTS_SPEED,
+  DEFAULT_TTS_TONE,
+  DEFAULT_TTS_VOICE,
+} from '../../shared/catalog';
 import { HARD_MAX_PAGES, MIN_PAGES } from '../../shared/limits';
 import { normalizeTheme, normalizeUiLanguage } from '../../shared/themes';
-import type { ApiConfig, AppConfig, Limits, SafeConfig } from '../../shared/types';
+import {
+  TTS_SPEEDS,
+  TTS_TONES,
+  type ApiConfig,
+  type AppConfig,
+  type Limits,
+  type SafeConfig,
+  type TtsProvider,
+  type TtsSpeed,
+  type TtsTone,
+} from '../../shared/types';
 import type { ApiConfigPatch, AppPreferencesPatch, ConfigPatch } from '../../shared/ipc';
 import { createDefaultPin } from '../security/pin';
 import { readJson, writeJson } from './json';
@@ -15,9 +31,42 @@ function trimUrl(value: unknown, fallback: string): string {
   return trimmed || fallback;
 }
 
+function normalizeGeminiStoryModel(value: unknown): string {
+  if (typeof value !== 'string') return DEFAULT_GEMINI_STORY_MODEL;
+  const trimmed = value.trim().replace(/^models\//, '');
+  if (!trimmed || trimmed === 'auto') return DEFAULT_GEMINI_STORY_MODEL;
+  return /^[a-zA-Z0-9._-]{2,80}$/.test(trimmed) ? trimmed : DEFAULT_GEMINI_STORY_MODEL;
+}
+
+function normalizeTtsProvider(value: unknown, hasGeminiKey: boolean): TtsProvider {
+  if (value === 'gemini') return 'gemini';
+  if (value === 'system') return 'system';
+  return hasGeminiKey ? 'gemini' : 'system';
+}
+
+function normalizeTtsVoice(value: unknown): string {
+  if (typeof value !== 'string') return DEFAULT_TTS_VOICE;
+  const trimmed = value.trim();
+  return /^[a-zA-Z][a-zA-Z0-9_-]{1,40}$/.test(trimmed) ? trimmed : DEFAULT_TTS_VOICE;
+}
+
+function normalizeTtsTone(value: unknown): TtsTone {
+  return TTS_TONES.includes(value as TtsTone) ? (value as TtsTone) : DEFAULT_TTS_TONE;
+}
+
+function normalizeTtsSpeed(value: unknown): TtsSpeed {
+  return TTS_SPEEDS.includes(value as TtsSpeed) ? (value as TtsSpeed) : DEFAULT_TTS_SPEED;
+}
+
+function normalizeTtsCustomDirection(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, 240);
+}
+
 function normalizeApi(input: unknown): ApiConfig {
   const raw = (input && typeof input === 'object' ? input : {}) as Partial<ApiConfig>;
   const timeout = Number(raw.timeoutMs);
+  const geminiApiKey = typeof raw.geminiApiKey === 'string' ? raw.geminiApiKey.trim() : '';
   return {
     apiKey: typeof raw.apiKey === 'string' ? raw.apiKey.trim() : '',
     baseUrl: trimUrl(raw.baseUrl, DEFAULT_BASE_URL),
@@ -25,7 +74,13 @@ function normalizeApi(input: unknown): ApiConfig {
     imageBaseUrl: typeof raw.imageBaseUrl === 'string' ? raw.imageBaseUrl.trim().replace(/\/+$/, '') : '',
     timeoutMs: Number.isFinite(timeout) ? Math.min(600000, Math.max(10000, Math.round(timeout))) : 180000,
     storyProvider: raw.storyProvider === 'gemini' ? 'gemini' : 'alibaba',
-    geminiApiKey: typeof raw.geminiApiKey === 'string' ? raw.geminiApiKey.trim() : '',
+    geminiApiKey,
+    geminiStoryModel: normalizeGeminiStoryModel(raw.geminiStoryModel),
+    ttsProvider: normalizeTtsProvider(raw.ttsProvider, geminiApiKey.length > 0),
+    ttsVoice: normalizeTtsVoice(raw.ttsVoice),
+    ttsTone: normalizeTtsTone(raw.ttsTone),
+    ttsCustomDirection: normalizeTtsCustomDirection(raw.ttsCustomDirection),
+    ttsSpeed: normalizeTtsSpeed(raw.ttsSpeed),
   };
 }
 
@@ -89,6 +144,12 @@ export function toSafeConfig(config: AppConfig): SafeConfig {
       imageBaseUrl: api.imageBaseUrl,
       timeoutMs: api.timeoutMs,
       storyProvider: api.storyProvider === 'gemini' ? 'gemini' : 'alibaba',
+      geminiStoryModel: normalizeGeminiStoryModel(api.geminiStoryModel),
+      ttsProvider: normalizeTtsProvider(api.ttsProvider, geminiKey.length > 0),
+      ttsVoice: normalizeTtsVoice(api.ttsVoice),
+      ttsTone: normalizeTtsTone(api.ttsTone),
+      ttsCustomDirection: normalizeTtsCustomDirection(api.ttsCustomDirection),
+      ttsSpeed: normalizeTtsSpeed(api.ttsSpeed),
       hasApiKey: api.apiKey.length > 0,
       hasImageApiKey: api.imageApiKey.length > 0,
       hasGeminiApiKey: geminiKey.length > 0,
@@ -127,12 +188,27 @@ export class ConfigStore {
 
   applyApiPatch(api: ApiConfig, patch: ApiConfigPatch): ApiConfig {
     const next: ApiConfig = { ...api };
+    const hadGeminiKey = (api.geminiApiKey ?? '').trim().length > 0;
     if (patch.apiKey !== undefined) next.apiKey = patch.apiKey.trim();
     if (patch.imageApiKey !== undefined) next.imageApiKey = patch.imageApiKey.trim();
     if (patch.geminiApiKey !== undefined) next.geminiApiKey = patch.geminiApiKey.trim();
     if (patch.storyProvider !== undefined) {
       next.storyProvider = patch.storyProvider === 'gemini' ? 'gemini' : 'alibaba';
     }
+    if (patch.geminiStoryModel !== undefined) {
+      next.geminiStoryModel = normalizeGeminiStoryModel(patch.geminiStoryModel);
+    }
+    if (patch.ttsProvider !== undefined) {
+      next.ttsProvider = patch.ttsProvider === 'gemini' ? 'gemini' : 'system';
+    } else if (!hadGeminiKey && (next.geminiApiKey ?? '').length > 0 && api.ttsProvider === 'system') {
+      next.ttsProvider = 'gemini';
+    }
+    if (patch.ttsVoice !== undefined) next.ttsVoice = normalizeTtsVoice(patch.ttsVoice);
+    if (patch.ttsTone !== undefined) next.ttsTone = normalizeTtsTone(patch.ttsTone);
+    if (patch.ttsCustomDirection !== undefined) {
+      next.ttsCustomDirection = normalizeTtsCustomDirection(patch.ttsCustomDirection);
+    }
+    if (patch.ttsSpeed !== undefined) next.ttsSpeed = normalizeTtsSpeed(patch.ttsSpeed);
     if (patch.baseUrl !== undefined) next.baseUrl = trimUrl(patch.baseUrl, DEFAULT_BASE_URL);
     if (patch.imageBaseUrl !== undefined) next.imageBaseUrl = patch.imageBaseUrl.trim().replace(/\/+$/, '');
     if (patch.timeoutMs !== undefined) next.timeoutMs = patch.timeoutMs;

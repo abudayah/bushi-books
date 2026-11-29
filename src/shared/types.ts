@@ -161,6 +161,23 @@ export type RoutingConfig = Record<RouteTask, string[]>;
 
 export type StoryProvider = 'alibaba' | 'gemini';
 
+export const TTS_PROVIDERS = ['gemini', 'system'] as const;
+export type TtsProvider = (typeof TTS_PROVIDERS)[number];
+
+export const TTS_TONES = [
+  'warm-playful',
+  'calm-bedtime',
+  'dramatic-adventure',
+  'expressive-theatre',
+] as const;
+export type TtsTone = (typeof TTS_TONES)[number];
+
+export const TTS_SPEEDS = ['slow', 'normal', 'lively'] as const;
+export type TtsSpeed = (typeof TTS_SPEEDS)[number];
+
+export const TTS_VOICES = ['Sulafat', 'Aoede', 'Puck', 'Orus', 'Kore', 'Zephyr'] as const;
+export type TtsVoice = (typeof TTS_VOICES)[number];
+
 export interface ApiConfig {
   apiKey: string;
   baseUrl: string;
@@ -169,6 +186,12 @@ export interface ApiConfig {
   timeoutMs: number;
   storyProvider?: StoryProvider;
   geminiApiKey?: string;
+  geminiStoryModel?: string;
+  ttsProvider?: TtsProvider;
+  ttsVoice?: string;
+  ttsTone?: TtsTone;
+  ttsCustomDirection?: string;
+  ttsSpeed?: TtsSpeed;
 }
 
 export interface SteeringCommand {
@@ -247,6 +270,12 @@ export interface AppConfig {
 export interface SafeConfig extends Omit<AppConfig, 'pin' | 'api'> {
   api: Omit<ApiConfig, 'apiKey' | 'imageApiKey' | 'geminiApiKey'> & {
     storyProvider: StoryProvider;
+    geminiStoryModel: string;
+    ttsProvider: TtsProvider;
+    ttsVoice: string;
+    ttsTone: TtsTone;
+    ttsCustomDirection: string;
+    ttsSpeed: TtsSpeed;
     hasApiKey: boolean;
     hasImageApiKey: boolean;
     hasGeminiApiKey: boolean;
@@ -426,6 +455,26 @@ export interface GeminiTestResult {
   ok: boolean;
   message: string;
   models: string[];
+}
+
+export interface TtsSynthesizeResult {
+  ok: boolean;
+  audioUrl: string | null;
+  mimeType: string | null;
+  model: string | null;
+  voice: string;
+  cached: boolean;
+  fallbackToSystem: boolean;
+  message?: string;
+}
+
+export interface TtsPreviewResult {
+  ok: boolean;
+  audioDataUrl: string | null;
+  mimeType: string | null;
+  model: string | null;
+  voice: string;
+  message: string;
 }
 
 export interface PdfExportRequest {

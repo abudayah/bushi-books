@@ -394,6 +394,7 @@ export class BookGenerator {
       { format: book.format, age: book.age, pageCount: book.pageCount },
       MODEL_CATALOG,
       SMART_ROUTING,
+      config.api.geminiStoryModel,
     );
     const signal = job.controller.signal;
 
