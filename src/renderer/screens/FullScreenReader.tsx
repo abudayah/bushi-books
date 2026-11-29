@@ -68,7 +68,8 @@ export function FullScreenReader({
     setExplainingWord(true);
     setWordExplanation('');
     try {
-      const page = sheet?.kind === 'page' ? sheet.page : null;
+      const currentSheet = sheets[index] ?? null;
+      const page = currentSheet?.kind === 'page' ? currentSheet.page : null;
       const context = page ? `${page.title}\n${page.text}` : '';
       const result = await api.invoke('reader:explainWord', {
         word: selectedWord,
@@ -81,7 +82,7 @@ export function FullScreenReader({
     } finally {
       setExplainingWord(false);
     }
-  }, [rtl, selectedWord, sheet]);
+  }, [index, rtl, selectedWord, sheets]);
 
   const captureSelection = useCallback(() => {
     const value = window.getSelection()?.toString().trim() ?? '';
