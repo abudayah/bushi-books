@@ -34,6 +34,7 @@ export function VoiceInput({ language, onTranscript }: Props) {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timeoutRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
+  const disposedRef = useRef(false);
 
   const cleanUp = () => {
     if (timeoutRef.current !== null) {
@@ -46,6 +47,7 @@ export function VoiceInput({ language, onTranscript }: Props) {
   };
 
   const transcribe = async (blob: Blob) => {
+    if (disposedRef.current) return;
     if (blob.size === 0) {
       setStatus('idle');
       setMessage('I didn’t hear anything. Try again or type your idea.');
@@ -61,14 +63,16 @@ export function VoiceInput({ language, onTranscript }: Props) {
     setMessage('Bushi is listening to your words…');
     try {
       const audioData = await toDataUrl(blob);
+      if (disposedRef.current) return;
       const result = await api.invoke('voice:transcribe', { audioData, language });
+      if (disposedRef.current) return;
       if (!result.text.trim()) throw new Error('I couldn’t hear any words. Try again or type your idea.');
       onTranscript(result.text.trim());
       setMessage('Your words are ready! You can change them below.');
     } catch (error) {
-      setMessage(errorMessage(error));
+      if (!disposedRef.current) setMessage(errorMessage(error));
     } finally {
-      setStatus('idle');
+      if (!disposedRef.current) setStatus('idle');
     }
   };
 
@@ -86,11 +90,16 @@ export function VoiceInput({ language, onTranscript }: Props) {
 
     try {
       const permission = await api.invoke('voice:permission');
+      if (disposedRef.current) return;
       if (!permission.granted) {
         throw new Error('Microphone access is off. Ask a grown-up to allow it in device settings.');
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (disposedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       const mimeType = [
         'audio/webm;codecs=opus',
@@ -106,10 +115,12 @@ export function VoiceInput({ language, onTranscript }: Props) {
       };
       recorder.onerror = () => {
         cleanUp();
+        if (disposedRef.current) return;
         setStatus('idle');
         setMessage('The microphone had a problem. Please try again.');
       };
       recorder.onstop = () => {
+        if (disposedRef.current) return;
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mimeType || 'audio/webm' });
         chunksRef.current = [];
         cleanUp();
@@ -122,6 +133,7 @@ export function VoiceInput({ language, onTranscript }: Props) {
       timeoutRef.current = window.setTimeout(stopRecording, MAX_RECORDING_MS);
     } catch (error) {
       cleanUp();
+      if (disposedRef.current) return;
       setStatus('idle');
       const messageText = error instanceof Error && error.name === 'NotAllowedError'
         ? 'Microphone access was blocked. Ask a grown-up to allow it in device settings.'
@@ -130,13 +142,17 @@ export function VoiceInput({ language, onTranscript }: Props) {
     }
   };
 
-  useEffect(() => () => {
-    const recorder = recorderRef.current;
+  useEffect(() => {
+    disposedRef.current = false;
+    return () => {
+      disposedRef.current = true;
+      const recorder = recorderRef.current;
     if (recorder && recorder.state !== 'inactive') {
       recorder.onstop = null;
       recorder.stop();
     }
-    cleanUp();
+      cleanUp();
+    };
   }, []);
 
   return (
