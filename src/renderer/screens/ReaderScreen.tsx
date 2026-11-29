@@ -225,6 +225,13 @@ export function ReaderScreen({ bookId, onBack }: Props) {
               {busy ? '…' : '🎨'}
             </button>
           ) : null}
+          <button
+            className={`btn px-3 py-1.5 text-sm ${bookmarkedSpread === spread ? 'btn-gold' : 'btn-ghost'}`}
+            onClick={toggleBookmark}
+            title="Bookmark this page"
+          >
+            {bookmarkedSpread === spread ? '🔖 Saved' : '🔖'}
+          </button>
           <button className="btn btn-ghost px-3 py-1.5 text-sm" onClick={() => setFontScale((v) => Math.max(0.8, +(v - 0.1).toFixed(2)))}>
             A−
           </button>

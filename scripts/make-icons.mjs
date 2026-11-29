@@ -19,8 +19,48 @@ if (process.platform !== 'darwin') {
   process.exit(0);
 }
 
+// Apply macOS rounded-squircle mask + transparent padding so the Dock icon never looks like a sharp square.
+const masked = join(buildDir, '.icon-masked.png');
+const swiftScript = `
+import AppKit
+let args = CommandLine.arguments
+let srcPath = args[1]
+let dstPath = args[2]
+guard let src = NSImage(contentsOfFile: srcPath) else { exit(1) }
+let size = 1024
+let pad: CGFloat = 88
+let box = NSRect(x: pad, y: pad, width: CGFloat(size) - pad * 2, height: CGFloat(size) - pad * 2)
+let radius: CGFloat = 190
+let rep = NSBitmapImageRep(
+  bitmapDataPlanes: nil,
+  pixelsWide: size,
+  pixelsHigh: size,
+  bitsPerSample: 8,
+  samplesPerPixel: 4,
+  hasAlpha: true,
+  isPlanar: false,
+  colorSpaceName: .deviceRGB,
+  bytesPerRow: 0,
+  bitsPerPixel: 0
+)!
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+NSColor.clear.setFill()
+NSRect(x: 0, y: 0, width: size, height: size).fill()
+let path = NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius)
+path.addClip()
+src.draw(in: box, from: .zero, operation: .sourceOver, fraction: 1.0)
+NSGraphicsContext.restoreGraphicsState()
+guard let data = rep.representation(using: .png, properties: [:]) else { exit(1) }
+try data.write(to: URL(fileURLWithPath: dstPath))
+`;
+const swiftFile = join(buildDir, '.mask.swift');
+writeFileSync(swiftFile, swiftScript);
+execFileSync('swift', [swiftFile, source, masked], { stdio: 'inherit' });
+rmSync(swiftFile, { force: true });
+
 function resize(size, out) {
-  execFileSync('sips', ['-z', String(size), String(size), source, '--out', out], { stdio: 'ignore' });
+  execFileSync('sips', ['-z', String(size), String(size), masked, '--out', out], { stdio: 'ignore' });
 }
 
 resize(512, join(publicDir, 'icon.png'));
@@ -45,6 +85,7 @@ const entries = icoSizes.map((size) => {
   return { size, data: readFileSync(file) };
 });
 rmSync(tmp, { recursive: true, force: true });
+rmSync(masked, { force: true });
 
 const header = Buffer.alloc(6);
 header.writeUInt16LE(0, 0);

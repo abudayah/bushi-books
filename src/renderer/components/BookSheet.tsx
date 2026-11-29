@@ -11,14 +11,12 @@ export function buildSheets(book: Book): Sheet[] {
 
 export type ReaderTheme = 'paper' | 'cozy';
 
-type PageLayout = 'chapter-opener' | 'illustration-left' | 'illustration-right' | 'full-bleed' | 'text-focus' | 'comic';
+type PageLayout = 'chapter-opener' | 'illustration-left' | 'illustration-right' | 'comic';
 
 function pageLayout(book: Book, page: BookPage): PageLayout {
   if (book.format === 'graphic' || page.panels.length > 0) return 'comic';
   if (page.index === 1 || Boolean(page.title && page.index % 5 === 1)) return 'chapter-opener';
-  if (page.index % 6 === 0) return 'full-bleed';
   if (page.index % 2 === 0) return 'illustration-right';
-  if (page.index % 3 === 0) return 'text-focus';
   return 'illustration-left';
 }
 
@@ -52,48 +50,6 @@ function Illustration({ book, page, className = '' }: { book: Book; page: BookPa
           Illustration coming soon
         </div>
       )}
-    </div>
-  );
-}
-
-function ChapterOrTextPage({
-  book,
-  page,
-  dark,
-  rtl,
-  fontScale,
-}: {
-  book: Book;
-  page: BookPage;
-  dark: boolean;
-  rtl: boolean;
-  fontScale: number;
-}) {
-  const paragraphs = splitParagraphs(page.text);
-  return (
-    <div className={`reading-page ${dark ? 'paper-cozy' : 'paper'} ${rtl ? 'rtl-page' : ''}`} dir={rtl ? 'rtl' : 'ltr'} style={{ '--page-scale': fontScale } as CSSProperties}>
-      <div className="reading-page-inner">
-        <div className={`reading-kicker ${dark ? 'text-night-line' : 'text-purple-dark'}`}>
-          {page.index === 1 ? 'Once upon a time' : `Chapter ${page.index}`}
-        </div>
-        {page.title ? (
-          <h3
-            className={`story-text page-title reading-heading ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic' : ''}`}
-            style={{ fontSize: `clamp(1.2rem, 2.7vw, ${1.65 * fontScale}rem)` }}
-          >
-            {page.title}
-          </h3>
-        ) : null}
-        <div className="chapter-rule"><span>✦</span></div>
-        <div className="reading-prose">
-          {paragraphs.map((para, idx) => (
-            <StoryText key={idx} text={para} rtl={rtl} className={idx === 0 ? 'drop-cap' : ''} />
-          ))}
-        </div>
-        <div className={`reading-footer ${dark ? 'text-night-line' : 'text-ink-muted'}`}>
-          <span>{book.title}</span><span>{page.index}</span>
-        </div>
-      </div>
     </div>
   );
 }
@@ -157,23 +113,6 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
         <div className={`reading-footer ${dark ? 'text-night-line' : 'text-ink-muted'}`}><span>{book.title}</span><span>{page.index}</span></div>
       </div>
     );
-  }
-
-  if (layout === 'full-bleed') {
-    return (
-      <div className="relative h-full w-full overflow-hidden bg-ink">
-        {src ? <img src={src} alt={page.title || `Page ${page.index}`} className="absolute inset-0 h-full w-full object-cover" draggable={false} /> : null}
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink via-ink/90 to-transparent px-7 pb-7 pt-20">
-          {page.title ? <h3 className={`story-text mb-2 text-xl font-bold text-canvas ${rtl ? 'arabic text-right' : ''}`}>{page.title}</h3> : null}
-          <p className={`story-text text-sm leading-7 text-canvas/95 ${rtl ? 'arabic text-right' : ''}`}>{paragraphs.join(' ')}</p>
-        </div>
-        <span className="absolute bottom-3 end-5 text-xs font-bold text-canvas/70">{page.index}</span>
-      </div>
-    );
-  }
-
-  if (layout === 'text-focus') {
-    return <ChapterOrTextPage book={book} page={page} dark={dark} rtl={rtl} fontScale={fontScale} />;
   }
 
   if (layout === 'comic') {

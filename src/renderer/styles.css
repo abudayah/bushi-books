@@ -605,7 +605,7 @@ body {
   margin: 0 0 0.9rem;
 }
 
-.drop-cap::first-letter {
+.drop-cap:not(.arabic)::first-letter {
   float: inline-start;
   margin-inline-end: 0.12em;
   margin-top: 0.08em;
@@ -615,7 +615,7 @@ body {
   color: #8b5cf6;
 }
 
-.paper-cozy .drop-cap::first-letter {
+.paper-cozy .drop-cap:not(.arabic)::first-letter {
   color: #c4b5fd;
 }
 

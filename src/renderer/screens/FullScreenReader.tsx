@@ -36,13 +36,18 @@ export function FullScreenReader({
   const bookmarkKey = `bushi-books:bookmark:${book.id}`;
 
   const step = useCallback(
-    (delta: number) => setIndex((current) => Math.min(sheets.length - 1, Math.max(0, current + delta))),
+    (delta: number) => {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      setIndex((current) => Math.min(sheets.length - 1, Math.max(0, current + delta)));
+    },
     [sheets.length],
   );
 
   useEffect(() => {
     try {
-      setBookmarked(window.localStorage.getItem(bookmarkKey) === String(Math.floor((index - 2) / 2)));
+      const spreadIndex = Math.max(0, Math.floor((index - 2) / 2));
+      setBookmarked(window.localStorage.getItem(bookmarkKey) === String(spreadIndex));
     } catch {
       setBookmarked(false);
     }
