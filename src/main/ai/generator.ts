@@ -334,7 +334,7 @@ export class BookGenerator {
       book = this.persist({
         ...book,
         title: job.generateTitle
-          ? (outline.value.title?.trim().slice(0, 90) || book.idea.trim().split(/[.!?؟\\n]/)[0].trim().slice(0, 90) || 'A story for you')
+          ? (outline.value.title?.trim().slice(0, 90) || book.idea.trim().split(/[.!?؟\n]/)[0].trim().slice(0, 90) || 'A story for you')
           : book.title,
         outline: outline.value.outline?.trim() || book.idea || book.title,
         bible: normalizeBible(outline.value.bible),
