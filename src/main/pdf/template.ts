@@ -62,13 +62,31 @@ function renderStorySheet(book: Book, page: BookPage, rtl: boolean): string {
   const layout = defaultPageLayout(book, page);
   const dir = rtl ? 'rtl' : 'ltr';
   const titleHtml = page.title ? `<h3><bdi>${escapeXml(page.title)}</bdi></h3>` : '';
-  const artHtml = `<div class="art-wrap">
-    ${imageTag(book, page.image.file, page.title || `Page ${page.index}`, 'page-art')}
-    ${placeholderBadge(page.image.source)}
-  </div>`;
   const footerHtml = `<div class="folio-bar" dir="${dir}">
     <span class="folio-title"><bdi>${escapeXml(book.title)}</bdi></span>
     <span class="folio">${page.index}</span>
+  </div>`;
+
+  // Clean text-only layout when illustration frequency skipped this page (zero broken placeholders)
+  if (!page.image.file) {
+    const chapterNum = chapterNumberForPage(book, page);
+    const kicker = page.index === 1 || layout === 'chapter-opener'
+      ? `<div class="kicker">${rtl ? `الفصل ${chapterNum}` : `Chapter ${chapterNum}`}</div>`
+      : '';
+    return `<section class="sheet story text-only" dir="${dir}">
+      <div class="text-wrap">
+        ${kicker}
+        ${titleHtml}
+        <div class="ornament"><span>✦</span></div>
+        ${pageBody(page, rtl, page.index === 1 || layout === 'chapter-opener')}
+      </div>
+      ${footerHtml}
+    </section>`;
+  }
+
+  const artHtml = `<div class="art-wrap">
+    ${imageTag(book, page.image.file, page.title || `Page ${page.index}`, 'page-art')}
+    ${placeholderBadge(page.image.source)}
   </div>`;
 
   if (layout === 'comic-strip') {
@@ -234,6 +252,22 @@ export function buildPdfHtml(book: Book): string {
     display: flex;
     flex-direction: column;
     padding: 12mm 14mm 16mm;
+  }
+  .story.text-only {
+    justify-content: center;
+    padding: 24mm 22mm 22mm;
+  }
+  .story.text-only .text-wrap {
+    flex: 0 1 auto;
+    padding-top: 0;
+  }
+  .story.text-only .kicker,
+  .story.text-only h3 {
+    text-align: center;
+  }
+  .story.text-only .prose {
+    font-size: ${rtl ? '15.2pt' : '15pt'};
+    line-height: ${rtl ? '1.98' : '1.85'};
   }
   .art-wrap {
     position: relative;

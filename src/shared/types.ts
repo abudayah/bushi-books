@@ -13,6 +13,92 @@ export type PageLayout = (typeof PAGE_LAYOUTS)[number];
 export const IMAGE_ASPECTS = ['3:4', '4:3', '3:2', '1:1'] as const;
 export type ImageAspect = (typeof IMAGE_ASPECTS)[number];
 
+export const APP_THEMES = ['classic', 'ocean', 'forest', 'sunset', 'lavender'] as const;
+export type AppTheme = (typeof APP_THEMES)[number];
+
+export const UI_LANGUAGES = ['en', 'ar'] as const;
+export type UiLanguage = (typeof UI_LANGUAGES)[number];
+
+export const MAX_CHARACTERS = 4;
+
+export const CHARACTER_ROLES = ['main', 'friend', 'family', 'pet', 'villain'] as const;
+export type CharacterRole = (typeof CHARACTER_ROLES)[number];
+
+export const CHARACTER_TYPES = ['human', 'animal', 'robot', 'fantasy', 'custom'] as const;
+export type CharacterType = (typeof CHARACTER_TYPES)[number];
+
+export const PERSONALITY_TRAITS = [
+  'brave',
+  'funny',
+  'shy',
+  'curious',
+  'adventurous',
+  'kind',
+  'clever',
+  'gentle',
+] as const;
+export type PersonalityTrait = (typeof PERSONALITY_TRAITS)[number];
+
+export interface StoryCharacter {
+  id: string;
+  name: string;
+  role: CharacterRole;
+  type: CharacterType;
+  customType?: string;
+  appearance: string;
+  personality: string[];
+}
+
+export const STORY_SETTINGS = [
+  'enchanted-forest',
+  'underwater-kingdom',
+  'outer-space',
+  'dinosaur-island',
+  'magical-school',
+  'desert-adventure',
+  'futuristic-city',
+  'custom',
+  'bushi-decides',
+] as const;
+export type StorySetting = (typeof STORY_SETTINGS)[number];
+
+export const STORY_PLOTS = [
+  'exciting-adventure',
+  'solving-mystery',
+  'hidden-treasure',
+  'rescuing-someone',
+  'making-friend',
+  'magical-power',
+  'going-on-journey',
+  'surprise-adventure',
+  'bushi-decides',
+] as const;
+export type StoryPlot = (typeof STORY_PLOTS)[number];
+
+export const ILLUSTRATION_FREQUENCIES = [
+  'every-page',
+  'every-2-3-pages',
+  'cover-only',
+  'bushi-decides',
+] as const;
+export type IllustrationFrequency = (typeof ILLUSTRATION_FREQUENCIES)[number];
+
+export const BOOK_LAYOUT_CHOICES = [
+  'picture-book',
+  'text-and-picture',
+  'comic-book',
+  'chapter-book',
+  'surprise-me',
+] as const;
+export type PageLayoutChoice = (typeof BOOK_LAYOUT_CHOICES)[number];
+export type BookLayoutChoice = PageLayoutChoice;
+
+export type ResolvedPageLayout = Exclude<PageLayoutChoice, 'surprise-me'>;
+export type ResolvedIllustrationFrequency = Exclude<IllustrationFrequency, 'bushi-decides'>;
+
+export const COMIC_PANEL_COUNTS = [2, 3, 4] as const;
+export type ComicPanelCount = (typeof COMIC_PANEL_COUNTS)[number];
+
 export const GENRES = [
   'adventure',
   'bedtime',
@@ -129,6 +215,10 @@ export interface AppConfig {
   limits: Limits;
   /** Dad-only live telemetry; PIN-gated, off by default so kids never see it. */
   debugMode: boolean;
+  /** Application UI theme (independent of per-book configuration). */
+  theme: AppTheme;
+  /** Application UI language (independent of per-book story language). */
+  uiLanguage: UiLanguage;
 }
 
 /** Config shape handed to the renderer: never contains the PIN hash or raw keys. */
@@ -207,6 +297,14 @@ export interface Book {
   pages: BookPage[];
   modelsUsed: Partial<Record<RouteTask, string>>;
   warnings: string[];
+  /** Optional creative builder configuration (preserved for backwards compatibility with older books). */
+  characters?: StoryCharacter[];
+  setting?: StorySetting;
+  customSetting?: string;
+  plot?: StoryPlot;
+  illustrationFrequency?: IllustrationFrequency;
+  pageLayout?: PageLayoutChoice;
+  comicPanelCount?: ComicPanelCount;
 }
 
 export interface BookSummary {
@@ -238,6 +336,13 @@ export interface GenerateRequest {
   language: BookLanguage;
   pageCount: number;
   age: number;
+  characters?: StoryCharacter[];
+  setting?: StorySetting;
+  customSetting?: string;
+  plot?: StoryPlot;
+  illustrationFrequency?: IllustrationFrequency;
+  pageLayout?: PageLayoutChoice;
+  comicPanelCount?: ComicPanelCount;
 }
 
 export type GenerationPhase =

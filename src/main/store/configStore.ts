@@ -1,8 +1,9 @@
 import { join } from 'node:path';
 import { DEFAULT_BASE_URL } from '../../shared/catalog';
 import { HARD_MAX_PAGES, MIN_PAGES } from '../../shared/limits';
+import { normalizeTheme, normalizeUiLanguage } from '../../shared/themes';
 import type { ApiConfig, AppConfig, Limits, SafeConfig } from '../../shared/types';
-import type { ApiConfigPatch, ConfigPatch } from '../../shared/ipc';
+import type { ApiConfigPatch, AppPreferencesPatch, ConfigPatch } from '../../shared/ipc';
 import { createDefaultPin } from '../security/pin';
 import { readJson, writeJson } from './json';
 
@@ -49,6 +50,8 @@ export function defaultConfig(): AppConfig {
     api: normalizeApi({}),
     limits: { maxPages: HARD_MAX_PAGES, dailyBookLimit: null },
     debugMode: false,
+    theme: 'classic',
+    uiLanguage: 'en',
   };
 }
 
@@ -64,6 +67,8 @@ export function normalizeConfig(input: unknown): AppConfig {
     api: normalizeApi(raw.api),
     limits: normalizeLimits(raw.limits),
     debugMode: raw.debugMode === true,
+    theme: normalizeTheme(raw.theme),
+    uiLanguage: normalizeUiLanguage(raw.uiLanguage),
   };
 }
 
@@ -131,6 +136,17 @@ export class ConfigStore {
       api: patch.api ? this.applyApiPatch(current.api, patch.api) : current.api,
       limits: patch.limits ? normalizeLimits(patch.limits) : current.limits,
       debugMode: patch.debugMode !== undefined ? patch.debugMode === true : current.debugMode,
+      theme: patch.theme !== undefined ? normalizeTheme(patch.theme) : current.theme,
+      uiLanguage: patch.uiLanguage !== undefined ? normalizeUiLanguage(patch.uiLanguage) : current.uiLanguage,
+    });
+  }
+
+  updatePreferences(patch: AppPreferencesPatch): AppConfig {
+    const current = this.load();
+    return this.save({
+      ...current,
+      theme: patch.theme !== undefined ? normalizeTheme(patch.theme) : current.theme,
+      uiLanguage: patch.uiLanguage !== undefined ? normalizeUiLanguage(patch.uiLanguage) : current.uiLanguage,
     });
   }
 }

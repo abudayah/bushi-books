@@ -1,5 +1,6 @@
 import type {
   AppInfo,
+  AppTheme,
   Book,
   BookLanguage,
   BookSummary,
@@ -13,6 +14,7 @@ import type {
   Profile,
   RuntimeInfo,
   SafeConfig,
+  UiLanguage,
   UpdateStatus,
 } from './types';
 
@@ -24,10 +26,17 @@ export interface ApiConfigPatch {
   timeoutMs?: number;
 }
 
+export interface AppPreferencesPatch {
+  theme?: AppTheme;
+  uiLanguage?: UiLanguage;
+}
+
 export interface ConfigPatch {
   api?: ApiConfigPatch;
   limits?: Limits;
   debugMode?: boolean;
+  theme?: AppTheme;
+  uiLanguage?: UiLanguage;
 }
 
 export interface UnlockResult {
@@ -62,6 +71,7 @@ export interface IpcMap {
   'config:get': { req: void; res: SafeConfig };
   'config:runtimeInfo': { req: void; res: RuntimeInfo };
   'config:update': { req: { token: string; patch: ConfigPatch }; res: SafeConfig };
+  'config:setPreferences': { req: AppPreferencesPatch; res: SafeConfig };
   'config:test': { req: { token: string; api?: ApiConfigPatch }; res: ConnectionTestResult };
 
   'library:list': { req: { profileId?: string | null; search?: string } | void; res: BookSummary[] };

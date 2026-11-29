@@ -1,6 +1,12 @@
 import type { CSSProperties } from 'react';
+import {
+  resolveIllustrationFrequency,
+  resolvePageLayout,
+  shouldIllustratePage,
+} from '../../shared/creative';
 import { chapterNumberForPage, defaultPageLayout, formatLabel, formatPageCount } from '../../shared/limits';
 import { genreLabel, type Book, type BookPage, type Panel } from '../../shared/types';
+import { useI18n } from '../i18n';
 import { imageUrl } from '../lib/api';
 
 export type Sheet = { kind: 'cover' } | { kind: 'title' } | { kind: 'page'; page: BookPage };
@@ -30,7 +36,17 @@ function StoryText({ text, rtl, className = '' }: { text: string; rtl: boolean; 
   return <p className={`story-text page-prose ${rtl ? 'arabic text-right' : ''} ${className}`}>{text}</p>;
 }
 
-function Illustration({ book, page, className = '' }: { book: Book; page: BookPage; className?: string }) {
+function Illustration({
+  book,
+  page,
+  pendingLabel,
+  className = '',
+}: {
+  book: Book;
+  page: BookPage;
+  pendingLabel: string;
+  className?: string;
+}) {
   const src = imageUrl(book.id, page.image);
   return (
     <div className={`page-art-frame ${className}`}>
@@ -42,15 +58,16 @@ function Illustration({ book, page, className = '' }: { book: Book; page: BookPa
           draggable={false}
         />
       ) : (
-        <div className="page-art-missing">Illustration coming soon</div>
+        <div className="page-art-missing">{pendingLabel}</div>
       )}
     </div>
   );
 }
 
 function ComicDeck({ panels, rtl, dark }: { panels: Panel[]; rtl: boolean; dark: boolean }) {
+  const deckGrid = panels.length === 2 || panels.length === 4 ? 'comic-deck-two' : '';
   return (
-    <div className={`comic-deck ${panels.length === 2 ? 'comic-deck-two' : ''} ${dark ? 'comic-deck-cozy' : ''}`} dir={rtl ? 'rtl' : 'ltr'}>
+    <div className={`comic-deck ${deckGrid} ${dark ? 'comic-deck-cozy' : ''}`} dir={rtl ? 'rtl' : 'ltr'}>
       {panels.map((panel, index) => (
         <div key={index} className="comic-card">
           <div className="comic-card-head">
@@ -103,6 +120,7 @@ function PageCopy({
 }
 
 export function BookSheet({ book, sheet, theme, fontScale }: Props) {
+  const { t } = useI18n();
   const rtl = book.language === 'ar';
   const dark = theme === 'cozy';
   const paperClass = dark ? 'paper-cozy' : 'paper';
@@ -168,6 +186,15 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
 
   const page = sheet.page;
   const layout = defaultPageLayout(book, page);
+  const src = imageUrl(book.id, page.image);
+  const resolvedBookLayout = resolvePageLayout(book.pageLayout, book.format, book.age, book.genre);
+  const resolvedFreq = resolveIllustrationFrequency(book.illustrationFrequency, resolvedBookLayout);
+  const awaitingArt =
+    !src &&
+    book.status === 'generating' &&
+    shouldIllustratePage(page.index, book.pageCount, resolvedFreq);
+  const hasArtOrPending = Boolean(src) || awaitingArt;
+  const pendingLabel = t('reader.illustrationPending');
   const scaleStyle = { '--page-scale': fontScale } as CSSProperties;
   const footer = (
     <div className={`reading-footer ${dark ? 'text-night-line' : 'text-ink-muted'}`} dir={rtl ? 'rtl' : 'ltr'}>
@@ -178,6 +205,36 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
     </div>
   );
 
+  // Clean text-only page when illustration frequency skipped this page (zero broken placeholder box)
+  if (!hasArtOrPending && layout !== 'comic-strip') {
+    const chapterNum = chapterNumberForPage(book, page);
+    return (
+      <div className={`sheet-host reading-page ${paperClass}`} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
+        <div className="text-only-page">
+          <div className="text-only-body">
+            {page.index === 1 || layout === 'chapter-opener' ? (
+              <div className={`reading-kicker text-center ${dark ? 'text-night-line' : 'text-purple-dark'}`}>
+                {rtl ? `الفصل ${chapterNum}` : `Chapter ${chapterNum}`}
+              </div>
+            ) : null}
+            {page.title ? (
+              <h3
+                className={`story-text reading-heading text-center ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic' : ''}`}
+              >
+                <bdi>{page.title}</bdi>
+              </h3>
+            ) : null}
+            <div className="chapter-rule">
+              <span>✦</span>
+            </div>
+            <PageCopy page={page} rtl={rtl} dark={dark} dropCap={page.index === 1 || layout === 'chapter-opener'} />
+          </div>
+        </div>
+        {footer}
+      </div>
+    );
+  }
+
   if (layout === 'comic-strip') {
     return (
       <div className={`sheet-host reading-page layout-comic-strip ${paperClass}`} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
@@ -187,7 +244,9 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
               <bdi>{page.title}</bdi>
             </h3>
           ) : null}
-          <Illustration book={book} page={page} className="comic-art-frame" />
+          {hasArtOrPending ? (
+            <Illustration book={book} page={page} pendingLabel={pendingLabel} className="comic-art-frame" />
+          ) : null}
           <div className="comic-body-area">
             {page.panels.length > 0 ? (
               <ComicDeck panels={page.panels} rtl={rtl} dark={dark} />
@@ -203,12 +262,38 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
     );
   }
 
+  if (resolvedBookLayout === 'picture-book' && !page.layout) {
+    const paragraphs = splitParagraphs(page.text);
+    return (
+      <div className={`sheet-host reading-page ${paperClass}`} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
+        <div className="picture-book-page">
+          <div className="picture-book-art">
+            <Illustration book={book} page={page} pendingLabel={pendingLabel} />
+          </div>
+          <div className="picture-book-copy">
+            {page.title ? (
+              <h3 className={`story-text page-title font-bold ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic' : ''}`}>
+                <bdi>{page.title}</bdi>
+              </h3>
+            ) : null}
+            <div className="mt-1 space-y-1">
+              {paragraphs.map((para, idx) => (
+                <StoryText key={idx} text={para} rtl={rtl} className="text-center" />
+              ))}
+            </div>
+          </div>
+        </div>
+        {footer}
+      </div>
+    );
+  }
+
   if (layout === 'chapter-opener') {
     const chapterNum = chapterNumberForPage(book, page);
     return (
       <div className={`sheet-host reading-page layout-chapter-opener ${paperClass}`} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
         <div className="chapter-opener-inner">
-          <Illustration book={book} page={page} className="chapter-art-frame" />
+          <Illustration book={book} page={page} pendingLabel={pendingLabel} className="chapter-art-frame" />
           <div className="chapter-copy">
             <div className={`reading-kicker ${dark ? 'text-night-line' : 'text-purple-dark'}`}>
               {rtl ? `الفصل ${chapterNum}` : `Chapter ${chapterNum}`}
@@ -233,7 +318,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
     return (
       <div className={`sheet-host reading-page layout-top-banner ${paperClass}`} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
         <div className="top-banner-inner">
-          <Illustration book={book} page={page} className="banner-art-frame" />
+          <Illustration book={book} page={page} pendingLabel={pendingLabel} className="banner-art-frame" />
           <div className="banner-copy">
             {page.title ? (
               <h3 className={`story-text reading-heading ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic' : ''}`}>
@@ -256,7 +341,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
   return (
     <div className={`sheet-host reading-page layout-${layout} ${paperClass}`} style={scaleStyle}>
       <div className={`split-inner ${isRight ? 'split-image-right' : 'split-image-left'}`} dir="ltr">
-        <Illustration book={book} page={page} className="split-art-frame" />
+        <Illustration book={book} page={page} pendingLabel={pendingLabel} className="split-art-frame" />
         <div className="split-copy" dir={rtl ? 'rtl' : 'ltr'}>
           {page.title ? (
             <h3 className={`story-text reading-heading ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic' : ''}`}>

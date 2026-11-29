@@ -16,8 +16,12 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function formatDate(iso: string): string {
+export function formatDate(iso: string, lang: 'en' | 'ar' = 'en'): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return date.toLocaleDateString(lang === 'ar' ? 'ar-SA' : undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
 }

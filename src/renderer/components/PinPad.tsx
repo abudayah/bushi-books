@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useI18n } from '../i18n';
 
 interface Props {
   busy?: boolean;
@@ -9,6 +10,7 @@ interface Props {
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back'];
 
 export function PinPad({ busy, error, onSubmit }: Props) {
+  const { t } = useI18n();
   const [pin, setPin] = useState('');
 
   useEffect(() => {
@@ -39,13 +41,13 @@ export function PinPad({ busy, error, onSubmit }: Props) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-xs">
+    <div className="mx-auto w-full max-w-xs" dir="ltr">
       <div className="mb-5 flex justify-center gap-3">
         {[0, 1, 2, 3].map((index) => (
           <div
             key={index}
             className={`h-14 w-12 rounded-2xl border-2 border-ink text-center text-3xl leading-[3.2rem] transition ${
-              pin.length > index ? 'bg-gold text-ink shadow-[0_3px_0_#2D1B4E]' : 'bg-surface text-ink-muted'
+              pin.length > index ? 'bg-gold text-ink shadow-ink-sm' : 'bg-surface text-ink-muted'
             }`}
           >
             {pin.length > index ? '•' : ''}
@@ -61,12 +63,12 @@ export function PinPad({ busy, error, onSubmit }: Props) {
             onClick={() => press(key)}
             className={`btn btn-ghost py-3.5 text-xl ${key === 'clear' || key === 'back' ? 'text-sm' : ''}`}
           >
-            {key === 'clear' ? 'Clear' : key === 'back' ? '⌫' : key}
+            {key === 'clear' ? t('common.clear') : key === 'back' ? '⌫' : key}
           </button>
         ))}
       </div>
       <p className={`mt-4 min-h-5 text-center text-sm font-semibold ${error ? 'text-[#BE123C]' : 'text-ink-muted'}`}>
-        {error || 'Dad’s settings are PIN protected.'}
+        {error || t('settings.pinProtected')}
       </p>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { DebugLogEntry, GenerationPhase, GenerationProgress, RouteTask } from '../../shared/types';
+import { useI18n, type TranslationKey } from '../i18n';
 import { imageUrl } from '../lib/api';
 import { useApp } from '../state/AppContext';
 
@@ -11,24 +12,15 @@ interface Props {
   onDismiss: () => void;
 }
 
-const PHASE_LABEL: Record<string, string> = {
-  queued: 'Getting ready',
-  outline: 'Imagining the story',
-  story: 'Writing the pages',
-  cover: 'Painting the cover',
-  page: 'Illustrating',
-  done: 'All done',
-  cancelled: 'Stopped',
-  error: 'Something went wrong',
-};
-
 export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss }: Props) {
   const { config } = useApp();
+  const { t, isRtl } = useI18n();
   const finished = progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error';
   const book = progress.book;
   const cover = book ? imageUrl(book.id, book.cover) : null;
   const lastPage = book?.pages.filter((page) => page.image.file).slice(-1)[0];
   const preview = book && lastPage ? imageUrl(book.id, lastPage.image) : cover;
+  const backArrow = isRtl ? '→' : '←';
 
   return (
     <div className="fade-in mx-auto flex max-w-3xl flex-col items-center gap-6 py-6 text-center">
@@ -36,22 +28,16 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss }
         <img
           src="./icon.png"
           alt="Bushi"
-          className={`h-28 w-28 rounded-3xl border-2 border-ink shadow-[0_4px_0_#2D1B4E] ${finished ? '' : 'bounce-soft'}`}
+          className={`h-28 w-28 rounded-3xl border-2 border-ink shadow-ink-md ${finished ? '' : 'bounce-soft'}`}
         />
         {!finished ? (
-          <span className="sparkle-float absolute -right-3 -top-3 text-2xl">✨</span>
+          <span className="sparkle-float absolute -end-3 -top-3 text-2xl">✨</span>
         ) : null}
       </div>
 
       <div>
         <h1 className="text-2xl font-extrabold text-ink">
-          {progress.phase === 'done'
-            ? 'Your book is ready!'
-            : progress.phase === 'cancelled'
-              ? 'Stopped — everything made so far is saved'
-              : progress.phase === 'error'
-                ? 'The magic hiccupped'
-                : PHASE_LABEL[progress.phase]}
+          {t(`progress.phase.${progress.phase}` as TranslationKey)}
         </h1>
         <p className="mt-2 min-h-6 max-w-xl text-sm font-semibold text-ink-muted">{progress.message}</p>
       </div>
@@ -66,7 +52,7 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss }
         <div className="mt-2 flex justify-between text-xs font-semibold text-ink-muted">
           <span>{progress.percent}%</span>
           <span>
-            {book ? `${book.pages.length}/${book.pageCount} pages` : ''}
+            {book ? t('progress.pagesCount', { done: book.pages.length, total: book.pageCount }) : ''}
           </span>
         </div>
       </div>
@@ -75,17 +61,17 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss }
         <div className="card overflow-hidden p-3">
           <img
             src={preview}
-            alt="Latest artwork"
+            alt={t('progress.latestArtAlt')}
             className="mx-auto max-h-60 max-w-full rounded-xl border-2 border-ink bg-cream object-contain"
           />
-          <p className="mt-2 text-xs font-semibold text-ink-muted">Fresh off the easel</p>
+          <p className="mt-2 text-xs font-semibold text-ink-muted">{t('progress.freshArt')}</p>
         </div>
       ) : null}
 
       {book && book.warnings.length > 0 ? (
-        <details className="w-full max-w-xl rounded-2xl border-2 border-ink bg-cream px-4 py-3 text-left">
+        <details className="w-full max-w-xl rounded-2xl border-2 border-ink bg-cream px-4 py-3 text-start">
           <summary className="cursor-pointer text-sm font-bold text-ink">
-            {book.warnings.length} note{book.warnings.length === 1 ? '' : 's'} from Bushi
+            {t('progress.notesFromBushi', { count: book.warnings.length })}
           </summary>
           <ul className="mt-2 space-y-1 text-xs text-ink-muted">
             {book.warnings.slice(-8).map((warning, index) => (
@@ -95,25 +81,25 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss }
         </details>
       ) : null}
 
-      <div className="flex gap-3">
+      <div className="flex flex-wrap justify-center gap-3">
         {finished ? (
           <>
             <button className="btn btn-ghost" onClick={onDismiss}>
-              Back to bookshelf
+              {t('progress.backToShelf')}
             </button>
             {book && book.pages.length > 0 ? (
               <button className="btn btn-gold" onClick={() => onOpen(book.id)}>
-                📖 Read my book
+                {t('progress.readBook')}
               </button>
             ) : null}
           </>
         ) : (
           <>
             <button className="btn btn-ghost" onClick={onBack}>
-              ← Back to bookshelf
+              {backArrow} {t('progress.backToShelf')}
             </button>
             <button className="btn btn-danger" onClick={onCancel}>
-              Stop (keep what’s made)
+              {t('progress.stopKeep')}
             </button>
           </>
         )}
@@ -124,11 +110,11 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss }
   );
 }
 
-const MODEL_TASKS: { task: RouteTask; label: string; phase: GenerationPhase }[] = [
-  { task: 'outline', label: 'Outline', phase: 'outline' },
-  { task: 'story', label: 'Story', phase: 'story' },
-  { task: 'cover', label: 'Cover', phase: 'cover' },
-  { task: 'page', label: 'Pages', phase: 'page' },
+const MODEL_TASKS: { task: RouteTask; labelKey: TranslationKey; phase: GenerationPhase }[] = [
+  { task: 'outline', labelKey: 'runtime.task.outline', phase: 'outline' },
+  { task: 'story', labelKey: 'runtime.task.story', phase: 'story' },
+  { task: 'cover', labelKey: 'runtime.task.cover', phase: 'cover' },
+  { task: 'page', labelKey: 'runtime.task.page', phase: 'page' },
 ];
 
 const STATUS_STYLE: Record<DebugLogEntry['status'], string> = {
@@ -146,6 +132,7 @@ function logTime(at: string): string {
 /** Plain, non-cartoon utility log box for Dad Debug Mode. */
 function DebugPanel({ progress }: { progress: GenerationProgress }) {
   const { notify } = useApp();
+  const { t } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const entries = progress.debugLog;
   const finished = progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error';
@@ -169,25 +156,25 @@ function DebugPanel({ progress }: { progress: GenerationProgress }) {
       .join('\n');
     void navigator.clipboard
       .writeText(text)
-      .then(() => notify('Debug log copied.', 'good'))
-      .catch(() => notify('Could not copy the log.', 'bad'));
+      .then(() => notify(t('progress.logCopied'), 'good'))
+      .catch(() => notify(t('progress.logCopyFailed'), 'bad'));
   };
 
   return (
-    <div className="w-full rounded-lg border border-slate-300 bg-slate-50 p-3 text-left font-sans text-slate-800">
+    <div className="w-full rounded-lg border border-slate-300 bg-slate-50 p-3 text-start font-sans text-slate-800">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">Debug Output</span>
+        <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">{t('progress.debugOutput')}</span>
         <button
           className="rounded border border-slate-300 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
           onClick={copyLog}
           disabled={entries.length === 0}
         >
-          Copy log
+          {t('progress.copyLog')}
         </button>
       </div>
 
-      <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-mono">
-        {MODEL_TASKS.map(({ task, label, phase }) => {
+      <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[11px]">
+        {MODEL_TASKS.map(({ task, labelKey, phase }) => {
           const running = !finished && progress.phase === phase;
           const model = running ? (progress.activeModel ?? book?.modelsUsed[task] ?? null) : (book?.modelsUsed[task] ?? null);
           return (
@@ -201,8 +188,8 @@ function DebugPanel({ progress }: { progress: GenerationProgress }) {
                     : 'border-slate-200 bg-white text-slate-500'
               }`}
             >
-              <span className="font-semibold">{label}:</span>
-              <span>{running ? (model ?? 'starting…') : (model ?? '—')}</span>
+              <span className="font-semibold">{t(labelKey)}:</span>
+              <span>{running ? (model ?? t('progress.starting')) : (model ?? '—')}</span>
             </span>
           );
         })}
@@ -210,10 +197,11 @@ function DebugPanel({ progress }: { progress: GenerationProgress }) {
 
       <div
         ref={scrollRef}
-        className="mt-2 max-h-72 space-y-1.5 overflow-y-auto rounded border border-slate-200 bg-white p-2.5 font-mono text-[11px] text-slate-800"
+        dir="ltr"
+        className="mt-2 max-h-72 space-y-1.5 overflow-y-auto rounded border border-slate-200 bg-white p-2.5 text-left font-mono text-[11px] text-slate-800"
       >
         {entries.length === 0 ? (
-          <p className="text-slate-400">Waiting for debug events…</p>
+          <p className="text-slate-400">{t('progress.waitingDebug')}</p>
         ) : (
           entries.map((entry) => (
             <div key={entry.id} className="border-b border-slate-100 pb-1.5 last:border-b-0 last:pb-0">
@@ -235,7 +223,7 @@ function DebugPanel({ progress }: { progress: GenerationProgress }) {
               </div>
               {entry.detail ? (
                 <details className="mt-1">
-                  <summary className="cursor-pointer text-[10px] text-slate-500">detail</summary>
+                  <summary className="cursor-pointer text-[10px] text-slate-500">{t('progress.detail')}</summary>
                   <pre className="mt-1 whitespace-pre-wrap break-words rounded bg-slate-50 p-1.5 text-[10px] leading-relaxed text-slate-700">
                     {entry.detail}
                   </pre>

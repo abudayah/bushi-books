@@ -121,6 +121,7 @@ export function registerIpc(services: Services): void {
     session.require(req.token);
     return toSafeConfig(config.update(req.patch));
   });
+  handle('config:setPreferences', (req) => toSafeConfig(config.updatePreferences(req)));
   handle('config:test', async (req) => {
     session.require(req.token);
     const current = config.load();

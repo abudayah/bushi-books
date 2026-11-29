@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Book } from '../../shared/types';
+import { BookSheet, buildSheets, type ReaderTheme, type Sheet } from '../components/BookSheet';
+import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
 import { useApp } from '../state/AppContext';
-import { BookSheet, buildSheets, type ReaderTheme, type Sheet } from '../components/BookSheet';
 import { FullScreenReader } from './FullScreenReader';
 
 interface Props {
@@ -16,6 +17,7 @@ const FLIP_MS = 680;
 
 export function ReaderScreen({ bookId, onBack }: Props) {
   const { notify } = useApp();
+  const { t, isRtl: uiRtl } = useI18n();
   const [book, setBook] = useState<Book | null>(null);
   const [spread, setSpread] = useState(0);
   const [flip, setFlip] = useState<FlipDir | null>(null);
@@ -40,7 +42,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     try {
       const loaded = await api.invoke('library:get', { id: bookId });
       if (!loaded) {
-        notify('That book is no longer in the library.', 'bad');
+        notify(t('reader.toastNotFound'), 'bad');
         onBack();
         return;
       }
@@ -48,7 +50,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     } catch (error) {
       notify(errorMessage(error), 'bad');
     }
-  }, [bookId, notify, onBack]);
+  }, [bookId, notify, onBack, t]);
 
   useEffect(() => {
     void load();
@@ -67,14 +69,14 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     setBookmarkedSpread((current) => {
       if (current === spread) {
         window.localStorage.removeItem(bookmarkKey);
-        notify('Bookmark removed.', 'info');
+        notify(t('reader.toastBookmarkRemoved'), 'info');
         return null;
       }
       window.localStorage.setItem(bookmarkKey, String(spread));
-      notify('Bookmark saved.', 'good');
+      notify(t('reader.toastBookmarkSaved'), 'good');
       return spread;
     });
-  }, [bookmarkKey, notify, spread]);
+  }, [bookmarkKey, notify, spread, t]);
 
   useEffect(() => {
     const list = timers.current;
@@ -130,9 +132,10 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     try {
       const updated = await api.invoke('library:regenerate', { bookId, pageIndex });
       setBook(updated);
-      notify(updated.pages.find((p) => p.index === pageIndex)?.image.source === 'placeholder' || (pageIndex === null && updated.cover.source === 'placeholder')
-        ? 'Image API unavailable — a labelled placeholder was used.'
-        : 'Fresh artwork ready!', updated.cover.source === 'placeholder' ? 'info' : 'good');
+      const usedPlaceholder =
+        updated.pages.find((p) => p.index === pageIndex)?.image.source === 'placeholder' ||
+        (pageIndex === null && updated.cover.source === 'placeholder');
+      notify(usedPlaceholder ? t('reader.toastPlaceholderUsed') : t('reader.toastFreshArt'), usedPlaceholder ? 'info' : 'good');
     } catch (error) {
       notify(errorMessage(error), 'bad');
     } finally {
@@ -144,7 +147,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     setExporting(true);
     try {
       const result = await api.invoke('pdf:export', { bookId });
-      if (result.ok) notify(`Saved ${result.filePath}`, 'good');
+      if (result.ok) notify(t('library.toastSavedPdf', { path: result.filePath ?? '' }), 'good');
       else if (!result.cancelled) notify(result.message, 'bad');
     } catch (error) {
       notify(errorMessage(error), 'bad');
@@ -193,7 +196,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     aspectRatio: '1.44 / 1',
     height: '100%',
     maxWidth: '100%',
-    '--paper-bg': theme === 'cozy' ? '#1F1336' : '#FFF9EC',
+    '--paper-bg': theme === 'cozy' ? '#1F1336' : 'var(--color-cream)',
   } as CSSProperties;
 
   const sheetProps = { book, theme, fontScale };
@@ -201,24 +204,27 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   const rightAction = rtl ? backward : forward;
   const leftDisabled = flip !== null || (rtl ? spread >= totalSpreads - 1 : spread === 0);
   const rightDisabled = flip !== null || (rtl ? spread === 0 : spread >= totalSpreads - 1);
+  const backArrow = uiRtl ? '→' : '←';
 
   return (
     <div className="fade-in flex h-full flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn btn-ghost" onClick={onBack}>
-          ← Bookshelf
+          {backArrow} {t('reader.bookshelf')}
         </button>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-extrabold text-ink">{book.title}</h1>
+          <h1 className="truncate text-lg font-extrabold text-ink" dir={rtl ? 'rtl' : 'ltr'}>
+            {book.title}
+          </h1>
           <p className="text-xs font-semibold text-ink-muted">
-            Written by {book.author} · spread {spread + 1} of {totalSpreads}
+            {t('reader.spreadMeta', { author: book.author, current: spread + 1, total: totalSpreads })}
           </p>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {spread === 0 ? (
             <button
               className="btn btn-ghost px-3 py-1.5 text-sm"
-              title="Regenerate cover artwork"
+              title={t('reader.regenCoverTooltip')}
               disabled={busy}
               onClick={() => void regenerate(null)}
             >
@@ -228,32 +234,39 @@ export function ReaderScreen({ bookId, onBack }: Props) {
           <button
             className={`btn px-3 py-1.5 text-sm ${bookmarkedSpread === spread ? 'btn-gold' : 'btn-ghost'}`}
             onClick={toggleBookmark}
-            title="Bookmark this page"
+            title={t('reader.bookmarkTooltip')}
           >
-            {bookmarkedSpread === spread ? '🔖 Saved' : '🔖'}
+            {bookmarkedSpread === spread ? `🔖 ${t('reader.saved')}` : '🔖'}
           </button>
-          <button className="btn btn-ghost px-3 py-1.5 text-sm" onClick={() => setFontScale((v) => Math.max(0.8, +(v - 0.1).toFixed(2)))}>
+          <button
+            className="btn btn-ghost px-3 py-1.5 text-sm"
+            onClick={() => setFontScale((v) => Math.max(0.8, +(v - 0.1).toFixed(2)))}
+          >
             A−
           </button>
-          <button className="btn btn-ghost px-3 py-1.5 text-sm" onClick={() => setFontScale((v) => Math.min(1.6, +(v + 0.1).toFixed(2)))}>
+          <button
+            className="btn btn-ghost px-3 py-1.5 text-sm"
+            onClick={() => setFontScale((v) => Math.min(1.6, +(v + 0.1).toFixed(2)))}
+          >
             A+
           </button>
           <button
             className="btn btn-ghost px-3 py-1.5 text-sm"
             onClick={() => setTheme((value) => (value === 'paper' ? 'cozy' : 'paper'))}
           >
-            {theme === 'paper' ? '🌙 Night' : '📄 Cream'}
+            {theme === 'paper' ? `🌙 ${t('reader.night')}` : `📄 ${t('reader.cream')}`}
           </button>
           <button className="btn btn-ghost px-3 py-1.5 text-sm" onClick={() => setFullscreen(true)}>
-            ⛶ Full screen
+            ⛶ {t('reader.fullscreen')}
           </button>
           <button className="btn btn-gold px-3 py-1.5 text-sm" disabled={exporting} onClick={() => void exportPdf()}>
-            {exporting ? 'Saving…' : '⬇ PDF'}
+            {exporting ? t('reader.savingPdf') : `⬇ ${t('library.pdf')}`}
           </button>
         </div>
       </div>
 
-      <div className="book-stage flex min-h-0 flex-1 items-center justify-center">
+      {/* Physical open book spread stays dir="ltr" structurally so left/right leaves match physical geometry */}
+      <div className="book-stage flex min-h-0 flex-1 items-center justify-center" dir="ltr">
         <div className="book-shell" style={shellStyle}>
           <div className="leaf leaf-left">
             <BookSheet {...sheetProps} sheet={leftSheet} />
@@ -284,21 +297,32 @@ export function ReaderScreen({ bookId, onBack }: Props) {
         </div>
       </div>
 
-      <div className="flex items-center justify-center gap-4">
-        <button className="btn btn-ghost px-5 text-lg" disabled={leftDisabled} onClick={leftAction} aria-label="Turn page left">
+      {/* Physical page-turn bar stays dir="ltr" so ← is always on the physical left and → on the physical right */}
+      <div className="flex items-center justify-center gap-4" dir="ltr">
+        <button
+          className="btn btn-ghost px-5 text-lg"
+          disabled={leftDisabled}
+          onClick={leftAction}
+          aria-label={t('reader.turnLeft')}
+        >
           ←
         </button>
         <div className="flex gap-1.5">
           {Array.from({ length: totalSpreads }, (_, index) => (
             <button
               key={index}
-              aria-label={`Spread ${index + 1}`}
+              aria-label={t('reader.spreadAria', { n: index + 1 })}
               onClick={() => !flip && setSpread(index)}
               className={`h-2 rounded-full transition-all ${index === spread ? 'w-6 bg-gold' : 'w-2 bg-ink/20 hover:bg-purple'}`}
             />
           ))}
         </div>
-        <button className="btn btn-ghost px-5 text-lg" disabled={rightDisabled} onClick={rightAction} aria-label="Turn page right">
+        <button
+          className="btn btn-ghost px-5 text-lg"
+          disabled={rightDisabled}
+          onClick={rightAction}
+          aria-label={t('reader.turnRight')}
+        >
           →
         </button>
       </div>
@@ -307,7 +331,11 @@ export function ReaderScreen({ bookId, onBack }: Props) {
         <FullScreenReader
           book={book}
           sheets={sheets}
-          startIndex={bookmarkedSpread !== null ? Math.min(sheets.length - 1, 2 * bookmarkedSpread) : Math.min(sheets.length - 1, 2 * spread)}
+          startIndex={
+            bookmarkedSpread !== null
+              ? Math.min(sheets.length - 1, 2 * bookmarkedSpread)
+              : Math.min(sheets.length - 1, 2 * spread)
+          }
           theme={theme}
           fontScale={fontScale}
           onTheme={setTheme}

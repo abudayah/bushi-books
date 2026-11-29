@@ -1,5 +1,13 @@
 import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import {
+  normalizeCharacters,
+  normalizeComicPanelCount,
+  normalizeIllustrationFrequency,
+  normalizePageLayout,
+  normalizePlot,
+  normalizeSetting,
+} from '../../shared/creative';
 import { clampAge, clampPages, isImageAspect, isPageLayout } from '../../shared/limits';
 import { GENRES, type Book, type BookImage, type BookPage, type BookSummary, type Genre } from '../../shared/types';
 import { ensureDir, readJson, safeSegment, writeJson } from './json';
@@ -51,6 +59,13 @@ export function normalizeBook(input: unknown): Book | null {
   const pages = Array.isArray(raw.pages) ? raw.pages.map((p, i) => normalizePage(p, i + 1)) : [];
   const genre: Genre = GENRES.includes(raw.genre as Genre) ? (raw.genre as Genre) : 'adventure';
   const bible = raw.bible;
+  const characters = normalizeCharacters(raw.characters);
+  const setting = normalizeSetting(raw.setting);
+  const customSetting = typeof raw.customSetting === 'string' && raw.customSetting.trim() ? raw.customSetting.trim().slice(0, 200) : undefined;
+  const plot = normalizePlot(raw.plot);
+  const illustrationFrequency = normalizeIllustrationFrequency(raw.illustrationFrequency);
+  const pageLayout = normalizePageLayout(raw.pageLayout);
+  const comicPanelCount = normalizeComicPanelCount(raw.comicPanelCount);
   return {
     id: raw.id,
     profileId: typeof raw.profileId === 'string' ? raw.profileId : '',
@@ -90,6 +105,13 @@ export function normalizeBook(input: unknown): Book | null {
     pages,
     modelsUsed: raw.modelsUsed && typeof raw.modelsUsed === 'object' ? raw.modelsUsed : {},
     warnings: Array.isArray(raw.warnings) ? raw.warnings.filter((w): w is string => typeof w === 'string') : [],
+    ...(characters.length > 0 ? { characters } : {}),
+    ...(setting ? { setting } : {}),
+    ...(customSetting ? { customSetting } : {}),
+    ...(plot ? { plot } : {}),
+    ...(illustrationFrequency ? { illustrationFrequency } : {}),
+    ...(pageLayout ? { pageLayout } : {}),
+    ...(comicPanelCount ? { comicPanelCount } : {}),
   };
 }
 

@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import { ProfileForm, type ProfileDraft } from '../components/ProfileForm';
+import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
 import { useApp } from '../state/AppContext';
-import { ProfileForm, type ProfileDraft } from '../components/ProfileForm';
 
 export function WelcomeScreen() {
   const { refreshProfiles, setActiveProfile, notify } = useApp();
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
 
   const create = async (draft: ProfileDraft) => {
@@ -13,7 +15,7 @@ export function WelcomeScreen() {
       const profile = await api.invoke('profiles:create', draft);
       await refreshProfiles();
       await setActiveProfile(profile.id);
-      notify(`Welcome to Bushi Books, ${profile.name}!`, 'good');
+      notify(t('welcome.toast', { name: profile.name }), 'good');
     } catch (error) {
       notify(errorMessage(error), 'bad');
     } finally {
@@ -26,19 +28,16 @@ export function WelcomeScreen() {
       <img
         src="./icon.png"
         alt="Bushi"
-        className="sparkle-float h-32 w-32 rounded-[2rem] border-2 border-ink shadow-[0_5px_0_#2D1B4E]"
+        className="sparkle-float h-32 w-32 rounded-[2rem] border-2 border-ink shadow-ink-md"
       />
       <div>
         <h1 className="text-3xl font-extrabold text-ink">
-          Hi! I’m <span className="text-purple-dark">Bushi</span> 📚
+          {t('welcome.greetingPrefix')} <span className="text-purple-dark">{t('app.brandSecond')}</span> 📚
         </h1>
-        <p className="mt-2 text-ink-muted">
-          I write and illustrate brand-new storybooks just for you. Everything stays on this computer — no sign-in, no
-          internet account.
-        </p>
+        <p className="mt-2 text-ink-muted">{t('welcome.subtitle')}</p>
       </div>
-      <div className="card w-full p-6 text-left">
-        <ProfileForm submitLabel="Let’s start!" busy={busy} onSubmit={(draft) => void create(draft)} />
+      <div className="card w-full p-6 text-start">
+        <ProfileForm submitLabel={t('welcome.startButton')} busy={busy} onSubmit={(draft) => void create(draft)} />
       </div>
     </div>
   );

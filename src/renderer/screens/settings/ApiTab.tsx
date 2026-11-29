@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { REGION_PRESETS } from '../../../shared/catalog';
 import type { ConnectionTestResult, SafeConfig } from '../../../shared/types';
+import { useI18n } from '../../i18n';
 import { api, errorMessage } from '../../lib/api';
 import { useApp } from '../../state/AppContext';
 
@@ -11,6 +12,7 @@ interface Props {
 
 export function ApiTab({ token, config }: Props) {
   const { refreshConfig, notify } = useApp();
+  const { t } = useI18n();
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState(config.api.baseUrl);
   const [imageApiKey, setImageApiKey] = useState('');
@@ -33,7 +35,7 @@ export function ApiTab({ token, config }: Props) {
       await refreshConfig();
       setApiKey('');
       setImageApiKey('');
-      notify('API settings saved.', 'good');
+      notify(t('api.savedToast'), 'good');
     } catch (error) {
       notify(errorMessage(error), 'bad');
     } finally {
@@ -56,23 +58,31 @@ export function ApiTab({ token, config }: Props) {
   return (
     <div className="space-y-5">
       <div>
-        <label className="mb-1.5 block text-sm font-bold text-ink">Alibaba Token Plan API key</label>
+        <label className="mb-1.5 block text-sm font-bold text-ink">{t('api.keyLabel')}</label>
         <input
           className="field font-mono"
+          dir="ltr"
           type="password"
           autoComplete="off"
-          placeholder={config.api.hasApiKey ? `Saved (${config.api.apiKeyHint}) — type to replace` : 'sk-…'}
+          placeholder={
+            config.api.hasApiKey
+              ? t('api.keyPlaceholderSaved', { hint: config.api.apiKeyHint })
+              : 'sk-…'
+          }
           value={apiKey}
           onChange={(event) => setApiKey(event.target.value)}
         />
-        <p className="mt-1 text-xs font-semibold text-ink-muted">
-          Stored only on this computer in config.json. Never committed, never sent anywhere except Alibaba.
-        </p>
+        <p className="mt-1 text-xs font-semibold text-ink-muted">{t('api.keyHint')}</p>
       </div>
 
       <div>
-        <label className="mb-1.5 block text-sm font-bold text-ink">Base URL (OpenAI-compatible)</label>
-        <input className="field font-mono text-sm" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
+        <label className="mb-1.5 block text-sm font-bold text-ink">{t('api.baseUrlLabel')}</label>
+        <input
+          className="field font-mono text-sm"
+          dir="ltr"
+          value={baseUrl}
+          onChange={(event) => setBaseUrl(event.target.value)}
+        />
         <div className="mt-2 flex flex-wrap gap-2">
           {REGION_PRESETS.map((preset) => {
             const active = baseUrl.replace(/\/+$/, '') === preset.baseUrl;
@@ -81,7 +91,7 @@ export function ApiTab({ token, config }: Props) {
                 key={preset.id}
                 onClick={() => setBaseUrl(preset.baseUrl)}
                 className={`rounded-full border-2 border-ink px-3 py-1 text-xs font-bold transition ${
-                  active ? 'bg-gold text-ink shadow-[0_3px_0_#2D1B4E]' : 'bg-surface text-ink-muted hover:bg-subtle'
+                  active ? 'bg-gold text-ink shadow-ink-sm' : 'bg-surface text-ink-muted hover:bg-subtle'
                 }`}
               >
                 {preset.label}
@@ -89,47 +99,48 @@ export function ApiTab({ token, config }: Props) {
             );
           })}
         </div>
-        <p className="mt-1.5 text-xs font-semibold text-ink-muted">
-          Singapore is the default: it answers reliably from outside China, where Beijing times out.
-        </p>
+        <p className="mt-1.5 text-xs font-semibold text-ink-muted">{t('api.regionHint')}</p>
       </div>
 
       <div className="rounded-2xl border-2 border-ink bg-subtle p-4">
-        <p className="mb-3 text-sm font-extrabold text-ink">Optional image API override</p>
+        <p className="mb-3 text-sm font-extrabold text-ink">{t('api.imageOverrideTitle')}</p>
         <div className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-bold text-ink">Image API key (blank = reuse main key)</label>
+            <label className="mb-1.5 block text-xs font-bold text-ink">{t('api.imageKeyLabel')}</label>
             <input
               className="field font-mono"
+              dir="ltr"
               type="password"
               autoComplete="off"
-              placeholder={config.api.hasImageApiKey ? `Saved (${config.api.imageApiKeyHint})` : 'reuse main key'}
+              placeholder={
+                config.api.hasImageApiKey
+                  ? t('api.imageKeySaved', { hint: config.api.imageApiKeyHint })
+                  : t('api.imageKeyReuse')
+              }
               value={imageApiKey}
               onChange={(event) => setImageApiKey(event.target.value)}
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-xs font-bold text-ink">Image endpoint (blank = derive from Base URL)</label>
+            <label className="mb-1.5 block text-xs font-bold text-ink">{t('api.imageEndpointLabel')}</label>
             <input
               className="field font-mono text-sm"
+              dir="ltr"
               placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"
               value={imageBaseUrl}
               onChange={(event) => setImageBaseUrl(event.target.value)}
             />
-            <p className="mt-1 text-xs font-semibold text-ink-muted">
-              Alibaba image models use the synchronous multimodal-generation API. A custom non-Alibaba endpoint is
-              treated as OpenAI-compatible /images/generations.
-            </p>
+            <p className="mt-1 text-xs font-semibold text-ink-muted">{t('api.imageEndpointHint')}</p>
           </div>
         </div>
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>
-          {busy ? 'Saving…' : 'Save API settings'}
+          {busy ? t('api.savingButton') : t('api.saveButton')}
         </button>
         <button className="btn btn-gold" disabled={testing} onClick={() => void test()}>
-          {testing ? 'Testing…' : 'Test connection'}
+          {testing ? t('api.testingButton') : t('api.testButton')}
         </button>
       </div>
 
@@ -146,9 +157,11 @@ export function ApiTab({ token, config }: Props) {
           {result.models.length > 0 ? (
             <details>
               <summary className="cursor-pointer text-xs text-ink-muted">
-                {result.models.length} models reported by the endpoint
+                {t('api.modelsReported', { count: result.models.length })}
               </summary>
-              <p className="mt-2 break-words font-mono text-[11px] text-ink-muted">{result.models.join(', ')}</p>
+              <p className="mt-2 break-words font-mono text-[11px] text-ink-muted" dir="ltr">
+                {result.models.join(', ')}
+              </p>
             </details>
           ) : null}
         </div>

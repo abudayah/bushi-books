@@ -1,7 +1,23 @@
 import { useState } from 'react';
-import { VoiceInput } from '../components/VoiceInput';
-import { HARD_MAX_PAGES, MIN_PAGES } from '../../shared/limits';
-import { GENRES, GENRE_LABELS, type BookFormat, type BookLanguage, type Genre } from '../../shared/types';
+import { resolveBookFormat } from '../../shared/creative';
+import { HARD_MAX_PAGES } from '../../shared/limits';
+import type {
+  BookLanguage,
+  ComicPanelCount,
+  Genre,
+  IllustrationFrequency,
+  PageLayoutChoice,
+  StoryCharacter,
+  StoryPlot,
+  StorySetting,
+} from '../../shared/types';
+import { BookStyleStep } from '../components/wizard/BookStyleStep';
+import { CharactersStep } from '../components/wizard/CharactersStep';
+import { ReviewStep } from '../components/wizard/ReviewStep';
+import { StoryStep } from '../components/wizard/StoryStep';
+import { WizardStepper, type WizardStepIndex } from '../components/wizard/WizardStepper';
+import { WorldStep } from '../components/wizard/WorldStep';
+import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
 import { useApp } from '../state/AppContext';
 
@@ -10,40 +26,40 @@ interface Props {
   onCancel: () => void;
 }
 
-const IDEAS = [
-  'A little fox who learns to share the last date at iftar.',
-  'A glass telescope that shows the kindness people did today.',
-  'The library cat who guards a door to a glowing garden.',
-  'A young inventor in Baghdad who builds a flying water clock.',
-];
-
 export function WizardScreen({ onStarted, onCancel }: Props) {
   const { activeProfile, config, usage, notify, refreshUsage } = useApp();
+  const { t, isRtl } = useI18n();
   const maxPages = Math.min(HARD_MAX_PAGES, config?.limits.maxPages ?? HARD_MAX_PAGES);
+
+  const [step, setStep] = useState<WizardStepIndex>(0);
   const [title, setTitle] = useState('');
   const [idea, setIdea] = useState('');
-  const [format, setFormat] = useState<BookFormat>('chapter');
+  // Story language defaults to the current UI language initially, and stays 100% independent of app UI language.
+  const [language, setLanguage] = useState<BookLanguage>(config?.uiLanguage === 'ar' ? 'ar' : 'en');
   const [genre, setGenre] = useState<Genre>('adventure');
-  const [language, setLanguage] = useState<BookLanguage>('en');
   const [pageCount, setPageCount] = useState(Math.min(8, maxPages));
   const [age, setAge] = useState(activeProfile?.age ?? 7);
-  const [busy, setBusy] = useState(false);
-  const [ideaIndex, setIdeaIndex] = useState(0);
 
-  const surprise = () => {
-    setIdea(IDEAS[ideaIndex % IDEAS.length]);
-    setIdeaIndex((value) => value + 1);
-  };
+  // Creative studio options (all optional with smart defaults)
+  const [characters, setCharacters] = useState<StoryCharacter[]>([]);
+  const [setting, setSetting] = useState<StorySetting>('bushi-decides');
+  const [customSetting, setCustomSetting] = useState('');
+  const [plot, setPlot] = useState<StoryPlot>('bushi-decides');
+  const [illustrationFrequency, setIllustrationFrequency] = useState<IllustrationFrequency>('bushi-decides');
+  const [pageLayout, setPageLayout] = useState<PageLayoutChoice>('text-and-picture');
+  const [comicPanelCount, setComicPanelCount] = useState<ComicPanelCount>(3);
+  const [busy, setBusy] = useState(false);
 
   const limitReached = usage?.remaining !== null && usage?.remaining !== undefined && usage.remaining <= 0;
 
   const start = async () => {
     if (!activeProfile) {
-      notify('Pick a reader first.', 'bad');
+      notify(t('wizard.pickReaderError'), 'bad');
       return;
     }
     setBusy(true);
     try {
+      const format = resolveBookFormat(pageLayout, 'chapter', age, genre);
       const result = await api.invoke('generate:start', {
         profileId: activeProfile.id,
         title,
@@ -53,6 +69,13 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
         language,
         pageCount,
         age,
+        characters,
+        setting,
+        customSetting: setting === 'custom' ? customSetting : undefined,
+        plot,
+        illustrationFrequency,
+        pageLayout,
+        comicPanelCount: pageLayout === 'comic-book' ? comicPanelCount : undefined,
       });
       await refreshUsage();
       onStarted(result.jobId, result.bookId);
@@ -63,16 +86,28 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
     }
   };
 
+  const prevStep = () => {
+    if (step === 0) onCancel();
+    else setStep((step - 1) as WizardStepIndex);
+  };
+
+  const nextStep = () => {
+    if (step < 4) setStep((step + 1) as WizardStepIndex);
+  };
+
+  const backArrow = isRtl ? '→' : '←';
+  const nextArrow = isRtl ? '←' : '→';
+
   return (
-    <div className="fade-in mx-auto max-w-2xl space-y-4">
+    <div className="fade-in mx-auto max-w-3xl space-y-4">
       {!config?.api.hasApiKey ? (
         <div className="rounded-2xl border-2 border-ink bg-gold px-4 py-3 text-sm font-bold text-ink">
-          Dad hasn’t added the Alibaba API key yet. Ask Dad to open Settings (PIN) → API &amp; Endpoints.
+          {t('wizard.noApiBanner')}
         </div>
       ) : null}
       {limitReached ? (
         <div className="rounded-2xl border-2 border-ink bg-[#FFE4E6] px-4 py-3 text-sm font-bold text-[#BE123C]">
-          Today’s book limit is reached. Dad can raise it in Settings → Limits.
+          {t('wizard.limitBanner')}
         </div>
       ) : null}
 
@@ -81,159 +116,114 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
           <img
             src="./icon.png"
             alt="Bushi"
-            className="h-14 w-14 rounded-2xl border-2 border-ink shadow-[0_3px_0_#2D1B4E]"
+            className="h-14 w-14 rounded-2xl border-2 border-ink shadow-ink-sm"
           />
-          <div>
-            <h1 className="text-2xl font-extrabold text-ink">Let’s make a book!</h1>
-            <p className="text-sm text-ink-muted">Bushi picks the best models automatically — you just choose the story.</p>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-2xl font-extrabold text-ink">{t('wizard.title')}</h1>
+            <p className="text-sm text-ink-muted">{t('wizard.subtitle')}</p>
           </div>
         </div>
 
-        <div>
-          <label className="mb-1.5 block text-sm font-bold text-ink">Book title <span className="font-medium text-ink-muted">(optional)</span></label>
-          <input
-            className="field text-lg"
-            placeholder="Leave blank and let Bushi dream up a title"
-            value={title}
-            maxLength={90}
-            autoFocus
-            onChange={(event) => setTitle(event.target.value)}
-          />
-          <p className="mt-1 text-xs text-ink-muted">Bushi can invent a title for you, too.</p>
-        </div>
+        <WizardStepper step={step} onSelect={setStep} characterCount={characters.length} />
 
-        <div>
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <label className="text-sm font-bold text-ink">
-              Story idea <span className="font-medium text-ink-muted">(optional)</span>
-            </label>
-            <button type="button" className="chip chip-gold cursor-pointer" onClick={surprise}>
-              ✨ Surprise me
-            </button>
-          </div>
-          <p className="mb-2 text-sm text-ink-muted">Tell Bushi what you would like to happen in your story.</p>
-          <VoiceInput
-            language={language}
-            disabled={!config?.api.hasApiKey}
-            onTranscript={(transcript) => setIdea((current) => ((current.trim() ? current.trim() + ' ' : '') + transcript).slice(0, 400))}
-          />
-          <textarea
-            className="field mt-3 min-h-24 resize-y"
-            placeholder="Talk to Bushi or type your idea here. You can mix both!"
-            value={idea}
-            maxLength={400}
-            onChange={(event) => setIdea(event.target.value)}
-          />
-          <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-            Ask a grown-up before using the microphone. Your recording is sent to Alibaba Cloud for transcription and is not saved by Bushi. You can edit the words before creating your book.
-          </p>
-        </div>
-
-        <div className="grid gap-5 sm:grid-cols-2">
-          <div>
-            <label className="mb-2 block text-sm font-bold text-ink">Format</label>
-            <div className="grid grid-cols-2 gap-2">
-              {(
-                [
-                  { value: 'chapter', label: 'Chapter Book', emoji: '📖' },
-                  { value: 'graphic', label: 'Graphic Novel', emoji: '💬' },
-                ] as const
-              ).map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setFormat(option.value)}
-                  className={`tile p-3 text-center ${format === option.value ? 'tile-selected' : ''}`}
-                >
-                  <span className="block text-2xl">{option.emoji}</span>
-                  <span className="mt-1 block text-xs font-extrabold">{option.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-2 block text-sm font-bold text-ink">Language</label>
-            <div className="grid grid-cols-2 gap-2">
-              {(
-                [
-                  { value: 'en', label: 'English', hint: 'Left → right' },
-                  { value: 'ar', label: 'العربية', hint: 'Right → left' },
-                ] as const
-              ).map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setLanguage(option.value)}
-                  className={`tile p-3 text-center ${language === option.value ? 'tile-selected' : ''}`}
-                >
-                  <span className="block text-lg font-extrabold">{option.label}</span>
-                  <span className="mt-0.5 block text-[11px] font-semibold text-ink-muted">{option.hint}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div>
-          <label className="mb-1.5 block text-sm font-bold text-ink">Genre</label>
-          <select className="field" value={genre} onChange={(event) => setGenre(event.target.value as Genre)}>
-            {GENRES.map((option) => (
-              <option key={option} value={option}>
-                {GENRE_LABELS[option]}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="grid gap-5 sm:grid-cols-2">
-          <div>
-            <label className="mb-1.5 block text-sm font-bold text-ink">
-              Pages <span className="text-purple-dark">{pageCount}</span>
-            </label>
-            <input
-              type="range"
-              min={MIN_PAGES}
-              max={maxPages}
-              value={pageCount}
-              className="w-full accent-[#8B5CF6]"
-              onChange={(event) => setPageCount(Number(event.target.value))}
+        <div className="pt-1">
+          {step === 0 ? (
+            <StoryStep
+              title={title}
+              idea={idea}
+              language={language}
+              genre={genre}
+              pageCount={pageCount}
+              maxPages={maxPages}
+              age={age}
+              hasApiKey={Boolean(config?.api.hasApiKey)}
+              onTitleChange={setTitle}
+              onIdeaChange={setIdea}
+              onLanguageChange={setLanguage}
+              onGenreChange={setGenre}
+              onPageCountChange={setPageCount}
+              onAgeChange={setAge}
             />
-            <div className="mt-1 flex justify-between text-xs font-semibold text-ink-muted">
-              <span>{MIN_PAGES}</span>
-              <span>{maxPages} max</span>
-            </div>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-bold text-ink">
-              Reader age <span className="text-purple-dark">{age}</span>
-            </label>
-            <input
-              type="range"
-              min={1}
-              max={12}
-              value={age}
-              className="w-full accent-[#8B5CF6]"
-              onChange={(event) => setAge(Number(event.target.value))}
+          ) : step === 1 ? (
+            <CharactersStep
+              characters={characters}
+              storyLanguage={language}
+              hasApiKey={Boolean(config?.api.hasApiKey)}
+              onChange={setCharacters}
             />
-            <div className="mt-1 flex justify-between text-xs font-semibold text-ink-muted">
-              <span>1</span>
-              <span>12</span>
-            </div>
-          </div>
+          ) : step === 2 ? (
+            <WorldStep
+              setting={setting}
+              customSetting={customSetting}
+              plot={plot}
+              storyLanguage={language}
+              hasApiKey={Boolean(config?.api.hasApiKey)}
+              onSettingChange={setSetting}
+              onCustomSettingChange={setCustomSetting}
+              onPlotChange={setPlot}
+            />
+          ) : step === 3 ? (
+            <BookStyleStep
+              illustrationFrequency={illustrationFrequency}
+              pageLayout={pageLayout}
+              comicPanelCount={comicPanelCount}
+              onFrequencyChange={setIllustrationFrequency}
+              onLayoutChange={setPageLayout}
+              onPanelCountChange={setComicPanelCount}
+            />
+          ) : (
+            <ReviewStep
+              title={title}
+              idea={idea}
+              language={language}
+              genre={genre}
+              pageCount={pageCount}
+              age={age}
+              characters={characters}
+              setting={setting}
+              customSetting={customSetting}
+              plot={plot}
+              illustrationFrequency={illustrationFrequency}
+              pageLayout={pageLayout}
+              comicPanelCount={comicPanelCount}
+              onJump={setStep}
+            />
+          )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t-2 border-subtle pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-subtle pt-4">
           <p className="text-sm text-ink-muted">
-            Written by <span className="font-extrabold text-ink">{activeProfile?.name ?? '—'}</span>
+            {t('wizard.writtenBy')}{' '}
+            <span className="font-extrabold text-ink">{activeProfile?.name ?? '—'}</span>
           </p>
-          <div className="flex gap-2">
-            <button className="btn btn-ghost" onClick={onCancel} disabled={busy}>
-              Back
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn btn-ghost" onClick={prevStep} disabled={busy}>
+              {backArrow} {t('common.back')}
             </button>
-            <button className="btn btn-gold" disabled={busy || limitReached} onClick={() => void start()}>
-              {busy ? 'Starting…' : '✨ Create my book'}
-            </button>
+            {step < 4 ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy || limitReached}
+                  onClick={() => void start()}
+                >
+                  {t('wizard.quickCreate')}
+                </button>
+                <button type="button" className="btn btn-primary" onClick={nextStep} disabled={busy}>
+                  {t('common.next')} {nextArrow}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-gold"
+                disabled={busy || limitReached}
+                onClick={() => void start()}
+              >
+                {busy ? t('wizard.starting') : t('wizard.createBook')}
+              </button>
+            )}
           </div>
         </div>
       </div>

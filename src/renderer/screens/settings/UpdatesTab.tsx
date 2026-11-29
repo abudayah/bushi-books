@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { UpdateStatus } from '../../../shared/types';
+import { useI18n } from '../../i18n';
 import { api, errorMessage } from '../../lib/api';
 import { useApp } from '../../state/AppContext';
 
 export function UpdatesTab() {
   const { info, notify } = useApp();
+  const { t } = useI18n();
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -51,10 +53,14 @@ export function UpdatesTab() {
   return (
     <div className="space-y-5">
       <div className="rounded-2xl border-2 border-ink bg-subtle p-4">
-        <p className="text-sm font-extrabold text-ink">Bushi Books {status?.currentVersion ?? info?.version ?? '1.0.0'}</p>
-        <p className={`mt-1 text-sm font-semibold ${tone}`}>{status?.message ?? 'Checking…'}</p>
+        <p className="text-sm font-extrabold text-ink">
+          Bushi Books {status?.currentVersion ?? info?.version ?? '1.0.0'}
+        </p>
+        <p className={`mt-1 text-sm font-semibold ${tone}`}>{status?.message ?? t('updates.checking')}</p>
         {status?.newVersion ? (
-          <p className="mt-1 text-xs font-semibold text-ink-muted">New version available: {status.newVersion}</p>
+          <p className="mt-1 text-xs font-semibold text-ink-muted">
+            {t('updates.newVersion', { version: status.newVersion })}
+          </p>
         ) : null}
         {status?.state === 'downloading' ? (
           <div className="mt-3 h-2 w-full overflow-hidden rounded-full border-2 border-ink bg-surface">
@@ -64,28 +70,30 @@ export function UpdatesTab() {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <button className="btn btn-primary" disabled={busy || status?.state === 'checking'} onClick={() => void check()}>
-          {busy || status?.state === 'checking' ? 'Checking…' : 'Check for updates'}
+        <button
+          className="btn btn-primary"
+          disabled={busy || status?.state === 'checking'}
+          onClick={() => void check()}
+        >
+          {busy || status?.state === 'checking' ? t('updates.checking') : t('updates.checkButton')}
         </button>
         {status?.state === 'ready' ? (
           <button className="btn btn-gold" onClick={() => void install()}>
-            Restart &amp; install
+            {t('app.updateRestart')}
           </button>
         ) : status?.state === 'available' && api.platform === 'darwin' ? (
           <button className="btn btn-gold" onClick={() => void openRelease()}>
-            Download {status.newVersion ? `v${status.newVersion}` : 'update'}
+            {t('app.updateDownload', {
+              version: status.newVersion ? `v${status.newVersion}` : t('app.updateFallback'),
+            })}
           </button>
         ) : null}
         <button className="btn btn-ghost" onClick={() => void openRelease()}>
-          Open GitHub Releases
+          {t('updates.openReleases')}
         </button>
       </div>
 
-      <p className="text-xs font-semibold text-ink-muted">
-        Updates come from <span className="font-mono">abudayah/bushi-books</span> GitHub Releases. Skills, steering
-        commands, MCP configuration and the smart model routing all ship inside those releases. If an unsigned macOS
-        build cannot install itself, use “Open GitHub Releases” to download the new .dmg.
-      </p>
+      <p className="text-xs font-semibold text-ink-muted">{t('updates.hint')}</p>
     </div>
   );
 }

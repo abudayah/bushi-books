@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BookLanguage } from '../../shared/types';
+import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
 
 interface Props {
   language: BookLanguage;
   onTranscript: (text: string) => void;
   disabled?: boolean;
+  compact?: boolean;
 }
 
 type VoiceStatus = 'idle' | 'recording' | 'transcribing';
@@ -28,7 +30,8 @@ function toDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-export function VoiceInput({ language, onTranscript, disabled = false }: Props) {
+export function VoiceInput({ language, onTranscript, disabled = false, compact = false }: Props) {
+  const { t } = useI18n();
   const [status, setStatus] = useState<VoiceStatus>('idle');
   const [message, setMessage] = useState('');
   const streamRef = useRef<MediaStream | null>(null);
@@ -51,25 +54,25 @@ export function VoiceInput({ language, onTranscript, disabled = false }: Props) 
     if (disposedRef.current) return;
     if (blob.size === 0) {
       setStatus('idle');
-      setMessage('I didn’t hear anything. Try again or type your idea.');
+      setMessage(t('voice.emptyRecording'));
       return;
     }
     if (blob.size > MAX_AUDIO_BYTES) {
       setStatus('idle');
-      setMessage('That recording is a little too large. Please try a shorter one.');
+      setMessage(t('voice.tooLarge'));
       return;
     }
 
     setStatus('transcribing');
-    setMessage('Bushi is listening to your words…');
+    setMessage(t('voice.listeningWords'));
     try {
       const audioData = await toDataUrl(blob);
       if (disposedRef.current) return;
       const result = await api.invoke('voice:transcribe', { audioData, language });
       if (disposedRef.current) return;
-      if (!result.text.trim()) throw new Error('I couldn’t hear any words. Try again or type your idea.');
+      if (!result.text.trim()) throw new Error(t('voice.noWords'));
       onTranscript(result.text.trim());
-      setMessage('Your words are ready! You can change them below.');
+      setMessage(t('voice.ready'));
     } catch (error) {
       if (!disposedRef.current) setMessage(errorMessage(error));
     } finally {
@@ -86,7 +89,7 @@ export function VoiceInput({ language, onTranscript, disabled = false }: Props) 
     setMessage('');
     if (disabled) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setMessage('Voice recording isn’t available on this device. You can type your idea instead.');
+      setMessage(t('voice.unavailable'));
       return;
     }
 
@@ -94,7 +97,7 @@ export function VoiceInput({ language, onTranscript, disabled = false }: Props) 
       const permission = await api.invoke('voice:permission');
       if (disposedRef.current) return;
       if (!permission.granted) {
-        throw new Error('Microphone access is off. Ask a grown-up to allow it in device settings.');
+        throw new Error(t('voice.permissionOff'));
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -121,7 +124,7 @@ export function VoiceInput({ language, onTranscript, disabled = false }: Props) 
         cleanUp();
         if (disposedRef.current) return;
         setStatus('idle');
-        setMessage('The microphone had a problem. Please try again.');
+        setMessage(t('voice.micProblem'));
       };
       recorder.onstop = () => {
         if (disposedRef.current) return;
@@ -133,14 +136,14 @@ export function VoiceInput({ language, onTranscript, disabled = false }: Props) 
 
       recorder.start();
       setStatus('recording');
-      setMessage('Listening… tell Bushi your story idea, then tap Stop.');
+      setMessage(t('voice.listeningNow'));
       timeoutRef.current = window.setTimeout(stopRecording, MAX_RECORDING_MS);
     } catch (error) {
       cleanUp();
       if (disposedRef.current) return;
       setStatus('idle');
       const messageText = error instanceof Error && error.name === 'NotAllowedError'
-        ? 'Microphone access was blocked. Ask a grown-up to allow it in device settings.'
+        ? t('voice.permissionBlocked')
         : errorMessage(error);
       setMessage(messageText);
     }
@@ -163,19 +166,27 @@ export function VoiceInput({ language, onTranscript, disabled = false }: Props) 
     <div className="flex flex-wrap items-center gap-2">
       <button
         type="button"
-        className={`btn ${status === 'recording' ? 'btn-primary' : 'btn-ghost'} gap-2`}
-        onClick={() => status === 'recording' ? stopRecording() : void startRecording()}
+        className={`btn ${status === 'recording' ? 'btn-primary' : 'btn-ghost'} ${compact ? 'px-3 py-1.5 text-xs' : ''} gap-2`}
+        onClick={() => (status === 'recording' ? stopRecording() : void startRecording())}
         disabled={disabled || status === 'transcribing'}
         aria-pressed={status === 'recording'}
       >
         <span aria-hidden="true">{status === 'recording' ? '⏹️' : '🎙️'}</span>
-        {status === 'recording' ? 'Stop recording' : status === 'transcribing' ? 'Transcribing…' : 'Tell Bushi'}
+        {status === 'recording'
+          ? t('voice.stopRecording')
+          : status === 'transcribing'
+            ? t('voice.transcribing')
+            : t('voice.tellBushi')}
       </button>
       {disabled ? (
-        <p className="text-xs font-semibold text-ink-muted">Ask a grown-up to connect Bushi before using the microphone.</p>
+        <p className="text-xs font-semibold text-ink-muted">{t('voice.needConnection')}</p>
       ) : message ? (
-        <p role="status" aria-live="polite" className="text-xs font-semibold text-ink-muted">{message}</p>
-      ) : <span className="text-xs text-ink-muted">Up to 45 seconds</span>}
+        <p role="status" aria-live="polite" className="text-xs font-semibold text-ink-muted">
+          {message}
+        </p>
+      ) : (
+        <span className="text-xs text-ink-muted">{t('voice.upTo45')}</span>
+      )}
     </div>
   );
 }

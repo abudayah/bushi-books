@@ -1,4 +1,18 @@
 import {
+  formatCharacterDescriptionForBible,
+  normalizeCharacters,
+  normalizeComicPanelCount,
+  normalizeIllustrationFrequency,
+  normalizePageLayout,
+  normalizePlot,
+  normalizeSetting,
+  resolveBookFormat,
+  resolveComicPanelCount,
+  resolveIllustrationFrequency,
+  resolvePageLayout,
+  shouldIllustratePage,
+} from '../../shared/creative';
+import {
   aspectForLayout,
   clampAge,
   clampPages,
@@ -22,6 +36,7 @@ import type {
   ImageAspect,
   PageLayout,
   Panel,
+  StoryCharacter,
   StyleBible,
 } from '../../shared/types';
 import type { StartGenerationResult } from '../../shared/ipc';
@@ -84,7 +99,44 @@ export interface GeneratorDeps {
 
 const DEFAULT_PALETTE = ['#A855F7', '#F5C451', '#F472B6', '#34D399', '#60A5FA'];
 
-function normalizeBible(input: OutlineResponse['bible']): StyleBible {
+function normalizeBible(input: OutlineResponse['bible'], childCharacters?: StoryCharacter[]): StyleBible {
+  const aiChars = (input?.characters ?? [])
+    .filter((c) => typeof c?.name === 'string' && c.name.trim())
+    .slice(0, 5)
+    .map((c) => {
+      const visualAnchor = c.visualAnchor?.trim() ?? '';
+      const description = c.description?.trim() || visualAnchor;
+      return {
+        name: c.name!.trim(),
+        description,
+        ...(visualAnchor ? { visualAnchor } : {}),
+      };
+    });
+
+  // Ensure every child-defined character is present with its appearance details and visualAnchor preserved.
+  const merged = [...aiChars];
+  for (const child of childCharacters ?? []) {
+    const key = child.name.trim().toLowerCase();
+    if (!key) continue;
+    const existingIndex = merged.findIndex((c) => c.name.trim().toLowerCase() === key);
+    const childDesc = formatCharacterDescriptionForBible(child);
+    if (existingIndex >= 0) {
+      const existing = merged[existingIndex];
+      const hasAppearance =
+        !child.appearance.trim() ||
+        existing.description.toLowerCase().includes(child.appearance.trim().toLowerCase().slice(0, 20));
+      merged[existingIndex] = {
+        name: child.name.trim(),
+        description: existing.description
+          ? (hasAppearance ? existing.description : `${childDesc}; ${existing.description}`)
+          : childDesc,
+        ...(existing.visualAnchor ? { visualAnchor: existing.visualAnchor } : {}),
+      };
+    } else {
+      merged.unshift({ name: child.name.trim(), description: childDesc });
+    }
+  }
+
   return {
     setting: input?.setting?.trim() || 'a warm, welcoming place full of small wonders',
     style:
@@ -94,27 +146,16 @@ function normalizeBible(input: OutlineResponse['bible']): StyleBible {
       Array.isArray(input?.palette) && input!.palette.length > 0
         ? input!.palette.filter((c): c is string => typeof c === 'string').slice(0, 6)
         : DEFAULT_PALETTE,
-    characters: (input?.characters ?? [])
-      .filter((c) => typeof c?.name === 'string' && c.name.trim())
-      .slice(0, 5)
-      .map((c) => {
-        const visualAnchor = c.visualAnchor?.trim() ?? '';
-        const description = c.description?.trim() || visualAnchor;
-        return {
-          name: c.name!.trim(),
-          description,
-          ...(visualAnchor ? { visualAnchor } : {}),
-        };
-      }),
+    characters: merged.slice(0, 6),
   };
 }
 
-function normalizePanels(input: StoryResponse['pages']): Panel[] {
+function normalizePanels(input: StoryResponse['pages'], maxPanels = 3): Panel[] {
   const panels = input?.[0]?.panels;
   if (!Array.isArray(panels)) return [];
   return panels
     .filter((p) => (p?.text ?? '').trim() || (p?.caption ?? '').trim())
-    .slice(0, 3)
+    .slice(0, Math.max(1, Math.min(4, maxPanels)))
     .map((p) => {
       const sfx = p.sfx?.trim() ?? '';
       return {
@@ -146,16 +187,41 @@ export class BookGenerator {
     this.deps.state.consumeBook(config.limits.dailyBookLimit);
 
     const now = new Date().toISOString();
+    const age = clampAge(request.age);
+    const characters = normalizeCharacters(request.characters);
+    const setting = normalizeSetting(request.setting);
+    const customSetting =
+      setting === 'custom' && typeof request.customSetting === 'string' && request.customSetting.trim()
+        ? request.customSetting.trim().slice(0, 200)
+        : undefined;
+    const plot = normalizePlot(request.plot);
+    const requestedLayout = normalizePageLayout(request.pageLayout);
+    const resolvedLayout = requestedLayout
+      ? resolvePageLayout(requestedLayout, request.format, age, request.genre)
+      : undefined;
+    const format = resolveBookFormat(requestedLayout, request.format, age, request.genre);
+    const requestedFrequency = normalizeIllustrationFrequency(request.illustrationFrequency);
+    const resolvedFrequency = requestedFrequency
+      ? resolveIllustrationFrequency(
+          requestedFrequency,
+          resolvedLayout ?? (format === 'graphic' ? 'comic-book' : 'text-and-picture'),
+        )
+      : undefined;
+    const comicPanelCount =
+      format === 'graphic'
+        ? resolveComicPanelCount(normalizeComicPanelCount(request.comicPanelCount), age)
+        : undefined;
+
     const book: Book = {
       id: newId('book'),
       profileId: profile.id,
       title: title || 'A story for you',
       idea: request.idea.trim().slice(0, 400),
       author: profile.name,
-      format: request.format === 'graphic' ? 'graphic' : 'chapter',
+      format,
       genre: request.genre,
       language: request.language === 'ar' ? 'ar' : 'en',
-      age: clampAge(request.age),
+      age,
       pageCount,
       favorite: false,
       status: 'generating',
@@ -167,6 +233,13 @@ export class BookGenerator {
       pages: [],
       modelsUsed: {},
       warnings: [],
+      ...(characters.length > 0 ? { characters } : {}),
+      ...(setting ? { setting } : {}),
+      ...(customSetting ? { customSetting } : {}),
+      ...(plot ? { plot } : {}),
+      ...(resolvedFrequency ? { illustrationFrequency: resolvedFrequency } : {}),
+      ...(resolvedLayout ? { pageLayout: resolvedLayout } : {}),
+      ...(comicPanelCount ? { comicPanelCount } : {}),
     };
     this.deps.library.save(book);
 
@@ -325,7 +398,7 @@ export class BookGenerator {
               outlineMessages(this.toRequest(book), book.author, context, job.generateTitle),
               { signal, temperature: 0.9 },
             );
-            const bible = normalizeBible(value.bible);
+            const bible = normalizeBible(value.bible, book.characters);
             this.debug(job, {
               phase: 'outline',
               model,
@@ -362,7 +435,7 @@ export class BookGenerator {
           ? (outline.value.title?.trim().slice(0, 90) || book.idea.trim().split(/[.!?؟\n]/)[0].trim().slice(0, 90) || fallbackTitle)
           : book.title,
         outline: outline.value.outline?.trim() || book.idea || book.title,
-        bible: normalizeBible(outline.value.bible),
+        bible: normalizeBible(outline.value.bible, book.characters),
         modelsUsed: { ...book.modelsUsed, outline: outline.model },
         warnings: [...book.warnings, ...outline.failures.map((failure) => this.scrub(failure))],
       });
@@ -429,12 +502,12 @@ export class BookGenerator {
         const returned = story.value.pages ?? [];
         for (let i = 0; i < slice.length; i += 1) {
           const raw = returned[i];
-          const layout = slice[i].layout;
+          const layout = slice[i].layout ?? defaultPageLayout(book, { index: start + i + 1, panels: [] });
           const page: BookPage = {
             index: start + i + 1,
             title: raw?.title?.trim() || slice[i].title,
             text: raw?.text?.trim() || slice[i].beat,
-            panels: book.format === 'graphic' ? normalizePanels([raw ?? {}]) : [],
+            panels: book.format === 'graphic' ? normalizePanels([raw ?? {}], book.comicPanelCount ?? 3) : [],
             layout,
             image: {
               file: null,
@@ -473,19 +546,66 @@ export class BookGenerator {
       book = await this.paintCover(job, book, routes.cover);
       this.emit(job, 'cover', 'Cover ready!', 60, null, book);
 
-      // 4. Page illustrations, saved incrementally
+      // 4. Page illustrations, saved incrementally (honouring illustrationFrequency)
+      const resolvedLayout = resolvePageLayout(book.pageLayout, book.format, book.age, book.genre);
+      const resolvedFrequency = resolveIllustrationFrequency(book.illustrationFrequency, resolvedLayout);
+      const illustratedIndices = book.pages
+        .filter((page) => shouldIllustratePage(page.index, book.pageCount, resolvedFrequency))
+        .map((page) => page.index);
+      const illustratedSet = new Set(illustratedIndices);
+      let completedIllustrations = 0;
+
       for (let i = 0; i < book.pages.length; i += 1) {
         this.guard(job);
         const page = book.pages[i];
+        if (!illustratedSet.has(page.index)) {
+          const pages = [...book.pages];
+          pages[i] = {
+            ...page,
+            image: { file: null, prompt: '', source: 'none', model: null, note: 'text-only' },
+          };
+          book = this.persist({ ...book, pages });
+          this.debug(job, {
+            phase: 'page',
+            model: null,
+            status: 'ok',
+            title: `Page ${page.index} text-only (skipped by illustration frequency: ${resolvedFrequency})`,
+          });
+          continue;
+        }
+        const totalToPaint = Math.max(1, illustratedIndices.length);
         const layout = defaultPageLayout(book, page);
         const aspect = aspectForLayout(layout);
         const size = sizeForAspect(aspect, 'dashscope');
-        this.emit(job, 'page', `Illustrating page ${page.index}…`, 60 + (i / book.pageCount) * 38, page.index, book);
-        const image = await this.paint(job, book, pagePrompt(book, page), `page-${String(page.index).padStart(2, '0')}`, routes.page, size, aspect);
+        this.emit(
+          job,
+          'page',
+          `Illustrating page ${page.index}…`,
+          60 + (completedIllustrations / totalToPaint) * 38,
+          page.index,
+          book,
+        );
+        const image = await this.paint(
+          job,
+          book,
+          pagePrompt(book, page),
+          `page-${String(page.index).padStart(2, '0')}`,
+          routes.page,
+          size,
+          aspect,
+        );
         const pages = [...book.pages];
         pages[i] = { ...page, layout, image };
         book = this.persist({ ...book, pages, modelsUsed: { ...book.modelsUsed, page: image.model ?? book.modelsUsed.page } });
-        this.emit(job, 'page', `Page ${page.index} illustrated`, 60 + ((i + 1) / book.pageCount) * 38, page.index, book);
+        completedIllustrations += 1;
+        this.emit(
+          job,
+          'page',
+          `Page ${page.index} illustrated`,
+          60 + (completedIllustrations / totalToPaint) * 38,
+          page.index,
+          book,
+        );
       }
 
       book = this.persist({ ...book, status: 'complete' });
@@ -528,6 +648,13 @@ export class BookGenerator {
       language: book.language,
       pageCount: book.pageCount,
       age: book.age,
+      characters: book.characters,
+      setting: book.setting,
+      customSetting: book.customSetting,
+      plot: book.plot,
+      illustrationFrequency: book.illustrationFrequency,
+      pageLayout: book.pageLayout,
+      comicPanelCount: book.comicPanelCount,
     };
   }
 

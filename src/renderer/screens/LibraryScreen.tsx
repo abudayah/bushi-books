@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatShort } from '../../shared/limits';
-import { GENRE_LABELS, type BookSummary } from '../../shared/types';
-import { api, errorMessage, formatDate, summaryCoverUrl } from '../lib/api';
-import { useApp } from '../state/AppContext';
+import type { BookSummary } from '../../shared/types';
 import { BookCover } from '../components/BookCover';
 import { Modal } from '../components/Modal';
+import { useI18n, type TranslationKey } from '../i18n';
+import { api, errorMessage, formatDate, summaryCoverUrl } from '../lib/api';
+import { useApp } from '../state/AppContext';
 
 interface Props {
   onOpen: (bookId: string) => void;
@@ -13,6 +14,7 @@ interface Props {
 
 export function LibraryScreen({ onOpen, onCreate }: Props) {
   const { activeProfile, activeProfileId, profiles, notify } = useApp();
+  const { t, lang } = useI18n();
   const [books, setBooks] = useState<BookSummary[]>([]);
   const [search, setSearch] = useState('');
   const [scope, setScope] = useState<'mine' | 'all'>('mine');
@@ -53,7 +55,7 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
     setExporting(book.id);
     try {
       const result = await api.invoke('pdf:export', { bookId: book.id });
-      if (result.ok) notify(`Saved ${result.filePath}`, 'good');
+      if (result.ok) notify(t('library.toastSavedPdf', { path: result.filePath ?? '' }), 'good');
       else if (!result.cancelled) notify(result.message, 'bad');
     } catch (error) {
       notify(errorMessage(error), 'bad');
@@ -67,7 +69,7 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
     try {
       await api.invoke('library:remove', { id: pendingDelete.id });
       setPendingDelete(null);
-      notify('Book deleted.', 'info');
+      notify(t('library.toastDeleted'), 'info');
       await load();
     } catch (error) {
       notify(errorMessage(error), 'bad');
@@ -84,12 +86,12 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
           {showSearch ? (
             <div className="relative min-w-56 flex-1">
               <input
-                className="field pl-10"
-                placeholder="Search your bookshelf…"
+                className="field ps-10"
+                placeholder={t('library.searchPlaceholder')}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
-              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-lg text-ink-muted">⌕</span>
+              <span className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-lg text-ink-muted">⌕</span>
             </div>
           ) : null}
           {showScope ? (
@@ -102,7 +104,7 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
                     scope === option ? 'bg-purple text-surface' : 'text-ink-muted hover:text-ink'
                   }`}
                 >
-                  {option === 'mine' ? (activeProfile?.name ?? 'Mine') : 'Everyone'}
+                  {option === 'mine' ? (activeProfile?.name ?? t('library.scopeMineFallback')) : t('library.scopeEveryone')}
                 </button>
               ))}
             </div>
@@ -123,16 +125,14 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
               <span className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-purple bg-subtle text-3xl font-extrabold text-purple-dark">
                 +
               </span>
-              <span className="px-3 text-center text-sm font-extrabold text-purple-dark">Make a new book</span>
+              <span className="px-3 text-center text-sm font-extrabold text-purple-dark">
+                {t('library.makeNewBook')}
+              </span>
             </button>
 
             {books.map((book) => (
               <div key={book.id} className="group flex flex-col">
-                <BookCover
-                  src={summaryCoverUrl(book)}
-                  title={book.title}
-                  onOpen={() => onOpen(book.id)}
-                />
+                <BookCover src={summaryCoverUrl(book)} title={book.title} onOpen={() => onOpen(book.id)} />
                 <div className="mt-4 px-1 text-center">
                   <p
                     className={`story-text line-clamp-2 text-sm font-bold text-ink ${book.language === 'ar' ? 'arabic' : ''}`}
@@ -141,28 +141,38 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
                     {book.title}
                   </p>
                   <p className="mt-0.5 text-[11px] font-semibold text-ink-muted">
-                    By {book.author} · Age {book.age} · {book.pageCount}p · {formatShort(book.format)} · {book.language === 'ar' ? 'AR' : 'EN'}
+                    {t('library.byAuthor', { author: book.author })} · {t('library.ageShort', { age: book.age })} ·{' '}
+                    {t('library.pagesShort', { count: book.pageCount })} · {formatShort(book.format, lang)} ·{' '}
+                    {book.language === 'ar' ? 'AR' : 'EN'}
                   </p>
                   <p className="mt-0.5 text-[10px] font-medium text-ink-muted/80">
-                    {book.bundled ? 'Starter · ' : ''}
-                    {GENRE_LABELS[book.genre]} · {formatDate(book.createdAt)}
-                    {book.status !== 'complete' ? ` · ${book.status === 'generating' ? 'Writing…' : book.status === 'cancelled' ? 'Stopped' : 'Retry'}` : ''}
+                    {book.bundled ? `${t('library.starter')} · ` : ''}
+                    {t(`genre.${book.genre}` as TranslationKey)} · {formatDate(book.createdAt, lang)}
+                    {book.status !== 'complete'
+                      ? ` · ${
+                          book.status === 'generating'
+                            ? t('library.statusWriting')
+                            : book.status === 'cancelled'
+                              ? t('library.statusStopped')
+                              : t('library.statusRetry')
+                        }`
+                      : ''}
                   </p>
                   <div className="mt-2 flex items-center justify-center gap-1 opacity-75 transition group-hover:opacity-100">
                     <button className="btn btn-primary px-2.5 py-1 text-[11px]" onClick={() => onOpen(book.id)}>
-                      Read
+                      {t('library.read')}
                     </button>
                     <button
                       className="btn btn-gold px-2 py-1 text-[11px]"
-                      title="Download PDF"
+                      title={t('library.downloadPdf')}
                       disabled={exporting === book.id}
                       onClick={() => void exportPdf(book)}
                     >
-                      {exporting === book.id ? '…' : 'PDF'}
+                      {exporting === book.id ? '…' : t('library.pdf')}
                     </button>
                     <button
                       className={`btn px-2 py-1 text-[11px] ${book.favorite ? 'btn-gold' : 'btn-ghost'}`}
-                      title="Favourite"
+                      title={t('library.favourite')}
                       onClick={() => void toggleFavorite(book)}
                     >
                       {book.favorite ? '★' : '☆'}
@@ -170,7 +180,7 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
                     {!book.bundled ? (
                       <button
                         className="btn btn-danger px-2 py-1 text-[11px]"
-                        title="Delete"
+                        title={t('common.delete')}
                         onClick={() => setPendingDelete(book)}
                       >
                         🗑
@@ -186,12 +196,10 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
             <div className="card mx-auto flex max-w-xl flex-col items-center gap-3 px-6 py-8 text-center">
               <img src="./icon.png" alt="Bushi" className="sparkle-float h-20 w-20 rounded-2xl border-2 border-ink" />
               <h2 className="text-xl font-extrabold text-ink">
-                {search ? 'No books match that search yet' : 'Your bookshelf is waiting'}
+                {search ? t('library.emptySearchTitle') : t('library.emptyShelfTitle')}
               </h2>
               <p className="text-sm text-ink-muted">
-                {search
-                  ? 'Try another word, or make a brand-new story.'
-                  : 'Tap “Make a new book” and Bushi will write and illustrate a story just for you.'}
+                {search ? t('library.emptySearchBody') : t('library.emptyShelfBody')}
               </p>
             </div>
           ) : null}
@@ -200,16 +208,16 @@ export function LibraryScreen({ onOpen, onCreate }: Props) {
 
       <Modal
         open={pendingDelete !== null}
-        title="Delete this book?"
-        subtitle={pendingDelete ? `"${pendingDelete.title}" and all its pictures will be removed from this computer.` : ''}
+        title={t('library.deleteTitle')}
+        subtitle={pendingDelete ? t('library.deleteSubtitle', { title: pendingDelete.title }) : ''}
         onClose={() => setPendingDelete(null)}
       >
         <div className="flex gap-3">
           <button className="btn btn-ghost flex-1" onClick={() => setPendingDelete(null)}>
-            Keep it
+            {t('library.keepBook')}
           </button>
           <button className="btn btn-danger flex-1" onClick={() => void confirmDelete()}>
-            Delete book
+            {t('library.deleteConfirm')}
           </button>
         </div>
       </Modal>
