@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BookLanguage } from '../../shared/types';
 import { api, errorMessage } from '../lib/api';
 
@@ -37,7 +37,7 @@ export function VoiceInput({ language, onTranscript, disabled = false }: Props) 
   const timeoutRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const disposedRef = useRef(false);
 
-  const cleanUp = () => {
+  const cleanUp = useCallback(() => {
     if (timeoutRef.current !== null) {
       window.clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
@@ -45,7 +45,7 @@ export function VoiceInput({ language, onTranscript, disabled = false }: Props) 
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     recorderRef.current = null;
-  };
+  }, []);
 
   const transcribe = async (blob: Blob) => {
     if (disposedRef.current) return;
@@ -157,7 +157,7 @@ export function VoiceInput({ language, onTranscript, disabled = false }: Props) 
       }
       cleanUp();
     };
-  }, []);
+  }, [cleanUp]);
 
   return (
     <div className="flex flex-wrap items-center gap-2">
