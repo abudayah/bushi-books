@@ -106,7 +106,7 @@ jobs:
 
           const releaseDir = 'release';
           const installers = fs.readdirSync(releaseDir)
-            .filter((name) => /\\.(dmg|zip|exe)$/i.test(name))
+            .filter((name) => /\.(dmg|zip|exe)$/i.test(name))
             .sort();
 
           if (installers.length === 0) {
@@ -121,7 +121,7 @@ jobs:
 
           fs.writeFileSync(
             path.join(releaseDir, `SHA256SUMS-${process.env.PLATFORM}.txt`),
-            `${lines.join('\\n')}\\n`,
+            `${lines.join('\n')}\n`,
           );
           NODE
 
@@ -164,7 +164,7 @@ jobs:
 
           const releaseDir = 'release';
           const installers = fs.readdirSync(releaseDir)
-            .filter((name) => /\\.(dmg|zip|exe)$/i.test(name))
+            .filter((name) => /\.(dmg|zip|exe)$/i.test(name))
             .sort();
 
           if (installers.length === 0) {
@@ -179,7 +179,7 @@ jobs:
 
           fs.writeFileSync(
             path.join(releaseDir, 'SHA256SUMS.txt'),
-            `${lines.join('\\n')}\\n`,
+            `${lines.join('\n')}\n`,
           );
           NODE
 
