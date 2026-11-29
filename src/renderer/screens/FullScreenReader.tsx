@@ -56,6 +56,9 @@ export function FullScreenReader({
   return createPortal(
     <div className={`fixed inset-0 z-50 flex flex-col ${cozy ? 'bg-night' : 'bg-cream'}`}>
       <div className={`flex items-center gap-2 px-5 py-3 ${cozy ? 'text-canvas' : 'text-ink'}`}>
+        <div className="reader-progress" aria-hidden="true">
+          <div className={`reader-progress-fill ${cozy ? 'reader-progress-fill-cozy' : ''}`} style={{ width: `${((index + 1) / sheets.length) * 100}%` }} />
+        </div>
         <span className="flex-1 truncate text-sm font-semibold" dir={rtl ? 'rtl' : 'ltr'}>
           {book.title}
         </span>
@@ -63,6 +66,7 @@ export function FullScreenReader({
           A−
         </button>
         <span className="w-12 text-center text-xs tabular-nums">{Math.round(fontScale * 100)}%</span>
+        <span className="hidden w-16 text-center text-xs font-bold tabular-nums sm:inline">{index + 1} / {sheets.length}</span>
         <button className={`${chrome} px-3 py-1 text-sm`} onClick={() => onFontScale(Math.min(2.2, +(fontScale + 0.15).toFixed(2)))}>
           A+
         </button>
@@ -101,7 +105,7 @@ export function FullScreenReader({
       </div>
 
       <div className={`pb-3 text-center text-xs font-semibold ${cozy ? 'text-night-line' : 'text-ink-muted'}`}>
-        {index + 1} / {sheets.length} · use ← → to turn, Esc to exit
+        {index + 1} / {sheets.length} · use ← → to turn · Esc to exit
       </div>
     </div>,
     document.body,
