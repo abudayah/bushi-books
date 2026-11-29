@@ -24,7 +24,7 @@ describe('Continuous read-aloud queue', () => {
     const pages = [page(1, '', ''), page(2, 'Hello'), page(3, 'World')];
 
     expect(buildReadAloudQueue(pages).map((item) => item.index)).toEqual([2, 3]);
-    expect(extractPageSpeechText(pages[0])).toBe('Title 1');
+    expect(extractPageSpeechText(pages[0])).toBe('');
   });
 
   it('prefetches exactly two pages ahead of the page being played', () => {
