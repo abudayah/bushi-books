@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  formatSpreadLocation,
+  keyTurnDelta,
+  navDelta,
+  spreadNav,
+  spreadSheetIndices,
+  type SheetRef,
+} from '../../shared/readerNav';
 import type { Book } from '../../shared/types';
 import { BookSheet, buildSheets, type ReaderTheme, type Sheet } from '../components/BookSheet';
 import { useI18n } from '../i18n';
-import { api, errorMessage } from '../lib/api';
+import { api, errorMessage, formatNumber } from '../lib/api';
 import { useReadAloud } from '../lib/useReadAloud';
 import { useApp } from '../state/AppContext';
 import { FullScreenReader } from './FullScreenReader';
@@ -18,7 +26,7 @@ const FLIP_MS = 680;
 
 export function ReaderScreen({ bookId, onBack }: Props) {
   const { config, notify } = useApp();
-  const { t, isRtl: uiRtl } = useI18n();
+  const { t, lang, isRtl: uiRtl } = useI18n();
   const [book, setBook] = useState<Book | null>(null);
   const [spread, setSpread] = useState(0);
   const [flip, setFlip] = useState<FlipDir | null>(null);
@@ -90,8 +98,8 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   const rtl = book?.language === 'ar';
 
   const sheetAt = useCallback((index: number): Sheet | null => sheets[index] ?? null, [sheets]);
-  const leftIndex = useCallback((s: number) => (rtl ? 2 * s + 1 : 2 * s), [rtl]);
-  const rightIndex = useCallback((s: number) => (rtl ? 2 * s : 2 * s + 1), [rtl]);
+  const leftIndex = useCallback((s: number) => spreadSheetIndices(s, rtl).left, [rtl]);
+  const rightIndex = useCallback((s: number) => spreadSheetIndices(s, rtl).right, [rtl]);
 
   const go = useCallback(
     (dir: FlipDir) => {
@@ -117,22 +125,19 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     readAloud.stop();
   }, [spread, fullscreen, bookId, readAloud.stop]);
 
-  const forward = useCallback(() => go('next'), [go]);
-  const backward = useCallback(() => go('prev'), [go]);
-
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (fullscreen) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-      if (event.key === 'ArrowRight') rtl ? backward() : forward();
-      else if (event.key === 'ArrowLeft') rtl ? forward() : backward();
+      const delta = keyTurnDelta(event.key, rtl);
+      if (delta !== null) go(delta > 0 ? 'next' : 'prev');
       else if (event.key.toLowerCase() === 'f') setFullscreen(true);
       else if (event.key === 'Escape') onBack();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [forward, backward, rtl, fullscreen, onBack]);
+  }, [go, rtl, fullscreen, onBack]);
 
   const regenerate = async (pageIndex: number | null) => {
     setBusy(true);
@@ -207,14 +212,31 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   } as CSSProperties;
 
   const sheetProps = { book, theme, fontScale };
-  const spreadPages = [sheetAt(2 * spread), sheetAt(2 * spread + 1)]
-    .filter((sheet): sheet is Extract<Sheet, { kind: 'page' }> => sheet?.kind === 'page')
+  const spreadSheets = [sheetAt(2 * spread), sheetAt(2 * spread + 1)].filter((s): s is Sheet => s !== null);
+  const spreadPages = spreadSheets
+    .filter((sheet): sheet is Extract<Sheet, { kind: 'page' }> => sheet.kind === 'page')
     .map((sheet) => sheet.page);
-  const leftAction = rtl ? forward : backward;
-  const rightAction = rtl ? backward : forward;
-  const leftDisabled = flip !== null || (rtl ? spread >= totalSpreads - 1 : spread === 0);
-  const rightDisabled = flip !== null || (rtl ? spread === 0 : spread >= totalSpreads - 1);
+  const toSheetRef = (s: Sheet): SheetRef =>
+    s.kind === 'page' ? { kind: 'page', pageIndex: s.page.index } : { kind: s.kind };
+  const pageRangeLabel = formatSpreadLocation(spreadSheets.map(toSheetRef), book.pageCount, {
+    cover: t('reader.coverLabel'),
+    title: t('reader.titlePageLabel'),
+    pageOfTotal: (current, total) =>
+      t('reader.pageOfTotal', { current: formatNumber(current, lang), total: formatNumber(total, lang) }),
+    pagesRangeOfTotal: (start, end, total) =>
+      t('reader.pageOfTotal', {
+        current: `${formatNumber(start, lang)}–${formatNumber(end, lang)}`,
+        total: formatNumber(total, lang),
+      }),
+  });
+  const nav = spreadNav(spread, totalSpreads, rtl, flip !== null);
+  const leftAction = () => go(navDelta(nav.left.action) > 0 ? 'next' : 'prev');
+  const rightAction = () => go(navDelta(nav.right.action) > 0 ? 'next' : 'prev');
+  const leftDisabled = nav.left.disabled;
+  const rightDisabled = nav.right.disabled;
   const backArrow = uiRtl ? '→' : '←';
+  const readAloudDisabled = spreadPages.length === 0 && readAloud.status === 'idle';
+  const readAloudHint = readAloudDisabled ? t('reader.readAloudDisabledNoPage') : t('reader.readAloudTooltip');
 
   return (
     <div className="fade-in flex h-full flex-col gap-4">
@@ -229,11 +251,11 @@ export function ReaderScreen({ bookId, onBack }: Props) {
           {backArrow} {t('reader.bookshelf')}
         </button>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-extrabold text-ink" dir={rtl ? 'rtl' : 'ltr'}>
+          <h1 className="truncate text-lg font-extrabold text-ink" dir="auto">
             {book.title}
           </h1>
           <p className="text-xs font-semibold text-ink-muted">
-            {t('reader.spreadMeta', { author: book.author, current: spread + 1, total: totalSpreads })}
+            {t('reader.spreadMeta', { author: book.author, pageRange: pageRangeLabel })}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -241,6 +263,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
             <button
               className="btn btn-ghost px-3 py-1.5 text-sm"
               title={t('reader.regenCoverTooltip')}
+              aria-label={t('reader.regenCoverTooltip')}
               disabled={busy}
               onClick={() => void regenerate(null)}
             >
@@ -249,9 +272,10 @@ export function ReaderScreen({ bookId, onBack }: Props) {
           ) : null}
           <button
             className={`btn px-3 py-1.5 text-sm ${readAloud.status !== 'idle' ? 'btn-gold' : 'btn-ghost'}`}
-            disabled={spreadPages.length === 0 && readAloud.status === 'idle'}
+            disabled={readAloudDisabled}
             onClick={() => readAloud.togglePages(spreadPages)}
-            title={t('reader.readAloudTooltip')}
+            title={readAloudHint}
+            aria-label={readAloudHint}
           >
             {readAloud.status === 'loading'
               ? `⏳ ${t('reader.loadingAloud')}`
@@ -263,31 +287,50 @@ export function ReaderScreen({ bookId, onBack }: Props) {
             className={`btn px-3 py-1.5 text-sm ${bookmarkedSpread === spread ? 'btn-gold' : 'btn-ghost'}`}
             onClick={toggleBookmark}
             title={t('reader.bookmarkTooltip')}
+            aria-label={t('reader.bookmarkTooltip')}
+            aria-pressed={bookmarkedSpread === spread}
           >
             {bookmarkedSpread === spread ? `🔖 ${t('reader.saved')}` : '🔖'}
           </button>
           <button
             className="btn btn-ghost px-3 py-1.5 text-sm"
+            title={t('reader.fontSmallerTooltip')}
+            aria-label={t('reader.fontSmallerTooltip')}
             onClick={() => setFontScale((v) => Math.max(0.8, +(v - 0.1).toFixed(2)))}
           >
             A−
           </button>
           <button
             className="btn btn-ghost px-3 py-1.5 text-sm"
+            title={t('reader.fontLargerTooltip')}
+            aria-label={t('reader.fontLargerTooltip')}
             onClick={() => setFontScale((v) => Math.min(1.6, +(v + 0.1).toFixed(2)))}
           >
             A+
           </button>
           <button
             className="btn btn-ghost px-3 py-1.5 text-sm"
+            title={t('reader.themeToggleTooltip')}
+            aria-label={t('reader.themeToggleTooltip')}
             onClick={() => setTheme((value) => (value === 'paper' ? 'cozy' : 'paper'))}
           >
             {theme === 'paper' ? `🌙 ${t('reader.night')}` : `📄 ${t('reader.cream')}`}
           </button>
-          <button className="btn btn-ghost px-3 py-1.5 text-sm" onClick={() => setFullscreen(true)}>
+          <button
+            className="btn btn-ghost px-3 py-1.5 text-sm"
+            title={t('reader.fullscreenTooltip')}
+            aria-label={t('reader.fullscreenTooltip')}
+            onClick={() => setFullscreen(true)}
+          >
             ⛶ {t('reader.fullscreen')}
           </button>
-          <button className="btn btn-gold px-3 py-1.5 text-sm" disabled={exporting} onClick={() => void exportPdf()}>
+          <button
+            className="btn btn-gold px-3 py-1.5 text-sm"
+            title={t('library.downloadPdf')}
+            aria-label={t('library.downloadPdf')}
+            disabled={exporting}
+            onClick={() => void exportPdf()}
+          >
             {exporting ? t('reader.savingPdf') : `⬇ ${t('library.pdf')}`}
           </button>
         </div>
@@ -335,7 +378,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
         >
           ←
         </button>
-        <div className="flex gap-1.5">
+        <div className="flex gap-1.5" dir={rtl ? 'rtl' : 'ltr'}>
           {Array.from({ length: totalSpreads }, (_, index) => (
             <button
               key={index}

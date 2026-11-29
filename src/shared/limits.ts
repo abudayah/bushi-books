@@ -14,7 +14,6 @@ export const HARD_MAX_PAGES = 25;
 export const MIN_PAGES = 4;
 export const MIN_AGE = 1;
 export const MAX_AGE = 12;
-export const DEFAULT_PIN = '1308';
 
 export function clampAge(value: unknown): number {
   const n = Math.round(Number(value));

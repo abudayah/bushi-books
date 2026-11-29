@@ -99,6 +99,7 @@ beforeEach(() => {
     state: new StateStore(root),
     diagnostics: new DiagnosticsStore(root, config),
     emit: (progress) => events.push(progress),
+    safetyCheck: false,
   });
   config.update({ api: { apiKey: 'sk-test-creative-key' } });
   chatJsonMock.mockReset();

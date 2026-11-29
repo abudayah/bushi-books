@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import {
   normalizeCharacters,
@@ -10,7 +10,10 @@ import {
 } from '../../shared/creative';
 import { clampAge, clampPages, isImageAspect, isPageLayout } from '../../shared/limits';
 import { GENRES, type Book, type BookImage, type BookPage, type BookSummary, type Genre, type PlannedBeat } from '../../shared/types';
-import { ensureDir, readJson, safeSegment, writeJson } from './json';
+import { ensureDir, friendlyDiskError, readJson, safeSegment, writeJson } from './json';
+
+export const BOOK_SCHEMA_VERSION = 1;
+const TRASH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const ASSET_PATTERN = /^assets\/[A-Za-z0-9._-]+$/;
 const TTS_CACHE_PATTERN = /^tts-cache\/[A-Za-z0-9._-]+$/;
@@ -18,8 +21,10 @@ const TTS_CACHE_PATTERN = /^tts-cache\/[A-Za-z0-9._-]+$/;
 function normalizeImage(input: unknown): BookImage {
   const raw = (input && typeof input === 'object' ? input : {}) as Partial<BookImage>;
   const source = raw.source === 'ai' || raw.source === 'placeholder' ? raw.source : 'none';
+  const thumbFile = typeof raw.thumbFile === 'string' && ASSET_PATTERN.test(raw.thumbFile) ? raw.thumbFile : undefined;
   return {
     file: typeof raw.file === 'string' && ASSET_PATTERN.test(raw.file) ? raw.file : null,
+    ...(thumbFile ? { thumbFile } : {}),
     prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
     source,
     model: typeof raw.model === 'string' ? raw.model : null,
@@ -84,6 +89,7 @@ export function normalizeBook(input: unknown): Book | null {
   const pageLayout = normalizePageLayout(raw.pageLayout);
   const comicPanelCount = normalizeComicPanelCount(raw.comicPanelCount);
   return {
+    schemaVersion: BOOK_SCHEMA_VERSION,
     id: raw.id,
     profileId: typeof raw.profileId === 'string' ? raw.profileId : '',
     title: raw.title,
@@ -151,6 +157,7 @@ export function toSummary(book: Book): BookSummary {
     createdAt: book.createdAt,
     updatedAt: book.updatedAt,
     coverFile: book.cover.file,
+    ...(book.cover.thumbFile ? { coverThumbFile: book.cover.thumbFile } : {}),
     coverSource: book.cover.source,
   };
 }
@@ -160,6 +167,10 @@ export class LibraryStore {
 
   get dir(): string {
     return join(this.root, 'library');
+  }
+
+  get trashDir(): string {
+    return join(this.root, '.trash');
   }
 
   bookDir(id: string): string {
@@ -209,16 +220,134 @@ export class LibraryStore {
   }
 
   save(book: Book): Book {
-    const next: Book = { ...book, updatedAt: new Date().toISOString() };
+    const next: Book = { ...book, schemaVersion: BOOK_SCHEMA_VERSION, updatedAt: new Date().toISOString() };
     writeJson(this.bookFile(book.id), next);
     return next;
   }
 
-  remove(id: string): void {
+  purgeExpiredTrash(now: number = Date.now(), maxAgeMs: number = TRASH_MAX_AGE_MS): number {
+    if (!existsSync(this.trashDir)) return 0;
+    let purged = 0;
+    for (const entry of readdirSync(this.trashDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const entryDir = join(this.trashDir, entry.name);
+      const meta = readJson<{ trashedAt?: string } | null>(join(entryDir, '.trash-meta.json'), null);
+      let trashedMs = meta?.trashedAt ? Date.parse(meta.trashedAt) : NaN;
+      if (!Number.isFinite(trashedMs)) {
+        try {
+          trashedMs = statSync(entryDir).mtimeMs;
+        } catch {
+          trashedMs = now;
+        }
+      }
+      if (now - trashedMs >= maxAgeMs) {
+        rmSync(entryDir, { recursive: true, force: true });
+        purged += 1;
+      }
+    }
+    return purged;
+  }
+
+  private moveToTrash(id: string): void {
+    const dir = this.bookDir(id);
+    if (!existsSync(dir)) return;
+    ensureDir(this.trashDir);
+    const dest = join(this.trashDir, `${safeSegment(id)}__${Date.now()}`);
+    try {
+      renameSync(dir, dest);
+    } catch {
+      cpSync(dir, dest, { recursive: true });
+      rmSync(dir, { recursive: true, force: true });
+    }
+    writeJson(join(dest, '.trash-meta.json'), { id, trashedAt: new Date().toISOString() });
+  }
+
+  remove(id: string, opts?: { activeProfileId?: string | null; hasPinToken?: boolean }): void {
     const book = this.get(id);
     if (book?.bundled) throw new Error('Starter books are part of Bushi Books and cannot be deleted.');
-    const dir = this.bookDir(id);
-    if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+    if (book && book.profileId && opts) {
+      const isOwner = opts.activeProfileId === book.profileId;
+      if (!isOwner && !opts.hasPinToken) {
+        throw new Error('Only the book’s owner or a grown-up with the PIN can delete this book.');
+      }
+    }
+    this.moveToTrash(id);
+    this.purgeExpiredTrash();
+  }
+
+  removeByProfile(profileId: string): number {
+    if (!profileId) return 0;
+    let removed = 0;
+    for (const book of this.list()) {
+      if (book.bundled || book.profileId !== profileId) continue;
+      this.moveToTrash(book.id);
+      removed += 1;
+    }
+    if (removed > 0) this.purgeExpiredTrash();
+    return removed;
+  }
+
+  exportBackup(destDir: string): { bookCount: number; path: string } {
+    const targetRoot = resolve(destDir);
+    const booksDir = join(targetRoot, 'library');
+    ensureDir(booksDir);
+    const books = this.list().filter((b) => !b.bundled);
+    for (const book of books) {
+      cpSync(this.bookDir(book.id), join(booksDir, safeSegment(book.id)), { recursive: true });
+    }
+    writeJson(join(targetRoot, 'backup-manifest.json'), {
+      app: 'Bushi Books',
+      schemaVersion: BOOK_SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      bookCount: books.length,
+    });
+    return { bookCount: books.length, path: targetRoot };
+  }
+
+  importBackup(srcDir: string): { imported: number; skipped: number } {
+    const root = resolve(srcDir);
+    const candidateLibrary = existsSync(join(root, 'library')) ? join(root, 'library') : root;
+    if (!existsSync(candidateLibrary)) {
+      throw new Error('That folder does not contain any Bushi Books backup.');
+    }
+    ensureDir(this.dir);
+    let imported = 0;
+    let skipped = 0;
+    for (const entry of readdirSync(candidateLibrary, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      let segment: string;
+      try {
+        segment = safeSegment(entry.name);
+      } catch {
+        skipped += 1;
+        continue;
+      }
+      const srcBookDir = join(candidateLibrary, segment);
+      const srcBookFile = join(srcBookDir, 'book.json');
+      if (!existsSync(srcBookFile)) {
+        skipped += 1;
+        continue;
+      }
+      const parsed = normalizeBook(readJson<unknown>(srcBookFile, null));
+      if (!parsed || parsed.bundled) {
+        skipped += 1;
+        continue;
+      }
+      const destBookDir = this.bookDir(parsed.id);
+      const existing = this.get(parsed.id);
+      if (existing && existing.updatedAt >= parsed.updatedAt) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        cpSync(srcBookDir, destBookDir, { recursive: true });
+        writeJson(this.bookFile(parsed.id), parsed);
+        imported += 1;
+      } catch (error) {
+        throw friendlyDiskError(error);
+      }
+    }
+    return { imported, skipped };
   }
 
   /** Copies any bundled starter books into userData/library if not already present. */
@@ -245,12 +374,26 @@ export class LibraryStore {
     return this.save({ ...book, favorite });
   }
 
+  /** Returns true when a stored asset file exists on disk inside the book directory. */
+  assetExists(bookId: string, relativeFile: string | null | undefined): boolean {
+    if (!relativeFile) return false;
+    try {
+      return existsSync(this.assetPath(bookId, relativeFile));
+    } catch {
+      return false;
+    }
+  }
+
   /** Writes an image into library/<id>/assets and returns the stored relative path. */
   writeAsset(bookId: string, fileName: string, data: Buffer): string {
     const relative = `assets/${safeSegment(fileName)}`;
     const target = this.assetPath(bookId, relative);
-    ensureDir(join(this.bookDir(bookId), 'assets'));
-    writeFileSync(target, data);
+    try {
+      ensureDir(join(this.bookDir(bookId), 'assets'));
+      writeFileSync(target, data);
+    } catch (error) {
+      throw friendlyDiskError(error);
+    }
     return relative;
   }
 
@@ -258,8 +401,12 @@ export class LibraryStore {
   writeTtsCache(bookId: string, fileName: string, data: Buffer): string {
     const relative = `tts-cache/${safeSegment(fileName)}`;
     const target = this.assetPath(bookId, relative);
-    ensureDir(join(this.bookDir(bookId), 'tts-cache'));
-    writeFileSync(target, data);
+    try {
+      ensureDir(join(this.bookDir(bookId), 'tts-cache'));
+      writeFileSync(target, data);
+    } catch (error) {
+      throw friendlyDiskError(error);
+    }
     return relative;
   }
 }

@@ -1,13 +1,60 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { assetUrl } from '../../shared/ipc';
 import { chapterNumberForPage, defaultPageLayout, formatLabel, formatPageCount } from '../../shared/limits';
 import { genreLabel, type Book, type BookPage } from '../../shared/types';
 import { escapeXml } from '../ai/placeholder';
 
-function imageTag(book: Book, file: string | null, alt: string, className: string): string {
+const BUNDLED_FONTS = [
+  { family: 'Fredoka', weight: 400, file: 'fredoka-400.woff2' },
+  { family: 'Fredoka', weight: 600, file: 'fredoka-600.woff2' },
+  { family: 'Fredoka', weight: 700, file: 'fredoka-700.woff2' },
+  { family: 'Noto Naskh Arabic', weight: 400, file: 'noto-naskh-arabic-400.woff2' },
+  { family: 'Noto Naskh Arabic', weight: 700, file: 'noto-naskh-arabic-700.woff2' },
+] as const;
+
+let cachedFontCss: string | null = null;
+
+function embeddedFontCss(): string {
+  if (cachedFontCss !== null) return cachedFontCss;
+  const dirs = [
+    join(process.cwd(), 'dist', 'fonts'),
+    join(process.cwd(), 'public', 'fonts'),
+    join(__dirname, '..', 'dist', 'fonts'),
+    join(__dirname, '..', 'public', 'fonts'),
+  ];
+  const fontDir = dirs.find((dir) => existsSync(join(dir, 'fredoka-400.woff2')));
+  if (!fontDir) {
+    cachedFontCss = '';
+    return cachedFontCss;
+  }
+  const rules: string[] = [];
+  for (const font of BUNDLED_FONTS) {
+    try {
+      const b64 = readFileSync(join(fontDir, font.file)).toString('base64');
+      rules.push(
+        `@font-face { font-family: '${font.family}'; font-style: normal; font-weight: ${font.weight}; src: url('data:font/woff2;base64,${b64}') format('woff2'); }`,
+      );
+    } catch {
+      // Fall back to system fonts if a single font file cannot be read.
+    }
+  }
+  cachedFontCss = rules.join('\n  ');
+  return cachedFontCss;
+}
+
+function imageTag(
+  book: Book,
+  file: string | null,
+  alt: string,
+  className: string,
+  resolveImageSrc?: (book: Book, file: string) => string,
+): string {
   if (!file) {
     return `<div class="${className} missing">Illustration coming soon</div>`;
   }
-  return `<img class="${className}" src="${assetUrl(book.id, file)}" alt="${escapeXml(alt)}"/>`;
+  const src = resolveImageSrc ? resolveImageSrc(book, file) : assetUrl(book.id, file);
+  return `<img class="${className}" src="${escapeXml(src)}" alt="${escapeXml(alt)}"/>`;
 }
 
 function placeholderBadge(source: string): string {
@@ -24,8 +71,8 @@ function renderPanels(page: BookPage, rtl: boolean): string {
         ? `<span class="speaker-pill"><bdi>${escapeXml(panel.speaker)}</bdi></span>`
         : '';
       const sfx = panel.sfx ? `<span class="sfx-tag"><bdi>${escapeXml(panel.sfx)}</bdi></span>` : '';
-      const caption = panel.caption ? `<div class="caption-bar">${escapeXml(panel.caption)}</div>` : '';
-      const bubble = panel.text ? `<div class="bubble">${escapeXml(panel.text)}</div>` : '';
+      const caption = panel.caption ? `<div class="caption-bar" dir="auto">${escapeXml(panel.caption)}</div>` : '';
+      const bubble = panel.text ? `<div class="bubble" dir="auto">${escapeXml(panel.text)}</div>` : '';
       return `<div class="panel-card">
         <div class="panel-head"><span class="panel-num">${idx + 1}</span>${speaker}${sfx}</div>
         ${caption}
@@ -45,7 +92,7 @@ function renderProse(page: BookPage, dropCap: boolean, rtl: boolean): string {
   const html = items
     .map((para, idx) => {
       const cls = dropCap && idx === 0 && !rtl ? ' class="drop-cap"' : '';
-      return `<p${cls}>${escapeXml(para)}</p>`;
+      return `<p${cls} dir="auto">${escapeXml(para)}</p>`;
     })
     .join('');
   return `<div class="prose">${html}</div>`;
@@ -58,7 +105,12 @@ function pageBody(page: BookPage, rtl: boolean, dropCap: boolean): string {
   return renderProse(page, dropCap, rtl);
 }
 
-function renderStorySheet(book: Book, page: BookPage, rtl: boolean): string {
+function renderStorySheet(
+  book: Book,
+  page: BookPage,
+  rtl: boolean,
+  resolveImageSrc?: (book: Book, file: string) => string,
+): string {
   const layout = defaultPageLayout(book, page);
   const dir = rtl ? 'rtl' : 'ltr';
   const titleHtml = page.title ? `<h3><bdi>${escapeXml(page.title)}</bdi></h3>` : '';
@@ -85,7 +137,7 @@ function renderStorySheet(book: Book, page: BookPage, rtl: boolean): string {
   }
 
   const artHtml = `<div class="art-wrap">
-    ${imageTag(book, page.image.file, page.title || `Page ${page.index}`, 'page-art')}
+    ${imageTag(book, page.image.file, page.title || `Page ${page.index}`, 'page-art', resolveImageSrc)}
     ${placeholderBadge(page.image.source)}
   </div>`;
 
@@ -142,7 +194,10 @@ function renderStorySheet(book: Book, page: BookPage, rtl: boolean): string {
   </section>`;
 }
 
-export function buildPdfHtml(book: Book): string {
+export function buildPdfHtml(
+  book: Book,
+  resolveImageSrc?: (book: Book, file: string) => string,
+): string {
   const rtl = book.language === 'ar';
   const dir = rtl ? 'rtl' : 'ltr';
   const lang = rtl ? 'ar' : 'en';
@@ -157,7 +212,7 @@ export function buildPdfHtml(book: Book): string {
 
   sheets.push(`<section class="sheet cover">
     <div class="cover-frame">
-      ${imageTag(book, book.cover.file, book.title, 'cover-art')}
+      ${imageTag(book, book.cover.file, book.title, 'cover-art', resolveImageSrc)}
     </div>
     ${placeholderBadge(book.cover.source)}
   </section>`);
@@ -174,7 +229,7 @@ export function buildPdfHtml(book: Book): string {
   </section>`);
 
   for (const page of book.pages) {
-    sheets.push(renderStorySheet(book, page, rtl));
+    sheets.push(renderStorySheet(book, page, rtl, resolveImageSrc));
   }
 
   return `<!doctype html>
@@ -183,11 +238,12 @@ export function buildPdfHtml(book: Book): string {
 <meta charset="utf-8"/>
 <title>${titleText}</title>
 <style>
+  ${embeddedFontCss()}
   @page { size: A4; margin: 0; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #FFFBF2; }
   body {
-    font-family: ${rtl ? "'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', 'Tahoma', sans-serif" : "'Iowan Old Style', 'Palatino Linotype', Georgia, serif"};
+    font-family: ${rtl ? "'Noto Naskh Arabic', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', 'Tahoma', sans-serif" : "'Iowan Old Style', 'Palatino Linotype', Georgia, serif"};
     color: #2D1B4E;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
@@ -306,7 +362,7 @@ export function buildPdfHtml(book: Book): string {
     overflow: hidden;
   }
   .kicker {
-    font-family: ${rtl ? "'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', sans-serif" : "'Fredoka', 'Nunito', ui-rounded, 'SF Pro Rounded', Helvetica, Arial, sans-serif"};
+    font-family: ${rtl ? "'Noto Naskh Arabic', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', sans-serif" : "'Fredoka', 'Nunito', ui-rounded, 'SF Pro Rounded', Helvetica, Arial, sans-serif"};
     font-size: 9pt;
     font-weight: 800;
     letter-spacing: ${rtl ? '0' : '1.8pt'};

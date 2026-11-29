@@ -716,6 +716,7 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
       state,
       diagnostics: new DiagnosticsStore(root, config),
       emit: (progress) => events.push(progress),
+      safetyCheck: false,
     });
 
     const req: GenerateRequest = {
@@ -795,6 +796,7 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
       state: new StateStore(root),
       diagnostics: new DiagnosticsStore(root, config),
       emit: (progress) => events.push(progress),
+      safetyCheck: false,
     });
 
     generator.start({
@@ -855,8 +857,10 @@ describe('Gemini connection test IPC handler', () => {
 
   it('returns clear error when no Gemini key is provided or saved', async () => {
     const config = new ConfigStore(root);
+    const { hashPin } = await import('../src/main/security/pin');
+    config.save({ ...config.load(), pin: hashPin('4271') });
     const session = new DadSession();
-    const { token } = session.unlock('1308', config.load().pin);
+    const { token } = session.unlock('4271', config.load().pin);
 
     const res = await handleTestGemini(config, session, { token: token! });
     expect(res.ok).toBe(false);
@@ -866,7 +870,9 @@ describe('Gemini connection test IPC handler', () => {
   it('succeeds against Gemini native models endpoint and strips models/ prefix', async () => {
     const services = createServices(root, fileURLToPath(new URL('../skills', import.meta.url)), () => null);
     registerIpc(services);
-    const { token } = services.session.unlock('1308', services.config.load().pin);
+    const { hashPin } = await import('../src/main/security/pin');
+    services.config.save({ ...services.config.load(), pin: hashPin('4271') });
+    const { token } = services.session.unlock('4271', services.config.load().pin);
 
     let capturedKey = '';
     let capturedUrl = '';
@@ -943,9 +949,11 @@ describe('Gemini connection test IPC handler', () => {
 
   it('tests the saved Gemini key when request omits geminiApiKey', async () => {
     const config = new ConfigStore(root);
+    const { hashPin } = await import('../src/main/security/pin');
+    config.save({ ...config.load(), pin: hashPin('4271') });
     config.update({ api: { geminiApiKey: 'AIzaSy-saved-in-disk' } });
     const session = new DadSession();
-    const { token } = session.unlock('1308', config.load().pin);
+    const { token } = session.unlock('4271', config.load().pin);
 
     let capturedKey = '';
     globalThis.fetch = vi.fn(async (_input, init) => {

@@ -20,10 +20,11 @@ import {
   type TtsTone,
 } from '../../shared/types';
 import type { ApiConfigPatch, AppPreferencesPatch, ConfigPatch } from '../../shared/ipc';
-import { createDefaultPin } from '../security/pin';
+import { decryptSecret, encryptSecret, type SecretStorageAdapter } from '../security/secrets';
 import { readJson, writeJson } from './json';
 
 export const CONFIG_VERSION = 2;
+export const CONFIG_SCHEMA_VERSION = 2;
 
 function trimUrl(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback;
@@ -81,6 +82,7 @@ function normalizeApi(input: unknown): ApiConfig {
     ttsTone: normalizeTtsTone(raw.ttsTone),
     ttsCustomDirection: normalizeTtsCustomDirection(raw.ttsCustomDirection),
     ttsSpeed: normalizeTtsSpeed(raw.ttsSpeed),
+    includeChildDetailsInPrompts: raw.includeChildDetailsInPrompts === true,
   };
 }
 
@@ -102,8 +104,9 @@ function normalizeLimits(input: unknown): Limits {
 
 export function defaultConfig(): AppConfig {
   return {
+    schemaVersion: CONFIG_SCHEMA_VERSION,
     version: CONFIG_VERSION,
-    pin: createDefaultPin(),
+    pin: null,
     api: normalizeApi({}),
     limits: { maxPages: HARD_MAX_PAGES, dailyBookLimit: null },
     debugMode: false,
@@ -112,13 +115,20 @@ export function defaultConfig(): AppConfig {
   };
 }
 
-export function normalizeConfig(input: unknown): AppConfig {
+export function migrateConfig(input: unknown): { config: AppConfig; migrated: boolean } {
   const raw = (input && typeof input === 'object' ? input : {}) as Partial<AppConfig>;
+  const hadSchemaVersion = typeof raw.schemaVersion === 'number' && raw.schemaVersion >= CONFIG_SCHEMA_VERSION;
   const pin =
     raw.pin && typeof raw.pin.hash === 'string' && typeof raw.pin.salt === 'string'
-      ? { salt: raw.pin.salt, hash: raw.pin.hash, updatedAt: raw.pin.updatedAt ?? new Date().toISOString() }
-      : createDefaultPin();
-  return {
+      ? {
+          salt: raw.pin.salt,
+          hash: raw.pin.hash,
+          updatedAt: raw.pin.updatedAt ?? new Date().toISOString(),
+          ...(raw.pin.algo === 'scrypt' || raw.pin.algo === 'sha256' ? { algo: raw.pin.algo } : {}),
+        }
+      : null;
+  const config: AppConfig = {
+    schemaVersion: CONFIG_SCHEMA_VERSION,
     version: CONFIG_VERSION,
     pin,
     api: normalizeApi(raw.api),
@@ -127,6 +137,11 @@ export function normalizeConfig(input: unknown): AppConfig {
     theme: normalizeTheme(raw.theme),
     uiLanguage: normalizeUiLanguage(raw.uiLanguage),
   };
+  return { config, migrated: !hadSchemaVersion };
+}
+
+export function normalizeConfig(input: unknown): AppConfig {
+  return migrateConfig(input).config;
 }
 
 function keyHint(key: string): string {
@@ -150,6 +165,7 @@ export function toSafeConfig(config: AppConfig): SafeConfig {
       ttsTone: normalizeTtsTone(api.ttsTone),
       ttsCustomDirection: normalizeTtsCustomDirection(api.ttsCustomDirection),
       ttsSpeed: normalizeTtsSpeed(api.ttsSpeed),
+      includeChildDetailsInPrompts: api.includeChildDetailsInPrompts === true,
       hasApiKey: api.apiKey.length > 0,
       hasImageApiKey: api.imageApiKey.length > 0,
       hasGeminiApiKey: geminiKey.length > 0,
@@ -157,32 +173,76 @@ export function toSafeConfig(config: AppConfig): SafeConfig {
       imageApiKeyHint: keyHint(api.imageApiKey),
       geminiApiKeyHint: keyHint(geminiKey),
     },
-    pinUpdatedAt: pin.updatedAt,
+    hasPin: pin !== null,
+    pinUpdatedAt: pin?.updatedAt ?? null,
   };
 }
 
 export class ConfigStore {
   private cache: AppConfig | null = null;
 
-  constructor(private readonly root: string) {}
+  constructor(
+    private readonly root: string,
+    private readonly secretAdapter?: SecretStorageAdapter | null,
+  ) {}
 
   get file(): string {
     return join(this.root, 'config.json');
   }
 
+  private decryptConfig(config: AppConfig): { config: AppConfig; needsMigration: boolean } {
+    const apiKey = decryptSecret(config.api.apiKey, this.secretAdapter);
+    const imageApiKey = decryptSecret(config.api.imageApiKey, this.secretAdapter);
+    const geminiApiKey = decryptSecret(config.api.geminiApiKey ?? '', this.secretAdapter);
+    const needsMigration = apiKey.needsMigration || imageApiKey.needsMigration || geminiApiKey.needsMigration;
+    return {
+      config: {
+        ...config,
+        api: normalizeApi({
+          ...config.api,
+          apiKey: apiKey.value,
+          imageApiKey: imageApiKey.value,
+          geminiApiKey: geminiApiKey.value,
+        }),
+      },
+      needsMigration,
+    };
+  }
+
+  private encryptForDisk(config: AppConfig): AppConfig {
+    return {
+      ...config,
+      api: {
+        ...config.api,
+        apiKey: encryptSecret(config.api.apiKey, this.secretAdapter),
+        imageApiKey: encryptSecret(config.api.imageApiKey, this.secretAdapter),
+        geminiApiKey: encryptSecret(config.api.geminiApiKey ?? '', this.secretAdapter),
+      },
+    };
+  }
+
   load(): AppConfig {
     if (this.cache) return this.cache;
     const stored = readJson<AppConfig | null>(this.file, null);
-    const config = stored ? normalizeConfig(stored) : defaultConfig();
-    this.cache = config;
-    if (!stored) writeJson(this.file, config);
-    return config;
+    if (!stored) {
+      const config = defaultConfig();
+      this.cache = config;
+      writeJson(this.file, this.encryptForDisk(config));
+      return config;
+    }
+    const { config: migratedConfig, migrated } = migrateConfig(stored);
+    const { config: decrypted, needsMigration } = this.decryptConfig(migratedConfig);
+    this.cache = decrypted;
+    if (migrated || needsMigration) {
+      writeJson(this.file, this.encryptForDisk(decrypted));
+    }
+    return decrypted;
   }
 
   save(config: AppConfig): AppConfig {
     const normalized = normalizeConfig(config);
     this.cache = normalized;
-    writeJson(this.file, normalized);
+    writeJson(this.file, this.encryptForDisk(normalized));
     return normalized;
   }
 
@@ -212,6 +272,9 @@ export class ConfigStore {
     if (patch.baseUrl !== undefined) next.baseUrl = trimUrl(patch.baseUrl, DEFAULT_BASE_URL);
     if (patch.imageBaseUrl !== undefined) next.imageBaseUrl = patch.imageBaseUrl.trim().replace(/\/+$/, '');
     if (patch.timeoutMs !== undefined) next.timeoutMs = patch.timeoutMs;
+    if (patch.includeChildDetailsInPrompts !== undefined) {
+      next.includeChildDetailsInPrompts = patch.includeChildDetailsInPrompts === true;
+    }
     return normalizeApi(next);
   }
 

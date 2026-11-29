@@ -41,6 +41,7 @@ export interface ApiConfigPatch {
   ttsTone?: TtsTone;
   ttsCustomDirection?: string;
   ttsSpeed?: TtsSpeed;
+  includeChildDetailsInPrompts?: boolean;
 }
 
 export interface AppPreferencesPatch {
@@ -81,6 +82,7 @@ export interface IpcMap {
   'profiles:active': { req: void; res: string | null };
   'profiles:setActive': { req: { id: string | null }; res: OperationResult };
 
+  'pin:setup': { req: { pin: string }; res: UnlockResult };
   'pin:verify': { req: { pin: string }; res: UnlockResult };
   'pin:change': { req: { token: string; currentPin: string; newPin: string }; res: OperationResult };
   'pin:lock': { req: { token: string }; res: OperationResult };
@@ -94,9 +96,17 @@ export interface IpcMap {
 
   'library:list': { req: { profileId?: string | null; search?: string } | void; res: BookSummary[] };
   'library:get': { req: { id: string }; res: Book | null };
-  'library:remove': { req: { id: string }; res: OperationResult };
+  'library:remove': { req: { id: string; token?: string }; res: OperationResult };
   'library:favorite': { req: { id: string; favorite: boolean }; res: BookSummary };
-  'library:regenerate': { req: { bookId: string; pageIndex: number | null }; res: Book };
+  'library:regenerate': { req: { bookId: string; pageIndex: number | null; reason?: string }; res: Book };
+  'library:exportBackup': {
+    req: { token: string; destination?: string };
+    res: { ok: boolean; path: string | null; cancelled: boolean; count: number; message: string };
+  };
+  'library:importBackup': {
+    req: { token: string; source?: string };
+    res: { ok: boolean; imported: number; skipped: number; cancelled: boolean; message: string };
+  };
   'reader:explainWord': { req: { word: string; context: string; language: 'en' | 'ar' }; res: { word: string; explanation: string } };
   'voice:permission': { req: void; res: { granted: boolean } };
   'voice:openMicSettings': { req: void; res: OperationResult };

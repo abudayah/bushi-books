@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { MAX_AGE, MIN_AGE } from '../../shared/limits';
 import { AVATARS } from '../../shared/types';
 import { useI18n } from '../i18n';
+import { formatNumber } from '../lib/api';
+
+const MAX_READER_NAME = 30;
 
 export interface ProfileDraft {
   name: string;
@@ -17,47 +20,66 @@ interface Props {
 }
 
 export function ProfileForm({ initial, submitLabel, busy, onSubmit }: Props) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [name, setName] = useState(initial?.name ?? '');
   const [age, setAge] = useState(initial?.age ?? 7);
   const [avatar, setAvatar] = useState(initial?.avatar ?? AVATARS[0]);
+  const trimmedName = name.trim().slice(0, MAX_READER_NAME);
+  const canSubmit = !busy && trimmedName.length > 0;
 
   return (
     <form
       className="space-y-5"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!name.trim()) return;
-        onSubmit({ name: name.trim(), age, avatar });
+        if (!trimmedName) return;
+        onSubmit({ name: trimmedName, age, avatar });
       }}
     >
       <div>
-        <label className="mb-1.5 block text-sm font-bold text-ink">{t('profile.nameQuestion')}</label>
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <label className="block text-sm font-bold text-ink">{t('profile.nameQuestion')}</label>
+          <span className="text-[11px] font-semibold text-ink-muted">
+            {t('profile.nameLimit', {
+              count: formatNumber(trimmedName.length, lang),
+              max: formatNumber(MAX_READER_NAME, lang),
+            })}
+          </span>
+        </div>
         <input
           className="field text-lg"
           value={name}
-          maxLength={40}
+          maxLength={MAX_READER_NAME}
           autoFocus
           placeholder={t('profile.namePlaceholder')}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => setName(event.target.value.slice(0, MAX_READER_NAME))}
         />
       </div>
 
       <div>
-        <label className="mb-1.5 block text-sm font-bold text-ink">
-          {t('profile.ageQuestion')} <span className="text-purple-dark">{age}</span>
-        </label>
-        <input
-          type="range"
-          min={MIN_AGE}
-          max={MAX_AGE}
-          value={age}
-          className="range-accent w-full"
-          onChange={(event) => setAge(Number(event.target.value))}
-        />
-        <div className="mt-1 flex justify-between text-xs font-semibold text-ink-muted">
-          <span>{MIN_AGE}</span>
-          <span>{MAX_AGE}</span>
+        <label className="mb-2 block text-sm font-bold text-ink">{t('profile.ageQuestion')}</label>
+        <div className="flex items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-subtle px-3 py-2">
+          <button
+            type="button"
+            className="btn btn-ghost h-11 w-12 px-0 text-xl font-extrabold"
+            aria-label={t('profile.ageDecrease')}
+            disabled={age <= MIN_AGE}
+            onClick={() => setAge((current) => Math.max(MIN_AGE, current - 1))}
+          >
+            −
+          </button>
+          <span className="min-w-12 text-center text-2xl font-extrabold text-purple-dark tabular-nums">
+            {formatNumber(age, lang)}
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost h-11 w-12 px-0 text-xl font-extrabold"
+            aria-label={t('profile.ageIncrease')}
+            disabled={age >= MAX_AGE}
+            onClick={() => setAge((current) => Math.min(MAX_AGE, current + 1))}
+          >
+            +
+          </button>
         </div>
       </div>
 
@@ -79,9 +101,14 @@ export function ProfileForm({ initial, submitLabel, busy, onSubmit }: Props) {
         </div>
       </div>
 
-      <button className="btn btn-gold w-full text-base" disabled={busy || !name.trim()} type="submit">
-        {submitLabel}
-      </button>
+      <div className="space-y-1.5">
+        <button className="btn btn-gold w-full text-base" disabled={!canSubmit} type="submit">
+          {submitLabel}
+        </button>
+        {!trimmedName ? (
+          <p className="text-center text-xs font-semibold text-ink-muted">{t('profile.nameHint')}</p>
+        ) : null}
+      </div>
     </form>
   );
 }

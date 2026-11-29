@@ -5,15 +5,20 @@ import { hashPin, isPinFormat, verifyPin } from './pin';
 
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
-const LOCKOUT_MS = 60 * 1000;
+const BASE_LOCKOUT_MS = 60 * 1000;
+const MAX_LOCKOUT_MS = 30 * 60 * 1000;
 
 /** Short-lived unlock tokens so Dad's PIN is never sent on every settings write. */
 export class DadSession {
   private readonly tokens = new Map<string, number>();
   private failures = 0;
+  private lockoutRound = 0;
   private lockedUntil = 0;
 
-  unlock(pin: string, record: PinRecord): UnlockResult {
+  unlock(pin: string, record: PinRecord | null | undefined): UnlockResult {
+    if (!record) {
+      return { ok: false, token: null, message: 'Create a grown-up PIN first.', attemptsLeft: MAX_ATTEMPTS };
+    }
     const now = Date.now();
     if (now < this.lockedUntil) {
       const seconds = Math.ceil((this.lockedUntil - now) / 1000);
@@ -21,15 +26,19 @@ export class DadSession {
     }
     if (verifyPin(pin, record)) {
       this.failures = 0;
+      this.lockoutRound = 0;
       const token = randomBytes(24).toString('hex');
       this.tokens.set(token, now + TOKEN_TTL_MS);
       return { ok: true, token, message: 'Welcome back, Dad.', attemptsLeft: MAX_ATTEMPTS };
     }
     this.failures += 1;
     if (this.failures >= MAX_ATTEMPTS) {
-      this.lockedUntil = now + LOCKOUT_MS;
+      const durationMs = Math.min(MAX_LOCKOUT_MS, BASE_LOCKOUT_MS * 2 ** this.lockoutRound);
+      this.lockedUntil = now + durationMs;
+      this.lockoutRound += 1;
       this.failures = 0;
-      return { ok: false, token: null, message: 'Too many tries. Locked for 60 seconds.', attemptsLeft: 0 };
+      const seconds = Math.round(durationMs / 1000);
+      return { ok: false, token: null, message: `Too many tries. Locked for ${seconds} seconds.`, attemptsLeft: 0 };
     }
     return {
       ok: false,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { GenerationProgress, UpdateStatus } from '../shared/types';
+import { PinSetupModal } from './components/PinSetupModal';
 import { ProfileSwitcher } from './components/ProfileSwitcher';
 import { Toasts } from './components/Toasts';
 import { useI18n } from './i18n';
@@ -15,7 +16,7 @@ import { useApp } from './state/AppContext';
 type View = 'library' | 'wizard' | 'progress' | 'reader' | 'settings';
 
 export function App() {
-  const { ready, profiles, config, notify } = useApp();
+  const { ready, profiles, config, info, refreshConfig, notify } = useApp();
   const { t } = useI18n();
   const [view, setView] = useState<View>('library');
   const [bookId, setBookId] = useState<string | null>(null);
@@ -119,7 +120,7 @@ export function App() {
           </button>
         ) : null}
         <ProfileSwitcher />
-        {config?.debugMode ? (
+        {!info?.packaged && config?.debugMode ? (
           <button
             className="cursor-pointer rounded border border-slate-300 bg-slate-100 px-2.5 py-1 font-mono text-xs font-medium text-slate-700 hover:bg-slate-200"
             onClick={() => setView('settings')}
@@ -195,6 +196,15 @@ export function App() {
           <LibraryScreen onOpen={openBook} onCreate={() => setView('wizard')} onRetry={(id) => void retryBook(id)} />
         )}
       </main>
+
+      {config && !config.hasPin ? (
+        <PinSetupModal
+          onComplete={async () => {
+            await refreshConfig();
+            notify(t('pinSetup.savedToast'), 'good');
+          }}
+        />
+      ) : null}
 
       <Toasts />
     </div>

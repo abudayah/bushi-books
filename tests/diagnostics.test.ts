@@ -301,4 +301,17 @@ describe('DiagnosticsStore report, export and clear', () => {
     expect(store.entries()).toHaveLength(0);
     expect(store.report()).toEqual({ text: '', count: 0, lastAt: null });
   });
+
+  it('writes redacted entries to a rotating bushi.log and includes logTail in export', () => {
+    const logsDir = join(root, 'custom-logs');
+    const store = new DiagnosticsStore(root, makeConfig(), logsDir);
+    store.recordError('generate:story', new Error(`failed with key ${TEXT_KEY}`));
+    expect(existsSync(store.logFile)).toBe(true);
+    const logContent = readFileSync(store.logFile, 'utf8');
+    expect(logContent).not.toContain(TEXT_KEY);
+    expect(logContent).toContain('[redacted]');
+    const payload = store.exportPayload({ appVersion: '1.0.11', platform: 'darwin' });
+    expect(Array.isArray(payload.logTail)).toBe(true);
+    expect((payload.logTail as string[]).length).toBeGreaterThan(0);
+  });
 });

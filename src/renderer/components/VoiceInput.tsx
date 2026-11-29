@@ -14,6 +14,15 @@ type VoiceStatus = 'idle' | 'recording' | 'transcribing';
 
 const MAX_RECORDING_MS = 45_000;
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+const MIC_NOTICE_KEY = 'bushi-books:mic-notice-seen';
+
+function hasSeenMicNotice(): boolean {
+  try {
+    return window.localStorage.getItem(MIC_NOTICE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function toDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -36,6 +45,7 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
   const [status, setStatus] = useState<VoiceStatus>('idle');
   const [message, setMessage] = useState('');
   const [micBlocked, setMicBlocked] = useState(false);
+  const [showNotice, setShowNotice] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -177,39 +187,84 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
     };
   }, [cleanUp]);
 
+  const handleMicClick = () => {
+    if (status === 'recording') {
+      stopRecording();
+      return;
+    }
+    if (!hasSeenMicNotice()) {
+      setShowNotice(true);
+      return;
+    }
+    void startRecording();
+  };
+
+  const acceptNoticeAndStart = () => {
+    try {
+      window.localStorage.setItem(MIC_NOTICE_KEY, '1');
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+    setShowNotice(false);
+    void startRecording();
+  };
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        className={`btn ${status === 'recording' ? 'btn-primary' : 'btn-ghost'} ${compact ? 'px-3 py-1.5 text-xs' : ''} gap-2`}
-        onClick={() => (status === 'recording' ? stopRecording() : void startRecording())}
-        disabled={disabled || status === 'transcribing'}
-        aria-pressed={status === 'recording'}
-      >
-        <span aria-hidden="true">{status === 'recording' ? '⏹️' : '🎙️'}</span>
-        {status === 'recording'
-          ? t('voice.stopRecording')
-          : status === 'transcribing'
-            ? t('voice.transcribing')
-            : t('voice.tellBushi')}
-      </button>
-      {disabled ? (
-        <p className="text-xs font-semibold text-ink-muted">{t('voice.needConnection')}</p>
-      ) : message ? (
-        <p role="status" aria-live="polite" className="text-xs font-semibold text-ink-muted">
-          {message}
-        </p>
-      ) : (
-        <span className="text-xs text-ink-muted">{t('voice.upTo45')}</span>
-      )}
-      {micBlocked && isMac ? (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          className="btn btn-ghost px-3 py-1.5 text-xs"
-          onClick={() => void openMicSettings()}
+          className={`btn ${status === 'recording' ? 'btn-primary' : 'btn-ghost'} ${compact ? 'px-3 py-1.5 text-xs' : ''} gap-2`}
+          onClick={handleMicClick}
+          disabled={disabled || status === 'transcribing'}
+          aria-pressed={status === 'recording'}
         >
-          {t('voice.openMicSettings')}
+          <span aria-hidden="true">{status === 'recording' ? '⏹️' : '🎙️'}</span>
+          {status === 'recording'
+            ? t('voice.stopRecording')
+            : status === 'transcribing'
+              ? t('voice.transcribing')
+              : t('voice.tellBushi')}
         </button>
+        {disabled ? (
+          <p className="text-xs font-semibold text-ink-muted">{t('voice.needConnection')}</p>
+        ) : message ? (
+          <p role="status" aria-live="polite" className="text-xs font-semibold text-ink-muted">
+            {message}
+          </p>
+        ) : (
+          <span className="text-xs text-ink-muted">{t('voice.upTo45')}</span>
+        )}
+        {micBlocked && isMac ? (
+          <button
+            type="button"
+            className="btn btn-ghost px-3 py-1.5 text-xs"
+            onClick={() => void openMicSettings()}
+          >
+            {t('voice.openMicSettings')}
+          </button>
+        ) : null}
+      </div>
+
+      {showNotice ? (
+        <div
+          role="dialog"
+          aria-label={t('voice.noticeTitle')}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-subtle px-4 py-3 text-xs"
+        >
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <p className="font-extrabold text-ink">{t('voice.noticeTitle')}</p>
+            <p className="font-semibold text-ink-muted">{t('voice.noticeBody')}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" className="btn btn-ghost px-3 py-1 text-xs" onClick={() => setShowNotice(false)}>
+              {t('common.cancel')}
+            </button>
+            <button type="button" className="btn btn-gold px-3 py-1 text-xs" onClick={acceptNoticeAndStart}>
+              {t('voice.noticeContinue')}
+            </button>
+          </div>
+        </div>
       ) : null}
     </div>
   );

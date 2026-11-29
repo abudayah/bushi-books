@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 
 interface Props {
   src: string | null;
+  thumbSrc?: string | null;
   title: string;
   className?: string;
   onOpen: () => void;
@@ -10,18 +11,46 @@ interface Props {
 }
 
 /** A clean physical hardcover: uncropped pure cover artwork with spine, crease, and stacked page edges — no text or buttons over the art. */
-export function BookCover({ src, title, className, onOpen, children }: Props) {
+export function BookCover({ src, thumbSrc, title, className, onOpen, children }: Props) {
   const { t } = useI18n();
+  const preferred = thumbSrc ?? src;
+  const [activeSrc, setActiveSrc] = useState<string | null>(preferred);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    setActiveSrc(thumbSrc ?? src);
+    setLoaded(false);
+  }, [thumbSrc, src]);
+
+  const handleError = () => {
+    if (activeSrc && thumbSrc && activeSrc === thumbSrc && src && src !== thumbSrc) {
+      setActiveSrc(src);
+      setLoaded(false);
+      return;
+    }
+    setActiveSrc(null);
+    setLoaded(true);
+  };
+
   return (
     <div className={`hardcover group aspect-[3/4] ${className ?? ''}`}>
       <button className="hardcover-board bg-cream" onClick={onOpen} aria-label={t('library.readBookAria', { title })}>
-        {src ? (
-          <img
-            src={src}
-            alt={title}
-            className="absolute inset-0 h-full w-full object-contain"
-            draggable={false}
-          />
+        {activeSrc ? (
+          <>
+            {!loaded ? <span className="absolute inset-0 animate-pulse bg-subtle" aria-hidden="true" /> : null}
+            <img
+              src={activeSrc}
+              alt={title}
+              loading="lazy"
+              decoding="async"
+              onLoad={() => setLoaded(true)}
+              onError={handleError}
+              className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-200 ${
+                loaded ? 'opacity-100' : 'opacity-0'
+              }`}
+              draggable={false}
+            />
+          </>
         ) : (
           <span className="absolute inset-0 flex items-center justify-center bg-subtle text-5xl">📖</span>
         )}

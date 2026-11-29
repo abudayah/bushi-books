@@ -4,6 +4,12 @@ import { clampAge } from '../../shared/limits';
 import { newId, readJson, writeJson } from './json';
 
 const MAX_NAME = 40;
+export const PROFILES_SCHEMA_VERSION = 1;
+
+interface ProfilesFile {
+  schemaVersion: number;
+  profiles: Profile[];
+}
 
 function cleanName(value: unknown): string {
   const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, MAX_NAME) : '';
@@ -28,30 +34,39 @@ export class ProfileStore {
 
   list(): Profile[] {
     if (this.cache) return this.cache;
-    const stored = readJson<unknown>(this.file, []);
+    const stored = readJson<unknown>(this.file, null);
+    const rawList = Array.isArray(stored)
+      ? stored
+      : stored && typeof stored === 'object' && Array.isArray((stored as Partial<ProfilesFile>).profiles)
+        ? (stored as Partial<ProfilesFile>).profiles!
+        : [];
+    const hadCurrentSchema =
+      !Array.isArray(stored) &&
+      Boolean(stored && typeof stored === 'object' && (stored as Partial<ProfilesFile>).schemaVersion === PROFILES_SCHEMA_VERSION);
     const out: Profile[] = [];
-    if (Array.isArray(stored)) {
-      for (const raw of stored) {
-        if (!raw || typeof raw !== 'object') continue;
-        const item = raw as Partial<Profile>;
-        if (typeof item.id !== 'string' || !item.id) continue;
-        if (typeof item.name !== 'string' || !item.name.trim()) continue;
-        out.push({
-          id: item.id,
-          name: item.name.trim().slice(0, MAX_NAME),
-          age: clampAge(item.age),
-          avatar: cleanAvatar(item.avatar),
-          createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
-        });
-      }
+    for (const raw of rawList) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Partial<Profile>;
+      if (typeof item.id !== 'string' || !item.id) continue;
+      if (typeof item.name !== 'string' || !item.name.trim()) continue;
+      out.push({
+        id: item.id,
+        name: item.name.trim().slice(0, MAX_NAME),
+        age: clampAge(item.age),
+        avatar: cleanAvatar(item.avatar),
+        createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
+      });
     }
     this.cache = out;
+    if (stored !== null && !hadCurrentSchema) {
+      writeJson(this.file, { schemaVersion: PROFILES_SCHEMA_VERSION, profiles: out });
+    }
     return out;
   }
 
   private persist(profiles: Profile[]): void {
     this.cache = profiles;
-    writeJson(this.file, profiles);
+    writeJson(this.file, { schemaVersion: PROFILES_SCHEMA_VERSION, profiles });
   }
 
   get(id: string): Profile | null {

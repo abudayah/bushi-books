@@ -1,3 +1,4 @@
+import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { scrubSecrets } from '../../shared/scrub';
 import type { DiagnosticEntry, DiagnosticsReport, TokenUsage } from '../../shared/types';
@@ -9,6 +10,8 @@ const MAX_PERSISTED = 200;
 const MAX_VERBOSE = 400;
 const MAX_DETAIL = 600;
 const MAX_MESSAGE = 300;
+const MAX_LOG_BYTES = 1024 * 1024;
+const MAX_LOG_FILES = 3;
 
 /** Same formula the usage cards use, so the export and the UI never disagree. */
 export function cachedPercent(usage: TokenUsage): number | null {
@@ -73,11 +76,63 @@ function usageLine(entry: DiagnosticEntry): string {
 export class DiagnosticsStore {
   private persisted: DiagnosticEntry[] | null = null;
   private verbose: DiagnosticEntry[] = [];
+  private readonly logsDir: string;
 
-  constructor(private readonly root: string, private readonly config: ConfigStore) {}
+  constructor(
+    private readonly root: string,
+    private readonly config: ConfigStore,
+    logsDir?: string,
+  ) {
+    this.logsDir = logsDir ?? join(root, 'logs');
+  }
 
   get file(): string {
     return join(this.root, 'diagnostics', 'errors.json');
+  }
+
+  get logFile(): string {
+    return join(this.logsDir, 'bushi.log');
+  }
+
+  private rotateLogsIfNeeded(): void {
+    try {
+      if (!existsSync(this.logFile)) return;
+      if (statSync(this.logFile).size < MAX_LOG_BYTES) return;
+      for (let i = MAX_LOG_FILES - 1; i >= 1; i -= 1) {
+        const src = i === 1 ? this.logFile : join(this.logsDir, `bushi.${i - 1}.log`);
+        const dst = join(this.logsDir, `bushi.${i}.log`);
+        if (existsSync(dst)) rmSync(dst, { force: true });
+        if (existsSync(src)) renameSync(src, dst);
+      }
+    } catch {
+      /* Logging must never crash the app. */
+    }
+  }
+
+  private writeLogLine(entry: DiagnosticEntry): void {
+    try {
+      ensureDir(this.logsDir);
+      this.rotateLogsIfNeeded();
+      const status = entry.status !== undefined ? ` (HTTP ${entry.status})` : '';
+      const model = entry.model ? ` | ${entry.model}` : '';
+      const duration = entry.durationMs !== undefined ? ` | ${entry.durationMs}ms` : '';
+      const line = `[${entry.at}] ${entry.level.toUpperCase()} ${entry.source}${status}${model}${duration} — ${this.scrub(entry.message)}\n`;
+      appendFileSync(this.logFile, line, 'utf8');
+    } catch {
+      /* Best-effort rotating log. */
+    }
+  }
+
+  readLogTail(maxLines = 100): string[] {
+    try {
+      if (!existsSync(this.logFile)) return [];
+      const lines = readFileSync(this.logFile, 'utf8')
+        .split('\n')
+        .filter(Boolean);
+      return lines.slice(-maxLines).map((line) => this.scrub(line));
+    } catch {
+      return [];
+    }
   }
 
   private load(): DiagnosticEntry[] {
@@ -105,6 +160,7 @@ export class DiagnosticsStore {
     this.persisted = [record, ...this.load()].slice(0, MAX_PERSISTED);
     ensureDir(join(this.root, 'diagnostics'));
     writeJson(this.file, { entries: this.persisted });
+    this.writeLogLine(record);
     return record;
   }
 
@@ -149,17 +205,16 @@ export class DiagnosticsStore {
 
   recordDebug(entry: Omit<DiagnosticEntry, 'id' | 'at' | 'level'>): void {
     if (this.config.load().debugMode !== true) return;
-    this.verbose = [
-      {
-        ...entry,
-        level: 'debug' as const,
-        message: this.scrub(entry.message).slice(0, MAX_MESSAGE),
-        ...(entry.detail ? { detail: this.scrub(entry.detail).slice(0, MAX_DETAIL) } : {}),
-        id: newId('diag'),
-        at: new Date().toISOString(),
-      },
-      ...this.verbose,
-    ].slice(0, MAX_VERBOSE);
+    const record: DiagnosticEntry = {
+      ...entry,
+      level: 'debug' as const,
+      message: this.scrub(entry.message).slice(0, MAX_MESSAGE),
+      ...(entry.detail ? { detail: this.scrub(entry.detail).slice(0, MAX_DETAIL) } : {}),
+      id: newId('diag'),
+      at: new Date().toISOString(),
+    };
+    this.verbose = [record, ...this.verbose].slice(0, MAX_VERBOSE);
+    this.writeLogLine(record);
   }
 
   /** Newest first, merging persisted issues with any in-memory debug detail. */
@@ -202,6 +257,8 @@ export class DiagnosticsStore {
       platform: meta.platform,
       debugMode: this.config.load().debugMode === true,
       exportedAt: new Date().toISOString(),
+      logsDir: this.logsDir,
+      logTail: this.readLogTail(),
       entries: this.entries().map((entry) => ({
         ...entry,
         ...(entry.usage ? { cachedPercent: cachedPercent(entry.usage) } : {}),

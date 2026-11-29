@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { navDelta, readerNav } from '../../shared/readerNav';
+import { formatSheetLocation, keyTurnDelta, navDelta, readerNav, type SheetRef } from '../../shared/readerNav';
 import type { Book } from '../../shared/types';
 import { BookSheet, type ReaderTheme, type Sheet } from '../components/BookSheet';
 import { useI18n } from '../i18n';
-import { api, errorMessage } from '../lib/api';
+import { api, errorMessage, formatNumber } from '../lib/api';
 import { useReadAloud } from '../lib/useReadAloud';
 import { useApp } from '../state/AppContext';
 
@@ -30,7 +30,7 @@ export function FullScreenReader({
   onClose,
 }: Props) {
   const { config } = useApp();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [index, setIndex] = useState(startIndex);
   const [bookmarked, setBookmarked] = useState(false);
   const [selectedWord, setSelectedWord] = useState('');
@@ -114,9 +114,9 @@ export function FullScreenReader({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      const delta = keyTurnDelta(event.key, rtl);
       if (event.key === 'Escape') handleClose();
-      else if (event.key === 'ArrowRight') step(rtl ? -1 : 1);
-      else if (event.key === 'ArrowLeft') step(rtl ? 1 : -1);
+      else if (delta !== null) step(delta);
       else if (event.key === '+' || event.key === '=') onFontScale(Math.min(2.2, +(fontScale + 0.15).toFixed(2)));
       else if (event.key === '-') onFontScale(Math.max(0.8, +(fontScale - 0.15).toFixed(2)));
     };
@@ -127,6 +127,19 @@ export function FullScreenReader({
   const sheet = sheets[index] ?? null;
   const cozy = theme === 'cozy';
   const nav = readerNav(index, sheets.length, rtl);
+  const sheetRef: SheetRef | null = sheet
+    ? sheet.kind === 'page'
+      ? { kind: 'page', pageIndex: sheet.page.index }
+      : { kind: sheet.kind }
+    : null;
+  const pageLabel = formatSheetLocation(sheetRef, book.pageCount, {
+    cover: t('reader.coverLabel'),
+    title: t('reader.titlePageLabel'),
+    pageOfTotal: (current, total) =>
+      t('reader.pageOfTotal', { current: formatNumber(current, lang), total: formatNumber(total, lang) }),
+  });
+  const readAloudDisabled = sheet?.kind !== 'page' && readAloud.status === 'idle';
+  const readAloudHint = readAloudDisabled ? t('reader.readAloudDisabledNoPage') : t('reader.readAloudTooltip');
   const chrome = cozy
     ? 'btn border-night-line bg-night-2 text-canvas shadow-[0_3px_0_rgba(196,181,253,0.35)]'
     : 'btn border-ink bg-surface text-ink shadow-ink-sm';
@@ -135,39 +148,50 @@ export function FullScreenReader({
   return createPortal(
     <div className={`fixed inset-0 z-50 flex flex-col ${cozy ? 'bg-night' : 'bg-cream'}`}>
       <div className={`flex flex-wrap items-center gap-2 px-5 py-3 ${cozy ? 'text-canvas' : 'text-ink'}`}>
-        <div className="reader-progress" aria-hidden="true">
+        <div className="reader-progress" dir={rtl ? 'rtl' : 'ltr'} aria-hidden="true">
           <div
             className={`reader-progress-fill ${cozy ? 'reader-progress-fill-cozy' : ''}`}
             style={{ width: `${((index + 1) / sheets.length) * 100}%` }}
           />
         </div>
-        <span className="flex-1 truncate text-sm font-semibold" dir={rtl ? 'rtl' : 'ltr'}>
+        <span className="flex-1 truncate text-sm font-semibold" dir="auto">
           {book.title}
         </span>
         <button
           className={`${chrome} px-3 py-1 text-sm`}
+          title={t('reader.fontSmallerTooltip')}
+          aria-label={t('reader.fontSmallerTooltip')}
           onClick={() => onFontScale(Math.max(0.8, +(fontScale - 0.15).toFixed(2)))}
         >
           A−
         </button>
-        <span className="w-12 text-center text-xs tabular-nums">{Math.round(fontScale * 100)}%</span>
-        <span className="hidden w-16 text-center text-xs font-bold tabular-nums sm:inline">
-          {index + 1} / {sheets.length}
+        <span className="w-12 text-center text-xs tabular-nums">{formatNumber(Math.round(fontScale * 100), lang)}%</span>
+        <span className="hidden min-w-20 text-center text-xs font-bold tabular-nums sm:inline">
+          {pageLabel}
         </span>
         <button
           className={`${chrome} px-3 py-1 text-sm`}
+          title={t('reader.fontLargerTooltip')}
+          aria-label={t('reader.fontLargerTooltip')}
           onClick={() => onFontScale(Math.min(2.2, +(fontScale + 0.15).toFixed(2)))}
         >
           A+
         </button>
-        <button className={`${chrome} px-3 py-1 text-sm`} onClick={toggleBookmark} title={t('reader.bookmarkTooltip')}>
+        <button
+          className={`${chrome} px-3 py-1 text-sm`}
+          onClick={toggleBookmark}
+          title={t('reader.bookmarkTooltip')}
+          aria-label={t('reader.bookmarkTooltip')}
+          aria-pressed={bookmarked}
+        >
           {bookmarked ? `🔖 ${t('reader.saved')}` : `🔖 ${t('reader.bookmark')}`}
         </button>
         <button
           className={`${chrome} px-3 py-1 text-sm`}
-          disabled={sheet?.kind !== 'page' && readAloud.status === 'idle'}
+          disabled={readAloudDisabled}
           onClick={toggleReadAloud}
-          title={t('reader.readAloudTooltip')}
+          title={readAloudHint}
+          aria-label={readAloudHint}
         >
           {readAloud.status === 'loading'
             ? `⏳ ${t('reader.loadingAloud')}`
@@ -175,10 +199,20 @@ export function FullScreenReader({
               ? `⏹ ${t('reader.stopAloud')}`
               : `🔊 ${t('reader.readAloud')}`}
         </button>
-        <button className={`${chrome} px-3 py-1 text-sm`} onClick={() => onTheme(cozy ? 'paper' : 'cozy')}>
+        <button
+          className={`${chrome} px-3 py-1 text-sm`}
+          title={t('reader.themeToggleTooltip')}
+          aria-label={t('reader.themeToggleTooltip')}
+          onClick={() => onTheme(cozy ? 'paper' : 'cozy')}
+        >
           {cozy ? `📄 ${t('reader.cream')}` : `🌙 ${t('reader.night')}`}
         </button>
-        <button className={`${chrome} px-3 py-1 text-sm`} onClick={handleClose}>
+        <button
+          className={`${chrome} px-3 py-1 text-sm`}
+          title={t('reader.exitTooltip')}
+          aria-label={t('reader.exitTooltip')}
+          onClick={handleClose}
+        >
           ✕ {t('reader.exitEsc')}
         </button>
       </div>
@@ -247,7 +281,7 @@ export function FullScreenReader({
       </div>
 
       <div className={`pb-3 text-center text-xs font-semibold ${cozy ? 'text-night-line' : 'text-ink-muted'}`}>
-        {t('reader.fsFooter', { current: index + 1, total: sheets.length })}
+        {t('reader.fsFooter', { pageLabel })}
       </div>
     </div>,
     document.body,

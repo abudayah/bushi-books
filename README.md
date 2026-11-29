@@ -1,6 +1,6 @@
 # Bushi Books
 
-**Bushi Books** is a local-first Electron desktop app where kids (ages 1–12) can create, read, and export original illustrated **Chapter Books** and **Graphic Novels** powered by Alibaba Cloud AI — featuring a cozy dark-purple theme, full English (LTR) & Arabic (RTL) support, a realistic page-flip book viewer, distraction-free full-screen Reading Mode, offline PDF export, and Dad's PIN-protected Settings.
+**Bushi Books** is a local-first Electron desktop app where kids (ages 1–12) can create, read, and export original illustrated **Chapter Books** and **Graphic Novels** powered by Alibaba Cloud AI — featuring five kid-friendly themes (Classic, Ocean, Forest, Sunset, and Lavender), full English (LTR) & Arabic (RTL) support, a realistic page-flip book viewer, distraction-free full-screen Reading Mode, offline PDF export, and Dad's PIN-protected Settings.
 
 ## Features
 
@@ -8,10 +8,10 @@
 - **Chapter Books & Graphic Novels:** Choose a format, genre, language (English or Arabic), age (1–12), and length (up to 25 pages). Titles are optional, and Bushi can invent one for the child.
 - **Speak Your Story:** Children can dictate an idea in English or Arabic, review and edit the transcript, or type instead. Voice clips are sent to Alibaba Cloud Token Plan for transcription and are not saved by Bushi.
 - **Smart Automatic Model Routing:** Kids never see model dropdowns or API settings — the app automatically picks the best configured Alibaba models for outlining, writing, colourful cover art, and page illustrations.
-- **Muslim Kids Cultural Respect:** Ships with four built-in `SKILL.md` skills (*Muslim Kids Values & Adab*, *Age-Adaptive Writer*, *Chapter Book & Graphic Novel Pacer*, *Arabic & Tashkeel*) in `skills/`, each injected into every generation prompt.
-- **Realistic Book Reader & Full-Screen Reading Mode:** Two-page open spread with realistic page-flip animation (LTR for English, RTL for Arabic), plus a distraction-free Full-Screen Reading Mode with `A-`/`A+` font sizing and Dark Purple Cozy / Warm Cream Paper themes.
+- **Muslim Kids Cultural Respect:** Ships with six built-in `SKILL.md` skills (*Muslim Kids Values & Adab*, *Age-Adaptive Writer*, *Chapter Book & Graphic Novel Pacer*, *Arabic & Tashkeel*, *Book Cover Designer*, *Character Continuity*) in `skills/`, injected into generation prompts.
+- **Realistic Book Reader & Full-Screen Reading Mode:** Two-page open spread with realistic page-flip animation (LTR for English, RTL for Arabic), plus a distraction-free Full-Screen Reading Mode with `A-`/`A+` font sizing and Warm Cream Paper / Cozy Night themes.
 - **Offline PDF Export:** Save any book as a print-ready PDF with cover, title page, illustrations, and page numbers.
-- **Slim Dad Settings (PIN `1308`):** Configure the local Alibaba Token Plan API key & endpoint (+ Test Connection), set daily/page caps (max 25), change PIN, and check for updates. Skills, steering commands, MCP configs, and smart model routing live in code and ship automatically via GitHub Releases.
+- **Dad Settings (PIN-protected):** Configure the local Alibaba Token Plan API key & endpoint (+ Test Connection), set daily/page caps (max 25), change your grown-up PIN (created on first launch), pick an app theme/language, inspect runtime diagnostics, and check for updates. Skills, steering commands, MCP configs, and smart model routing live in code and ship automatically via GitHub Releases.
 - **Auto-Updates via GitHub Releases:** Checks `abudayah/bushi-books` releases on launch. Windows can download and install updates; macOS shows the release download page so the user can install the new `.dmg` manually.
 
 ## Development
@@ -32,7 +32,7 @@ npm run build
 ## Packaging
 
 ```bash
-npm run package:mac   # .dmg + .zip (arm64 & x64)
+npm run package:mac   # .dmg + .zip (Apple Silicon arm64 only)
 npm run package:win   # NSIS .exe (x64)
 npm run icons         # regenerate icon.icns / icon.ico from build/icon.png (macOS)
 ```
@@ -54,10 +54,10 @@ Nothing is uploaded anywhere except the Alibaba API calls needed to transcribe a
 2. Commit and push the version change.
 3. Create and push the matching tag. The tag must match the package version exactly:
    ```bash
-   git tag v1.0.8
-   git push origin v1.0.8
+   git tag v1.0.11
+   git push origin v1.0.11
    ```
-4. GitHub Actions runs typechecking and tests, builds macOS (Apple Silicon + Intel) and Windows installers, creates SHA-256 checksums, and generates GitHub build-provenance attestations.
+4. GitHub Actions runs typechecking, linting, security audit, and tests, builds macOS (Apple Silicon `arm64`) and Windows (`x64`) installers, creates SHA-256 checksums, and generates GitHub build-provenance attestations.
 5. Once every build and attestation succeeds, the workflow creates or updates the GitHub Release and uploads all installers, updater metadata, blockmaps, and checksum files. The installed app checks GitHub Releases for updates on its next check.
 
 ### Optional Windows self-signing
@@ -96,7 +96,7 @@ Add these repository secrets under **Settings → Secrets and variables → Acti
 
 Both secrets must be set. When they are absent, the workflow still builds Windows, but the installer is unsigned. The certificate should be kept stable across releases. Losing it or replacing it changes the signing identity.
 
-**Windows update verification:** Because a self-signed certificate is not trusted on a user's machine, the packaged Windows updater is configured to use the SHA-512 hashes in GitHub's HTTPS-hosted update metadata rather than requiring a trusted Authenticode certificate chain. This is a deliberate trade-off. When a trusted code-signing certificate is available, enable `win.verifyUpdateCodeSignature` and set `win.signtoolOptions.publisherName` to the certificate's exact subject before publishing a release.
+**Windows update verification:** Because a self-signed certificate is not trusted on a user's machine, the packaged Windows updater sets `verifyUpdateCodeSignature: false` and relies on integrity-only verification (SHA-512 hashes in GitHub's HTTPS-hosted update metadata) rather than a trusted Authenticode certificate chain. This is a deliberate trade-off for a family app: it confirms the downloaded installer matches the metadata published in the same GitHub Release, **but** if the GitHub account or release were ever compromised, the updater would install an attacker's build (the same trust limitation applies to un-notarized macOS builds). If you distribute beyond family, obtain a trusted code-signing certificate (for example via an open-source signing program such as SignPath Foundation, if eligible, or a commercial CA), enable `win.verifyUpdateCodeSignature: true`, set `win.signtoolOptions.publisherName` to the certificate's exact subject, and enable macOS Developer ID signing and notarization before publishing a release.
 
 ### First launch on macOS
 
@@ -125,14 +125,14 @@ shasum -a 256 -c SHA256SUMS.txt
 Windows PowerShell:
 
 ```powershell
-Get-FileHash .\BushiBooks-Setup-1.0.8.exe -Algorithm SHA256
+Get-FileHash .\BushiBooks-Setup-1.0.11.exe -Algorithm SHA256
 ```
 
 For stronger provenance verification, install the [GitHub CLI](https://cli.github.com/) and verify the downloaded installer against this repository's attestation:
 
 ```bash
-gh attestation verify BushiBooks-1.0.8-arm64.dmg --repo abudayah/bushi-books
-gh attestation verify BushiBooks-Setup-1.0.8.exe --repo abudayah/bushi-books
+gh attestation verify BushiBooks-1.0.11-arm64.dmg --repo abudayah/bushi-books
+gh attestation verify BushiBooks-Setup-1.0.11.exe --repo abudayah/bushi-books
 ```
 
 Replace the example filenames with the exact assets downloaded from the release. GitHub artifact attestations establish which workflow and source revision produced an asset; they do not make an ad-hoc macOS signature or a self-signed Windows certificate trusted by the operating system.

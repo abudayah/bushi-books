@@ -22,6 +22,7 @@ import { DiagnosticsStore } from './store/diagnosticsStore';
 import { LibraryStore, toSummary } from './store/libraryStore';
 import { ProfileStore } from './store/profileStore';
 import { StateStore } from './store/stateStore';
+import { hashPin, needsPinMigration } from './security/pin';
 import { DadSession } from './security/session';
 import { loadSkills } from './skills';
 import { exportBookPdf } from './pdf/export';
@@ -49,8 +50,15 @@ export function createServices(
   const config = new ConfigStore(root);
   const profiles = new ProfileStore(root);
   const library = new LibraryStore(root);
+  library.purgeExpiredTrash();
   const state = new StateStore(root);
-  const diagnostics = new DiagnosticsStore(root, config);
+  let logsDir: string | undefined;
+  try {
+    logsDir = app?.getPath?.('logs');
+  } catch {
+    logsDir = undefined;
+  }
+  const diagnostics = new DiagnosticsStore(root, config, logsDir);
   const session = new DadSession();
   const send = (channel: string, payload: unknown) => {
     const win = window();
@@ -68,6 +76,7 @@ export function createServices(
   const updater = new Updater(
     (status: UpdateStatus) => send(UPDATE_EVENT, status),
     (source: string, error: unknown) => diagnostics.recordError(source, error),
+    () => generator.hasActiveJobs(),
   );
   return { root, skillsDir, config, profiles, library, state, diagnostics, session, generator, updater, window };
 }
@@ -104,6 +113,23 @@ export async function handleTestGemini(
   return testGeminiConnection(api);
 }
 
+function assertTrustedSender(event: IpcMainInvokeEvent | null | undefined, mainWindow: BrowserWindow | null): void {
+  if (!event) return;
+  if (mainWindow && !mainWindow.isDestroyed() && event.sender !== mainWindow.webContents) {
+    throw new Error('Untrusted IPC sender.');
+  }
+  const frameUrl = event.senderFrame?.url;
+  if (!frameUrl) return;
+  const devServer = process.env.VITE_DEV_SERVER_URL;
+  const allowed =
+    frameUrl.startsWith('file://') ||
+    frameUrl.startsWith('bushi://') ||
+    (devServer ? frameUrl.startsWith(devServer) : false);
+  if (!allowed) {
+    throw new Error('Untrusted IPC frame.');
+  }
+}
+
 export function registerIpc(services: Services): void {
   const { config, profiles, library, state, diagnostics, session, generator, updater } = services;
 
@@ -114,6 +140,10 @@ export function registerIpc(services: Services): void {
     ipcMain.handle(channel, async (event, payload: IpcRequest<K>) => {
       const startedAt = Date.now();
       try {
+        assertTrustedSender(event, services.window());
+        if (payload !== undefined && payload !== null && typeof payload !== 'object') {
+          throw new Error('Invalid IPC payload.');
+        }
         const result = await handler(payload, event);
         const failed = recordSoftFailure(diagnostics, channel, result);
         diagnostics.recordDebug({
@@ -137,7 +167,9 @@ export function registerIpc(services: Services): void {
   });
   handle('profiles:update', (req) => profiles.update(req));
   handle('profiles:remove', (req) => {
+    if (typeof req?.id !== 'string' || !req.id) throw new Error('Profile ID is required.');
     profiles.remove(req.id);
+    library.removeByProfile(req.id);
     if (state.activeProfileId() === req.id) state.setActiveProfile(profiles.list()[0]?.id ?? null);
     return { ok: true, message: 'Profile removed.' };
   });
@@ -154,7 +186,23 @@ export function registerIpc(services: Services): void {
     return { ok: true, message: 'Profile switched.' };
   });
 
-  handle('pin:verify', (req) => session.unlock(req.pin, config.load().pin));
+  handle('pin:setup', (req) => {
+    const current = config.load();
+    if (current.pin !== null) {
+      throw new Error('A grown-up PIN is already set.');
+    }
+    const pin = hashPin(req?.pin ?? '');
+    config.save({ ...current, pin });
+    return session.unlock(req.pin, pin);
+  });
+  handle('pin:verify', (req) => {
+    const current = config.load();
+    const result = session.unlock(req?.pin ?? '', current.pin);
+    if (result.ok && current.pin && needsPinMigration(current.pin)) {
+      config.save({ ...current, pin: hashPin(req.pin) });
+    }
+    return result;
+  });
   handle('pin:lock', (req) => {
     session.lock(req.token);
     return { ok: true, message: 'Locked.' };
@@ -162,6 +210,7 @@ export function registerIpc(services: Services): void {
   handle('pin:change', (req) => {
     session.require(req.token);
     const current = config.load();
+    if (!current.pin) throw new Error('Create a grown-up PIN first.');
     const pin = session.changePin(req.currentPin, req.newPin, current.pin);
     config.save({ ...current, pin });
     return { ok: true, message: 'PIN updated. Enter it again to continue.' };
@@ -231,11 +280,55 @@ export function registerIpc(services: Services): void {
   handle('library:list', (req) => library.summaries(req ?? {}));
   handle('library:get', (req) => library.get(req.id));
   handle('library:remove', (req) => {
-    library.remove(req.id);
-    return { ok: true, message: 'Book deleted.' };
+    if (typeof req?.id !== 'string' || !req.id) throw new Error('Book ID is required.');
+    const hasPinToken = typeof req.token === 'string' && session.check(req.token);
+    library.remove(req.id, { activeProfileId: state.activeProfileId(), hasPinToken });
+    return { ok: true, message: 'Book moved to trash.' };
+  });
+  handle('library:exportBackup', async (req) => {
+    session.require(req.token);
+    let destination = req.destination;
+    if (!destination) {
+      const parent = services.window();
+      const options = {
+        title: 'Choose folder for library backup',
+        properties: ['openDirectory' as const, 'createDirectory' as const],
+      };
+      const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+      if (result.canceled || result.filePaths.length === 0) {
+        return { ok: false, path: null, cancelled: true, count: 0, message: 'Backup cancelled.' };
+      }
+      destination = join(result.filePaths[0], `bushi-books-backup-${new Date().toISOString().slice(0, 10)}`);
+    }
+    const { bookCount, path } = library.exportBackup(destination);
+    return { ok: true, path, cancelled: false, count: bookCount, message: `Backed up ${bookCount} book(s).` };
+  });
+  handle('library:importBackup', async (req) => {
+    session.require(req.token);
+    let source = req.source;
+    if (!source) {
+      const parent = services.window();
+      const options = {
+        title: 'Choose Bushi Books backup folder',
+        properties: ['openDirectory' as const],
+      };
+      const result = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+      if (result.canceled || result.filePaths.length === 0) {
+        return { ok: false, imported: 0, skipped: 0, cancelled: true, message: 'Restore cancelled.' };
+      }
+      source = result.filePaths[0];
+    }
+    const { imported, skipped } = library.importBackup(source);
+    return {
+      ok: true,
+      imported,
+      skipped,
+      cancelled: false,
+      message: `Restored ${imported} book(s)${skipped > 0 ? ` (${skipped} skipped)` : ''}.`,
+    };
   });
   handle('library:favorite', (req) => toSummary(library.setFavorite(req.id, req.favorite)));
-  handle('library:regenerate', (req) => generator.regenerate(req.bookId, req.pageIndex));
+  handle('library:regenerate', (req) => generator.regenerate(req.bookId, req.pageIndex, req.reason));
   handle('reader:explainWord', async (req) => {
     const word = req.word.trim().replace(/[^\p{L}\p{N}'-]/gu, '').slice(0, 48);
     if (!word) throw new Error('Select a word first.');

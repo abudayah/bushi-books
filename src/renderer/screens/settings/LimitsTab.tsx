@@ -165,7 +165,7 @@ export function LimitsTab({ token, config, onRelock }: Props) {
           {t('limits.updatePinButton')}
         </button>
         <p className="mt-2 text-xs font-semibold text-ink-muted">
-          {t('limits.pinSecurityHint', { date: formatDate(config.pinUpdatedAt, lang) })}
+          {t('limits.pinSecurityHint', { date: config.pinUpdatedAt ? formatDate(config.pinUpdatedAt, lang) : '—' })}
         </p>
       </section>
 

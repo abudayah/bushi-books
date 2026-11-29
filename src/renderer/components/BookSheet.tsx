@@ -7,7 +7,7 @@ import {
 import { chapterNumberForPage, defaultPageLayout, formatLabel, formatPageCount } from '../../shared/limits';
 import { genreLabel, type Book, type BookPage, type Panel } from '../../shared/types';
 import { useI18n } from '../i18n';
-import { imageUrl } from '../lib/api';
+import { formatNumber, imageUrl } from '../lib/api';
 
 export type Sheet = { kind: 'cover' } | { kind: 'title' } | { kind: 'page'; page: BookPage };
 
@@ -48,12 +48,15 @@ function Illustration({
   className?: string;
 }) {
   const src = imageUrl(book.id, page.image);
+  const altText = page.image.prompt?.trim() || page.title || `Illustration for page ${page.index}`;
   return (
     <div className={`page-art-frame ${className}`}>
       {src ? (
         <img
           src={src}
-          alt={page.title || `Illustration for page ${page.index}`}
+          alt={altText}
+          loading="lazy"
+          decoding="async"
           className="page-art-img"
           draggable={false}
         />
@@ -129,12 +132,13 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
 
   if (sheet.kind === 'cover') {
     const src = imageUrl(book.id, book.cover);
+    const coverAlt = book.cover.prompt?.trim() || book.title;
     return (
       <div className={`cover-sheet flex h-full w-full items-center justify-center p-3 ${paperClass}`}>
         {src ? (
           <img
             src={src}
-            alt={book.title}
+            alt={coverAlt}
             className="page-art-img max-h-full max-w-full"
             draggable={false}
           />
@@ -148,13 +152,16 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
   }
 
   if (sheet.kind === 'title') {
+    const bookLang = book.language;
     return (
       <div
+        lang={bookLang}
         dir={rtl ? 'rtl' : 'ltr'}
         className={`book-title-page flex h-full w-full flex-col items-center justify-center gap-3 px-8 text-center ${paperClass}`}
       >
         <span className={`text-lg tracking-[0.4em] ${dark ? 'text-night-line' : 'text-purple'}`}>✦ ✧ ✦</span>
         <h2
+          dir="auto"
           className={`story-text font-bold leading-snug ${dark ? 'text-canvas' : 'text-ink'} ${rtl ? 'arabic' : ''}`}
           style={{ fontSize: `clamp(1.5rem, 4vw, ${2.05 * fontScale}rem)` }}
         >
@@ -177,7 +184,8 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
         <div className="my-2 h-0.5 w-24 bg-gold" />
         <p className={`text-xs font-semibold ${dark ? 'text-night-line' : 'text-ink-muted'}`}>
           {genreLabel(book.genre, book.language)} · {formatLabel(book.format, book.language)} ·{' '}
-          {formatPageCount(book.pageCount, book.language)} · {rtl ? `العمر ${book.age}` : `Ages ${book.age}`}
+          {formatPageCount(book.pageCount, book.language)} ·{' '}
+          {rtl ? `العمر ${formatNumber(book.age, 'ar')}` : `Ages ${formatNumber(book.age, 'en')}`}
         </p>
         <img src="./icon.png" alt="" className="mt-3 h-12 w-12 rounded-xl border-2 border-ink" />
       </div>
@@ -201,7 +209,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
       <span>
         <bdi>{book.title}</bdi>
       </span>
-      <span>{page.index}</span>
+      <span>{formatNumber(page.index, book.language)}</span>
     </div>
   );
 
@@ -209,7 +217,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
   if (!hasArtOrPending && layout !== 'comic-strip') {
     const chapterNum = chapterNumberForPage(book, page);
     return (
-      <div className={`sheet-host reading-page ${paperClass}`} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
+      <div className={`sheet-host reading-page ${paperClass}`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
         <div className="text-only-page">
           <div className="text-only-body">
             {page.index === 1 || layout === 'chapter-opener' ? (
@@ -237,7 +245,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
 
   if (layout === 'comic-strip') {
     return (
-      <div className={`sheet-host reading-page layout-comic-strip ${paperClass}`} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
+      <div className={`sheet-host reading-page layout-comic-strip ${paperClass}`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
         <div className="comic-strip-inner">
           {page.title ? (
             <h3 className={`story-text comic-title ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic text-right' : ''}`}>
@@ -265,7 +273,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
   if (resolvedBookLayout === 'picture-book' && !page.layout) {
     const paragraphs = splitParagraphs(page.text);
     return (
-      <div className={`sheet-host reading-page ${paperClass}`} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
+      <div className={`sheet-host reading-page ${paperClass}`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
         <div className="picture-book-page">
           <div className="picture-book-art">
             <Illustration book={book} page={page} pendingLabel={pendingLabel} />
@@ -291,7 +299,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
   if (layout === 'chapter-opener') {
     const chapterNum = chapterNumberForPage(book, page);
     return (
-      <div className={`sheet-host reading-page layout-chapter-opener ${paperClass}`} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
+      <div className={`sheet-host reading-page layout-chapter-opener ${paperClass}`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
         <div className="chapter-opener-inner">
           <Illustration book={book} page={page} pendingLabel={pendingLabel} className="chapter-art-frame" />
           <div className="chapter-copy">
@@ -316,7 +324,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
 
   if (layout === 'top-banner') {
     return (
-      <div className={`sheet-host reading-page layout-top-banner ${paperClass}`} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
+      <div className={`sheet-host reading-page layout-top-banner ${paperClass}`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
         <div className="top-banner-inner">
           <Illustration book={book} page={page} pendingLabel={pendingLabel} className="banner-art-frame" />
           <div className="banner-copy">
@@ -342,7 +350,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
     <div className={`sheet-host reading-page layout-${layout} ${paperClass}`} style={scaleStyle}>
       <div className={`split-inner ${isRight ? 'split-image-right' : 'split-image-left'}`} dir="ltr">
         <Illustration book={book} page={page} pendingLabel={pendingLabel} className="split-art-frame" />
-        <div className="split-copy" dir={rtl ? 'rtl' : 'ltr'}>
+        <div className="split-copy" lang={book.language} dir={rtl ? 'rtl' : 'ltr'}>
           {page.title ? (
             <h3 className={`story-text reading-heading ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic' : ''}`}>
               <bdi>{page.title}</bdi>

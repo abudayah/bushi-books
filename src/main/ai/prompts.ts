@@ -34,6 +34,8 @@ export interface PromptContext {
   skills: string;
   steering: SteeringCommand[];
   mcpContext?: string;
+  /** M7 privacy minimisation: false by default so child's real name & exact age stay out of prompts unless opted in. */
+  includeChildDetailsInPrompts?: boolean;
 }
 
 /**
@@ -127,6 +129,10 @@ export function outlineMessages(request: GenerateRequest, author: string, contex
     : `- Choose a deliberate "layout" for every page from: "chapter-opener", "split-left", "split-right", "top-banner".
 - Page 1 MUST use "chapter-opener". Vary "split-left", "split-right", "top-banner", and an occasional "chapter-opener" on major act turns (every 4–5 pages) — never repeat the same layout more than twice in a row.`;
 
+  const includeDetails = context.includeChildDetailsInPrompts === true;
+  const ageLabel = includeDetails ? `a ${request.age}-year-old` : `${style.band} readers`;
+  const authorLabel = includeDetails ? author : 'a young reader';
+
   // Keep static schema and craft rules at the top before dynamic book request details for prefix caching.
   const user = `Return JSON with exactly this shape:
 {
@@ -164,9 +170,9 @@ ${layoutRules}
 - Page 1 hooks the reader immediately; every middle page ends on a page-turn hook; the final page settles warmly.
 
 Book request:
-Format: ${isGraphic ? 'graphic novel' : 'chapter book'} for a ${request.age}-year-old
+Format: ${isGraphic ? 'graphic novel' : 'chapter book'} for ${ageLabel}
 Title: ${titleInstruction}
-Author (the child): ${author}
+Author (the child): ${authorLabel}
 Genre: ${GENRE_LABELS[request.genre]} — ${genreSeed(request.genre)}
 Story idea: ${request.idea || (generateTitle ? '(invent something delightful based on the selected genre, setting, plot and reader age)' : '(invent something delightful that fits the title and genre)')}
 Language for all reader-facing text: ${language}
@@ -191,6 +197,20 @@ export interface StoryResponse {
 }
 
 export type { PlannedBeat } from '../../shared/types';
+
+export function isValidOutlineResponse(value: unknown): value is OutlineResponse {
+  if (!value || typeof value !== 'object') return false;
+  const obj = value as Partial<OutlineResponse>;
+  if (!Array.isArray(obj.pages) || obj.pages.length === 0) return false;
+  return obj.pages.every((p) => p && typeof p === 'object' && (typeof p.title === 'string' || typeof p.beat === 'string'));
+}
+
+export function isValidStoryResponse(value: unknown): value is StoryResponse {
+  if (!value || typeof value !== 'object') return false;
+  const obj = value as Partial<StoryResponse>;
+  if (!Array.isArray(obj.pages) || obj.pages.length === 0) return false;
+  return obj.pages.every((p) => p && typeof p === 'object');
+}
 
 /** Keeps character visual anchors compact (~25–40 words, hard-capped at maxWords) to avoid per-page token bloat. */
 export function compactVisualAnchor(raw: string, maxWords = 42): string {
@@ -274,12 +294,13 @@ export function storyMessages(
   const panelSpec = book.comicPanelCount
     ? `exactly ${panelCount} panels (chosen by the child)`
     : `${style.panelsPerPage} panels (NEVER leave an empty panel)`;
+  const includeDetails = context.includeChildDetailsInPrompts === true;
 
   const formatGuidance = graphic
     ? `Format: Graphic Novel / Comic Book.
 - On "comic-strip" pages: script ${panelSpec}. In "illustration", describe the EXACT matching panel layout: 2 panels = "2 equal side-by-side panels separated by a thin clean white gutter"; 3 panels = "3 panels (1 wide top panel over 2 equal bottom panels) separated by thin clean white gutters"; 4 panels = "4 equal panels in a clean 2x2 grid separated by thin clean white gutters". Zero empty boxes!
 - On non-"comic-strip" pages ("top-banner", "split-left", "split-right", "chapter-opener"): script 1–2 punchy panels/captions AND make "illustration" ONE unified full-bleed dramatic scene with NO panel dividers.
-- Give age-${book.age} readers witty, sharp dialogue, purposeful captions, occasional punchy SFX (in the "sfx" field, NEVER drawn in the art), and a clear page-turn hook on every page except the final page.`
+- Give ${includeDetails ? `age-${book.age}` : `${style.band}`} readers witty, sharp dialogue, purposeful captions, occasional punchy SFX (in the "sfx" field, NEVER drawn in the art), and a clear page-turn hook on every page except the final page.`
     : bookLayout === 'picture-book'
       ? `Format: Picture Book (panels MUST be an empty array []).
 - Word budget per page: ${proseBudget}. Keep each page brief, musical, and easy to read aloud (1 to 2 short paragraphs).
@@ -297,8 +318,11 @@ export function storyMessages(
     : `English craft rules:
 - Use standard English double quotation marks ("...") for all dialogue — NEVER Arabic/French guillemets («...») and NEVER raw Markdown formatting like *italics* or **bold**.`;
 
+  const authorLabel = includeDetails ? book.author : 'a young reader';
+  const ageLabel = includeDetails ? `${book.age} (${style.band})` : `${style.band} reader`;
+
   // Static per-book bible, craft guidance, schema, and rules stay at the top so prefix caching hits across every batch.
-  const user = `Book: "${book.title}" by ${book.author}
+  const user = `Book: "${book.title}" by ${authorLabel}
 Story outline: ${book.outline}
 Setting: ${book.bible.setting}${settingDesc ? ` (World theme: ${settingDesc})` : ''}
 ${plotDesc ? `Plot arc to maintain throughout the book: ${plotDesc}\n` : ''}Illustration style: ${book.bible.style}
@@ -306,7 +330,7 @@ LOCKED Character Visual Anchors (repeat verbatim whenever a character appears �
 ${cast}
 
 Language for reader-facing text: ${language}
-Reader age: ${book.age} (${style.band}) — ${style.vocabulary}
+Reader age: ${ageLabel} — ${style.vocabulary}
 ${formatGuidance}
 ${languageCraftGuidance}
 
@@ -333,7 +357,7 @@ ${previousTail ? `\nThe previous page ended with:\n"${previousTail}"\nContinue s
 }
 
 const NO_TEXT_RULE =
-  'the artwork must contain absolutely no text of any kind: no title, no letters, no Arabic script, no English words, no calligraphy, no numbers, no captions, no speech bubbles, no comic sound-effect lettering, no lettering on signs, books or clothing, no logos, no watermark, no signature, in any language or script, and absolutely no decorative border, no picture frame, no colored matting, and no letterboxing';
+  'no text, letters, signs, labels or writing anywhere in the image — the artwork must contain absolutely no text of any kind: no title, no letters, no Arabic script, no English words, no calligraphy, no numbers, no captions, no speech bubbles, no comic sound-effect lettering, no lettering on signs, books or clothing, no logos, no watermark, no signature, in any language or script, and absolutely no decorative border, no picture frame, no colored matting, and no letterboxing';
 
 function mergedCharacters(book: Book): CharacterNote[] {
   const entries: CharacterNote[] = [...book.bible.characters];

@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import {
   formatCharacterDescriptionForBible,
   normalizeCharacters,
@@ -22,7 +23,7 @@ import {
   sizeForAspect,
 } from '../../shared/limits';
 import { MCP_SERVERS, MODEL_CATALOG, SMART_ROUTING, STEERING_COMMANDS } from '../../shared/catalog';
-import { planRoutes, planRoutesForProvider, resolveStoryProvider, runWithFallback } from '../../shared/routing';
+import { planRoutesForProvider, resolveStoryProvider, runWithFallback } from '../../shared/routing';
 import { scrubSecrets } from '../../shared/scrub';
 import type {
   Book,
@@ -51,12 +52,15 @@ import type { StateStore } from '../store/stateStore';
 import { selectSkills, skillsPromptBlock } from '../skills';
 import type { Skill } from '../../shared/types';
 import { generateImage } from './imageClient';
+import { createCoverThumbnail } from './imageCodec';
 import { gatherMcpContext } from './mcp';
 import { placeholderSvg } from './placeholder';
 import {
   batchSize,
   compactVisualAnchor,
   coverPrompt,
+  isValidOutlineResponse,
+  isValidStoryResponse,
   outlineMessages,
   pagePrompt,
   storyMessages,
@@ -65,6 +69,14 @@ import {
   type PromptContext,
   type StoryResponse,
 } from './prompts';
+import {
+  checkSafetyBlocklist,
+  FRIENDLY_SAFETY_IDEA_ERROR,
+  FRIENDLY_SAFETY_STORY_ERROR,
+  isModerationError,
+  rewriteSafeImagePrompt,
+  verifySafetyWithModel,
+} from './safety';
 import { chatJson } from './textClient';
 
 class CancelledError extends Error {
@@ -118,6 +130,35 @@ function formatUsageSummary(usage: TokenUsage & { imageCount?: number }): string
   return parts.join(', ');
 }
 
+export interface PowerSaveBlockerAdapter {
+  start(type: 'prevent-app-suspension' | 'prevent-display-sleep'): number;
+  stop(id: number): void;
+}
+
+function loadPowerSaveBlocker(): PowerSaveBlockerAdapter | null {
+  if (!process.versions.electron) return null;
+  try {
+    const require = createRequire(process.execPath);
+    const loaded = require('electron') as { powerSaveBlocker?: PowerSaveBlockerAdapter };
+    if (typeof loaded.powerSaveBlocker?.start === 'function') return loaded.powerSaveBlocker;
+  } catch {
+    /* ignore in non-Electron environments */
+  }
+  return null;
+}
+
+function checkElectronOnline(): boolean {
+  if (!process.versions.electron) return true;
+  try {
+    const require = createRequire(process.execPath);
+    const loaded = require('electron') as { net?: { isOnline?: () => boolean } };
+    if (typeof loaded.net?.isOnline === 'function') return loaded.net.isOnline();
+  } catch {
+    /* assume online if net module unavailable */
+  }
+  return true;
+}
+
 export interface GeneratorDeps {
   config: ConfigStore;
   skills: () => Skill[];
@@ -126,16 +167,24 @@ export interface GeneratorDeps {
   state: StateStore;
   diagnostics: DiagnosticsStore;
   emit: (progress: GenerationProgress) => void;
+  powerSaveBlocker?: PowerSaveBlockerAdapter | null;
+  isOnline?: () => boolean;
+  /** Enables the M4 fast-model second-pass safety check (defaults to true). */
+  safetyCheck?: boolean;
 }
 
 const DEFAULT_PALETTE = ['#A855F7', '#F5C451', '#F472B6', '#34D399', '#60A5FA'];
+const IMAGE_CONCURRENCY = 2;
 
 function friendlyGenerationError(detail: string, storyProvider: StoryProvider): string {
+  if (isModerationError(new Error(detail))) {
+    return 'Bushi wants to keep every story warm and child-friendly. Please try adjusting your idea and generating again.';
+  }
   if (!detail.startsWith('All models failed')) return detail;
   const networkOnly = /fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|socket hang up|network|ETIMEDOUT/i.test(detail)
     && !/HTTP [45]\d\d|api key|quota|rate limit/i.test(detail);
   if (networkOnly) {
-    return 'The internet connection dropped while Bushi was writing. Everything so far is saved — press Retry when you are back online.';
+    return 'The internet connection dropped while Bushi was writing. Bushi needs the internet to make new books — your old books still open. Press Retry when you are back online.';
   }
   if (storyProvider === 'gemini') {
     if (/api key was rejected/i.test(detail)) {
@@ -218,12 +267,40 @@ function normalizePanels(input: StoryResponse['pages'], maxPanels = 3): Panel[] 
 
 export class BookGenerator {
   private readonly jobs = new Map<string, Job>();
+  private readonly regeneratingBooks = new Set<string>();
+  private powerSaveId: number | null = null;
 
   constructor(private readonly deps: GeneratorDeps) {}
+
+  hasActiveJobs(): boolean {
+    return this.jobs.size > 0;
+  }
 
   activeJobFor(bookId: string): string | null {
     for (const job of this.jobs.values()) if (job.bookId === bookId) return job.id;
     return null;
+  }
+
+  private acquirePowerSave(): void {
+    if (this.powerSaveId !== null) return;
+    const blocker = this.deps.powerSaveBlocker ?? loadPowerSaveBlocker();
+    if (!blocker) return;
+    try {
+      this.powerSaveId = blocker.start('prevent-app-suspension');
+    } catch {
+      this.powerSaveId = null;
+    }
+  }
+
+  private releasePowerSaveIfIdle(): void {
+    if (this.jobs.size > 0 || this.powerSaveId === null) return;
+    const blocker = this.deps.powerSaveBlocker ?? loadPowerSaveBlocker();
+    try {
+      blocker?.stop(this.powerSaveId);
+    } catch {
+      /* ignore */
+    }
+    this.powerSaveId = null;
   }
 
   start(request: GenerateRequest): StartGenerationResult {
@@ -305,9 +382,13 @@ export class BookGenerator {
       last: null,
     };
     this.jobs.set(job.id, job);
+    this.acquirePowerSave();
     this.emit(job, 'queued', 'Warming up the magic ink…', 1, null, book);
 
-    void this.run(job, book).finally(() => this.jobs.delete(job.id));
+    void this.run(job, book).finally(() => {
+      this.jobs.delete(job.id);
+      this.releasePowerSaveIfIdle();
+    });
     return { jobId: job.id, bookId: book.id };
   }
 
@@ -335,9 +416,13 @@ export class BookGenerator {
       last: null,
     };
     this.jobs.set(job.id, job);
+    this.acquirePowerSave();
     this.emit(job, 'queued', 'Picking up where we left off…', 1, null, resumed);
 
-    void this.run(job, resumed, { resume: true }).finally(() => this.jobs.delete(job.id));
+    void this.run(job, resumed, { resume: true }).finally(() => {
+      this.jobs.delete(job.id);
+      this.releasePowerSaveIfIdle();
+    });
     return { jobId: job.id, bookId: resumed.id };
   }
 
@@ -456,6 +541,10 @@ export class BookGenerator {
     const signal = job.controller.signal;
 
     try {
+      const online = this.deps.isOnline ? this.deps.isOnline() : checkElectronOnline();
+      if (!online) {
+        throw new Error('Bushi needs the internet to make new books. Your old books still open.');
+      }
       if (storyProvider === 'gemini') {
         if (!config.api.geminiApiKey) {
           throw new Error(
@@ -476,6 +565,7 @@ export class BookGenerator {
       const context: PromptContext = {
         skills: skillsPromptBlock(allSkills, skillSelection),
         steering: STEERING_COMMANDS,
+        includeChildDetailsInPrompts: config.api.includeChildDetailsInPrompts === true,
       };
       const activeSteering = STEERING_COMMANDS.filter((s) => s.enabled && s.text.trim());
       this.debug(job, {
@@ -502,6 +592,16 @@ export class BookGenerator {
         });
         if (gathered.warnings.length > 0) {
           book = this.persist({ ...book, warnings: [...book.warnings, ...gathered.warnings] });
+        }
+      }
+      this.guard(job);
+
+      // 0. M4 Safety check on the child's idea/title before outline generation
+      const ideaInput = [job.generateTitle ? '' : book.title, book.idea, book.customSetting ?? ''].filter(Boolean).join('\n');
+      if (ideaInput.trim()) {
+        const ideaSafety = await this.runSafetyGate(job, 'idea', ideaInput, routes.outline[0] ?? null, storyProvider, config);
+        if (!ideaSafety.safe) {
+          throw new Error(FRIENDLY_SAFETY_IDEA_ERROR);
         }
       }
       this.guard(job);
@@ -538,6 +638,7 @@ export class BookGenerator {
                   temperature: 0.9,
                   thinkingTask: 'outline',
                   routeContext,
+                  validate: isValidOutlineResponse,
                   onUsage: (usage) => {
                     callUsage = usage;
                     addTokenUsage(job.usage, usage);
@@ -597,13 +698,27 @@ export class BookGenerator {
       }
       this.emit(job, 'outline', 'Story bible ready!', 10, null, book);
 
-      // 2. Story text, saved page by page
+      // 2. Story text, saved page by page (resumes only missing pages on retry)
       const size = batchSize(book.age);
-      let written = 0;
+      let written = book.pages.length;
       for (let start = 0; start < book.pageCount; start += size) {
         this.guard(job);
         const slice = beats.slice(start, start + size);
-        const previousTail = book.pages.length > 0 ? book.pages[book.pages.length - 1].text.slice(-240) : '';
+        const existingIndices = new Set(book.pages.filter((p) => p.text.trim().length > 0).map((p) => p.index));
+        const allPresent =
+          options?.resume === true && slice.every((_, idx) => existingIndices.has(start + idx + 1));
+        if (allPresent) {
+          this.debug(job, {
+            phase: 'story',
+            model: book.modelsUsed.story ?? null,
+            status: 'ok',
+            title: `Reusing saved story pages ${start + 1}–${start + slice.length}`,
+          });
+          continue;
+        }
+        const sortedExisting = [...book.pages].sort((a, b) => a.index - b.index);
+        const prevPage = sortedExisting.filter((p) => p.index <= start).pop();
+        const previousTail = prevPage ? prevPage.text.slice(-240) : '';
         const percent = 10 + (written / book.pageCount) * 40;
         this.emit(job, 'story', `Writing pages ${start + 1}–${start + slice.length}…`, percent, null, book);
 
@@ -630,6 +745,7 @@ export class BookGenerator {
                   maxTokens: 6000,
                   thinkingTask: 'story',
                   routeContext,
+                  validate: isValidStoryResponse,
                   onUsage: (usage) => {
                     callUsage = usage;
                     addTokenUsage(job.usage, usage);
@@ -675,10 +791,13 @@ export class BookGenerator {
 
         const returned = story.value.pages ?? [];
         for (let i = 0; i < slice.length; i += 1) {
+          this.guard(job);
+          const pageIndex = start + i + 1;
+          if (options?.resume && existingIndices.has(pageIndex)) continue;
           const raw = returned[i];
-          const layout = slice[i].layout ?? defaultPageLayout(book, { index: start + i + 1, panels: [] });
+          const layout = slice[i].layout ?? defaultPageLayout(book, { index: pageIndex, panels: [] });
           const page: BookPage = {
-            index: start + i + 1,
+            index: pageIndex,
             title: raw?.title?.trim() || slice[i].title,
             text: raw?.text?.trim() || slice[i].beat,
             panels: book.format === 'graphic' ? normalizePanels([raw ?? {}], book.comicPanelCount ?? 3) : [],
@@ -691,12 +810,13 @@ export class BookGenerator {
               aspect: aspectForLayout(layout),
             },
           };
+          const mergedPages = [...book.pages.filter((p) => p.index !== pageIndex), page].sort((a, b) => a.index - b.index);
           book = this.persist({
             ...book,
-            pages: [...book.pages, page],
+            pages: mergedPages,
             modelsUsed: { ...book.modelsUsed, story: story.model },
           });
-          written += 1;
+          written = book.pages.length;
           this.emit(
             job,
             'story',
@@ -714,31 +834,56 @@ export class BookGenerator {
         }
       }
 
-      // 3. Cover
+      // 2b. M4 second-pass safety check on the finished story before illustrating
       this.guard(job);
-      this.emit(job, 'cover', 'Painting the cover…', 52, null, book);
-      book = await this.paintCover(job, book, routes.cover);
-      this.emit(job, 'cover', 'Cover ready!', 60, null, book);
+      const storyCorpus = [
+        book.title,
+        ...book.pages.map((p) => `${p.title}\n${p.text}\n${p.panels.map((pn) => `${pn.caption} ${pn.text}`).join(' ')}`),
+      ].join('\n\n');
+      const storySafety = await this.runSafetyGate(job, 'story', storyCorpus, routes.outline[0] ?? null, storyProvider, config);
+      if (!storySafety.safe) {
+        throw new Error(FRIENDLY_SAFETY_STORY_ERROR);
+      }
 
-      // 4. Page illustrations, saved incrementally (honouring illustrationFrequency)
+      // 3. Cover (reused on resume if already AI-generated on disk)
+      this.guard(job);
+      if (options?.resume && book.cover.source === 'ai' && this.deps.library.assetExists(book.id, book.cover.file)) {
+        this.debug(job, {
+          phase: 'cover',
+          model: book.cover.model,
+          status: 'ok',
+          title: 'Reusing saved cover illustration',
+        });
+        this.emit(job, 'cover', 'Cover ready!', 60, null, book);
+      } else {
+        this.emit(job, 'cover', 'Painting the cover…', 52, null, book);
+        book = await this.paintCover(job, book, routes.cover, routes.outline[0] ?? null, storyProvider);
+        this.emit(job, 'cover', 'Cover ready!', 60, null, book);
+      }
+
+      // 4. Page illustrations, saved incrementally (honouring illustrationFrequency, 2-way parallel)
       const resolvedLayout = resolvePageLayout(book.pageLayout, book.format, book.age, book.genre);
       const resolvedFrequency = resolveIllustrationFrequency(book.illustrationFrequency, resolvedLayout);
       const illustratedIndices = book.pages
         .filter((page) => shouldIllustratePage(page.index, book.pageCount, resolvedFrequency))
         .map((page) => page.index);
       const illustratedSet = new Set(illustratedIndices);
+      const totalToPaint = Math.max(1, illustratedIndices.length);
       let completedIllustrations = 0;
 
+      const pagesToPaint: number[] = [];
       for (let i = 0; i < book.pages.length; i += 1) {
         this.guard(job);
         const page = book.pages[i];
         if (!illustratedSet.has(page.index)) {
-          const pages = [...book.pages];
-          pages[i] = {
-            ...page,
-            image: { file: null, prompt: '', source: 'none', model: null, note: 'text-only' },
-          };
-          book = this.persist({ ...book, pages });
+          if (page.image.source !== 'none' || page.image.file !== null || page.image.note !== 'text-only') {
+            const pages = [...book.pages];
+            pages[i] = {
+              ...page,
+              image: { file: null, prompt: '', source: 'none', model: null, note: 'text-only' },
+            };
+            book = this.persist({ ...book, pages });
+          }
           this.debug(job, {
             phase: 'page',
             model: null,
@@ -747,40 +892,73 @@ export class BookGenerator {
           });
           continue;
         }
-        const totalToPaint = Math.max(1, illustratedIndices.length);
-        const layout = defaultPageLayout(book, page);
-        const aspect = aspectForLayout(layout);
-        const size = sizeForAspect(aspect, 'dashscope');
-        this.emit(
-          job,
-          'page',
-          `Illustrating page ${page.index}…`,
-          60 + (completedIllustrations / totalToPaint) * 38,
-          page.index,
-          book,
-        );
-        const image = await this.paint(
-          job,
-          book,
-          pagePrompt(book, page),
-          `page-${String(page.index).padStart(2, '0')}`,
-          routes.page,
-          size,
-          aspect,
-        );
-        const pages = [...book.pages];
-        pages[i] = { ...page, layout, image };
-        book = this.persist({ ...book, pages, modelsUsed: { ...book.modelsUsed, page: image.model ?? book.modelsUsed.page } });
-        completedIllustrations += 1;
-        this.emit(
-          job,
-          'page',
-          `Page ${page.index} illustrated`,
-          60 + (completedIllustrations / totalToPaint) * 38,
-          page.index,
-          book,
-        );
+        if (options?.resume && page.image.source === 'ai' && this.deps.library.assetExists(book.id, page.image.file)) {
+          completedIllustrations += 1;
+          this.debug(job, {
+            phase: 'page',
+            model: page.image.model,
+            status: 'ok',
+            title: `Reusing saved illustration for page ${page.index}`,
+          });
+          continue;
+        }
+        pagesToPaint.push(i);
       }
+
+      let cursor = 0;
+      const paintNext = async (): Promise<void> => {
+        for (;;) {
+          this.guard(job);
+          const pos = cursor;
+          cursor += 1;
+          if (pos >= pagesToPaint.length) return;
+          const idx = pagesToPaint[pos];
+          const page = book.pages[idx];
+          const layout = defaultPageLayout(book, page);
+          const aspect = aspectForLayout(layout);
+          const size = sizeForAspect(aspect, 'dashscope');
+          this.emit(
+            job,
+            'page',
+            `Illustrating page ${page.index}…`,
+            60 + (completedIllustrations / totalToPaint) * 38,
+            page.index,
+            book,
+          );
+          const image = await this.paint(
+            job,
+            book,
+            pagePrompt(book, page),
+            `page-${String(page.index).padStart(2, '0')}`,
+            routes.page,
+            size,
+            aspect,
+            routes.outline[0] ?? null,
+            storyProvider,
+          );
+          this.guard(job);
+          const pages = [...book.pages];
+          pages[idx] = { ...page, layout, image };
+          book = this.persist({
+            ...book,
+            pages,
+            modelsUsed: { ...book.modelsUsed, page: image.model ?? book.modelsUsed.page },
+          });
+          completedIllustrations += 1;
+          this.emit(
+            job,
+            'page',
+            `Page ${page.index} illustrated`,
+            60 + (completedIllustrations / totalToPaint) * 38,
+            page.index,
+            book,
+          );
+        }
+      };
+
+      const workers = Math.min(IMAGE_CONCURRENCY, Math.max(1, pagesToPaint.length));
+      await Promise.all(Array.from({ length: workers }, () => paintNext()));
+      this.guard(job);
 
       book = this.persist({ ...book, status: 'complete' });
       this.recordUsage(job, book, storyProvider);
@@ -915,13 +1093,78 @@ export class BookGenerator {
     return this.deps.library.save(book);
   }
 
-  private async paintCover(job: Job, book: Book, models: string[]): Promise<Book> {
+  private async runSafetyGate(
+    job: Job,
+    kind: 'idea' | 'story' | 'imagePrompt',
+    text: string,
+    safetyModel: string | null,
+    provider: StoryProvider,
+    config: ReturnType<ConfigStore['load']>,
+  ): Promise<{ safe: boolean; issues: string[] }> {
+    const blocklist = checkSafetyBlocklist(text, kind);
+    if (!blocklist.safe) {
+      this.debug(job, {
+        phase: kind === 'idea' ? 'outline' : kind === 'story' ? 'story' : 'page',
+        model: null,
+        status: 'error',
+        title: `Safety blocklist flagged ${kind}`,
+        detail: blocklist.issues.join('; '),
+      });
+      return blocklist;
+    }
+    if (!safetyModel || this.deps.safetyCheck === false) return blocklist;
+    try {
+      const verdict = await verifySafetyWithModel(config.api, safetyModel, provider, kind, text, {
+        signal: job.controller.signal,
+        onUsage: (usage) => addTokenUsage(job.usage, usage),
+      });
+      if (!verdict.safe) {
+        this.debug(job, {
+          phase: kind === 'idea' ? 'outline' : kind === 'story' ? 'story' : 'page',
+          model: safetyModel,
+          status: 'fallback',
+          title: `Safety check flagged ${kind}`,
+          detail: verdict.issues.join('; '),
+        });
+      }
+      return verdict;
+    } catch (error) {
+      if (job.controller.signal.aborted || error instanceof CancelledError) throw error;
+      this.debug(job, {
+        phase: kind === 'idea' ? 'outline' : kind === 'story' ? 'story' : 'page',
+        model: safetyModel,
+        status: 'fallback',
+        title: `Safety check skipped (${kind}) — using deterministic rules`,
+        detail: error instanceof Error ? error.message : String(error),
+      });
+      return blocklist;
+    }
+  }
+
+  private async paintCover(
+    job: Job,
+    book: Book,
+    models: string[],
+    safetyModel: string | null = null,
+    storyProvider: StoryProvider = 'alibaba',
+  ): Promise<Book> {
     const prompt = coverPrompt(book);
     const aspect: ImageAspect = '3:4';
-    const image = await this.paint(job, book, prompt, 'cover', models, sizeForAspect(aspect, 'dashscope'), aspect);
+    const image = await this.paint(
+      job,
+      book,
+      prompt,
+      'cover',
+      models,
+      sizeForAspect(aspect, 'dashscope'),
+      aspect,
+      safetyModel,
+      storyProvider,
+    );
+    this.guard(job);
     return this.persist({
       ...book,
-      cover: { ...image, prompt, aspect },
+      cover: { ...image, prompt: image.prompt || prompt, aspect },
       modelsUsed: { ...book.modelsUsed, cover: image.model ?? book.modelsUsed.cover },
     });
   }
@@ -935,63 +1178,127 @@ export class BookGenerator {
     models: string[],
     size: string,
     aspect: ImageAspect = '1:1',
+    safetyModel: string | null = null,
+    storyProvider: StoryProvider = 'alibaba',
   ): Promise<BookImage> {
     const config = this.deps.config.load();
     const phase: GenerationPhase = baseName === 'cover' ? 'cover' : 'page';
     const label = baseName === 'cover' ? 'Cover image' : `Page image ${baseName.replace('page-', '')}`;
+    let activePrompt = prompt;
+
     try {
-      const result = await runWithFallback(
-        models,
-        async (model) => {
-          job.activeModel = model;
-          const started = Date.now();
-          this.debug(job, {
-            phase,
-            model,
-            status: 'start',
-            title: `${label} request`,
-            detail: `size: ${size} (${aspect})\nprompt: ${prompt.slice(0, 200)}`,
-          });
-          try {
-            const value = await generateImage(config.api, model, prompt, { signal: job.controller.signal, size, aspect });
+      const promptCheck = await this.runSafetyGate(job, 'imagePrompt', activePrompt, safetyModel, storyProvider, config);
+      if (!promptCheck.safe) {
+        activePrompt = await rewriteSafeImagePrompt(
+          config.api,
+          safetyModel,
+          storyProvider,
+          activePrompt,
+          promptCheck.issues,
+          { signal: job.controller.signal, onUsage: (usage) => addTokenUsage(job.usage, usage) },
+        );
+      }
+
+      const attemptPaint = async (promptToDraw: string) =>
+        runWithFallback(
+          models,
+          async (model) => {
+            job.activeModel = model;
+            const started = Date.now();
             this.debug(job, {
               phase,
               model,
-              transport: value.transport,
-              status: 'ok',
-              durationMs: Date.now() - started,
-              title: `${label} ready`,
-              detail: `transport: ${value.transport}; saved ${value.buffer.length} bytes (${Math.round(value.buffer.length / 1024)} KB) as .${value.ext}`,
-              imageCount: 1,
+              status: 'start',
+              title: `${label} request`,
+              detail: `size: ${size} (${aspect})\nprompt: ${promptToDraw.slice(0, 200)}`,
             });
-            return value;
-          } catch (error) {
-            this.debug(job, {
-              phase,
-              model,
-              status: 'error',
-              durationMs: Date.now() - started,
-              title: `${label} request failed`,
-              detail: error instanceof Error ? error.message : String(error),
-            });
-            throw error;
-          }
-        },
-        (model, error) => this.fallbackEntry(job, phase, models, model, error),
-      );
+            try {
+              const value = await generateImage(config.api, model, promptToDraw, {
+                signal: job.controller.signal,
+                size,
+                aspect,
+              });
+              this.debug(job, {
+                phase,
+                model,
+                transport: value.transport,
+                status: 'ok',
+                durationMs: Date.now() - started,
+                title: `${label} ready`,
+                detail: `transport: ${value.transport}; saved ${value.buffer.length} bytes (${Math.round(value.buffer.length / 1024)} KB) as .${value.ext}`,
+                imageCount: 1,
+              });
+              return value;
+            } catch (error) {
+              this.debug(job, {
+                phase,
+                model,
+                status: 'error',
+                durationMs: Date.now() - started,
+                title: `${label} request failed`,
+                detail: error instanceof Error ? error.message : String(error),
+              });
+              throw error;
+            }
+          },
+          (model, error) => this.fallbackEntry(job, phase, models, model, error),
+        );
+
+      let result;
+      try {
+        result = await attemptPaint(activePrompt);
+      } catch (firstError) {
+        if (firstError instanceof CancelledError || job.cancelled || !isModerationError(firstError)) {
+          throw firstError;
+        }
+        this.debug(job, {
+          phase,
+          model: null,
+          status: 'fallback',
+          title: `${label} moderation rejection — auto-rewriting prompt`,
+        });
+        activePrompt = await rewriteSafeImagePrompt(
+          config.api,
+          safetyModel,
+          storyProvider,
+          activePrompt,
+          ['Provider moderation rejected the previous prompt'],
+          { signal: job.controller.signal, onUsage: (usage) => addTokenUsage(job.usage, usage) },
+        );
+        result = await attemptPaint(activePrompt);
+      }
+
       this.guard(job);
       const file = this.deps.library.writeAsset(book.id, `${baseName}.${result.value.ext}`, result.value.buffer);
+      let thumbFile: string | undefined;
+      if (baseName === 'cover' && typeof createCoverThumbnail === 'function') {
+        const thumb = createCoverThumbnail(result.value.buffer);
+        if (thumb) {
+          thumbFile = this.deps.library.writeAsset(book.id, 'cover-thumb.jpg', thumb);
+        }
+      }
       job.usage.imageCount += 1;
-      return { file, prompt, source: 'ai', model: result.value.model, note: result.value.transport, aspect };
+      return {
+        file,
+        ...(thumbFile ? { thumbFile } : {}),
+        prompt: activePrompt,
+        source: 'ai',
+        model: result.value.model,
+        note: result.value.transport,
+        aspect,
+      };
     } catch (error) {
       if (error instanceof CancelledError || job.cancelled) throw new CancelledError();
-      const reason = this.scrub(error instanceof Error ? error.message : String(error));
+      const rawReason = this.scrub(error instanceof Error ? error.message : String(error));
+      const reason = isModerationError(error)
+        ? 'Bushi adjusted the picture to keep it safe and friendly.'
+        : rawReason;
       this.debug(job, {
         phase,
         model: null,
         status: 'error',
         title: `${label} fell back to a placeholder`,
-        detail: reason,
+        detail: rawReason,
       });
       const svg = placeholderSvg({
         seed: `${book.id}:${baseName}`,
@@ -1001,43 +1308,80 @@ export class BookGenerator {
         isCover: baseName === 'cover',
       });
       const file = this.deps.library.writeAsset(book.id, `${baseName}.svg`, Buffer.from(svg, 'utf8'));
-      return { file, prompt, source: 'placeholder', model: null, note: reason, aspect: '1:1' };
+      return { file, prompt: activePrompt, source: 'placeholder', model: null, note: reason, aspect: '1:1' };
     }
   }
 
-  async regenerate(bookId: string, pageIndex: number | null): Promise<Book> {
+  async regenerate(bookId: string, pageIndex: number | null, reason?: string): Promise<Book> {
+    if (this.activeJobFor(bookId)) {
+      throw new Error('Please wait until this book finishes writing before regenerating.');
+    }
+    if (this.regeneratingBooks.has(bookId)) {
+      throw new Error('Already regenerating an illustration for this book.');
+    }
     const book = this.deps.library.get(bookId);
     if (!book) throw new Error('That book is not in the library.');
-    const routes = planRoutes(MODEL_CATALOG, SMART_ROUTING);
-    const job: Job = {
-      id: newId('regen'),
-      bookId,
-      startedAt: Date.now(),
-      generateTitle: false,
-      controller: new AbortController(),
-      cancelled: false,
-      activeModel: null,
-      debug: [],
-      usage: emptyUsage(),
-      last: null,
-    };
 
-    if (pageIndex === null) {
-      const painted = await this.paintCover(job, book, routes.cover);
-      this.recordUsage(job, painted, resolveStoryProvider(this.deps.config.load().api));
-      return painted;
+    this.regeneratingBooks.add(bookId);
+    try {
+      const config = this.deps.config.load();
+      const storyProvider = resolveStoryProvider(config.api);
+      const routes = planRoutesForProvider(
+        storyProvider,
+        { format: book.format, age: book.age, pageCount: book.pageCount },
+        MODEL_CATALOG,
+        SMART_ROUTING,
+        config.api.geminiStoryModel,
+      );
+      const safetyModel = routes.outline[0] ?? null;
+
+      if (reason && reason.trim()) {
+        this.deps.diagnostics.recordWarning('library:regenerate', `Flagged illustration (${pageIndex === null ? 'cover' : `page ${pageIndex}`})`, reason.trim().slice(0, 300));
+      }
+
+      const job: Job = {
+        id: newId('regen'),
+        bookId,
+        startedAt: Date.now(),
+        generateTitle: false,
+        controller: new AbortController(),
+        cancelled: false,
+        activeModel: null,
+        debug: [],
+        usage: emptyUsage(),
+        last: null,
+      };
+
+      if (pageIndex === null) {
+        const painted = await this.paintCover(job, book, routes.cover, safetyModel, storyProvider);
+        this.recordUsage(job, painted, storyProvider);
+        return painted;
+      }
+      const index = book.pages.findIndex((p) => p.index === pageIndex);
+      if (index < 0) throw new Error('That page does not exist.');
+      const page = book.pages[index];
+      const layout = defaultPageLayout(book, page);
+      const aspect = aspectForLayout(layout);
+      const size = sizeForAspect(aspect, 'dashscope');
+      const image = await this.paint(
+        job,
+        book,
+        pagePrompt(book, page),
+        `page-${String(page.index).padStart(2, '0')}`,
+        routes.page,
+        size,
+        aspect,
+        safetyModel,
+        storyProvider,
+      );
+      const freshBook = this.deps.library.get(bookId) ?? book;
+      const pages = [...freshBook.pages];
+      pages[index] = { ...page, layout, image };
+      const saved = this.persist({ ...freshBook, pages });
+      this.recordUsage(job, saved, storyProvider);
+      return saved;
+    } finally {
+      this.regeneratingBooks.delete(bookId);
     }
-    const index = book.pages.findIndex((p) => p.index === pageIndex);
-    if (index < 0) throw new Error('That page does not exist.');
-    const page = book.pages[index];
-    const layout = defaultPageLayout(book, page);
-    const aspect = aspectForLayout(layout);
-    const size = sizeForAspect(aspect, 'dashscope');
-    const image = await this.paint(job, book, pagePrompt(book, page), `page-${String(page.index).padStart(2, '0')}`, routes.page, size, aspect);
-    const pages = [...book.pages];
-    pages[index] = { ...page, layout, image };
-    const saved = this.persist({ ...book, pages });
-    this.recordUsage(job, saved, resolveStoryProvider(this.deps.config.load().api));
-    return saved;
   }
 }
