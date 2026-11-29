@@ -57,3 +57,11 @@ Nothing is uploaded anywhere except the Alibaba API calls needed to transcribe a
    git push origin main --tags
    ```
 3. GitHub Actions (`.github/workflows/release.yml`) automatically builds the macOS (`.dmg`/`.zip`) and Windows (`.exe`) installers and publishes a GitHub Release. Bushi Books will detect the update automatically on next launch.
+
+### Windows Code Signing (SignPath Foundation)
+
+`.github/workflows/release.yml` is pre-wired for **SignPath** (`signpath/github-action-submit-signing-request@v3`). Until SignPath secrets are added, Windows builds publish unsigned. Once approved by SignPath Foundation:
+
+1. Create a SignPath project with slug `bushi-books` and signing policy `release-signing` linked to `abudayah/bushi-books`.
+2. Add `SIGNPATH_API_TOKEN` and `SIGNPATH_ORGANIZATION_ID` to **GitHub → Settings → Secrets and variables → Actions**.
+3. Push a new `v*` tag — CI will automatically sign the `.exe`, update `latest.yml` SHA-512, and publish the verified installer.

@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   prepare-release:
@@ -47,11 +48,70 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Build and publish installers
+      - name: Check if SignPath is configured
+        id: signpath-check
+        shell: bash
+        env:
+          SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORG: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+        run: |
+          if [ -n "$SIGNPATH_TOKEN" ] && [ -n "$SIGNPATH_ORG" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and publish installers (unsigned or macOS)
+        if: matrix.os != 'windows-latest' || steps.signpath-check.outputs.enabled != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: npm run ${{ matrix.script }} -- --publish always
+
+      - name: Build unsigned Windows installer for SignPath
+        if: matrix.os == 'windows-latest' && steps.signpath-check.outputs.enabled == 'true'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm run package:win -- --publish never
+
+      - name: Upload unsigned Windows installer for SignPath
+        if: matrix.os == 'windows-latest' && steps.signpath-check.outputs.enabled == 'true'
+        id: upload-unsigned-win
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows-installer
+          path: release/*.exe
+
+      - name: Sign Windows installer with SignPath
+        if: matrix.os == 'windows-latest' && steps.signpath-check.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: bushi-books
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.upload-unsigned-win.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: release/signed
+
+      - name: Update latest.yml and publish signed Windows release
+        if: matrix.os == 'windows-latest' && steps.signpath-check.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Copy-Item release/signed/*.exe release/ -Force
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const exe = fs.readdirSync("release").find((f) => f.endsWith(".exe"));
+            const buf = fs.readFileSync("release/" + exe);
+            const sha512 = crypto.createHash("sha512").update(buf).digest("base64");
+            let yml = fs.readFileSync("release/latest.yml", "utf8");
+            yml = yml.replace(/sha512: .+/g, "sha512: " + sha512).replace(/size: \d+/g, "size: " + buf.length);
+            fs.writeFileSync("release/latest.yml", yml, "utf8");
+          '
+          gh release upload "${{ github.ref_name }}" release/*.exe release/latest.yml --repo "${{ github.repository }}" --clobber
 
       - uses: actions/upload-artifact@v4
         with:
