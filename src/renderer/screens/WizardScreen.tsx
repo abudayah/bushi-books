@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { VoiceInput } from '../components/VoiceInput';
 import { HARD_MAX_PAGES, MIN_PAGES } from '../../shared/limits';
 import { GENRES, GENRE_LABELS, type BookFormat, type BookLanguage, type Genre } from '../../shared/types';
 import { api, errorMessage } from '../lib/api';
@@ -89,10 +90,10 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
         </div>
 
         <div>
-          <label className="mb-1.5 block text-sm font-bold text-ink">Book title</label>
+          <label className="mb-1.5 block text-sm font-bold text-ink">Book title <span className="font-medium text-ink-muted">(optional)</span></label>
           <input
             className="field text-lg"
-            placeholder="The Moon That Forgot to Sleep"
+            placeholder="Leave blank and let Bushi dream up a title"
             value={title}
             maxLength={90}
             autoFocus
@@ -109,13 +110,21 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
               ✨ Surprise me
             </button>
           </div>
+          <p className="mb-2 text-sm text-ink-muted">Tell Bushi what you would like to happen in your story.</p>
+          <VoiceInput
+            language={language}
+            onTranscript={(transcript) => setIdea((current) => (current.trim() ? current.trim() + ' ' : '') + transcript).slice(0, 400))}
+          />
           <textarea
-            className="field min-h-20 resize-y"
-            placeholder="One or two sentences — or leave it blank and let Bushi imagine it."
+            className="field mt-3 min-h-24 resize-y"
+            placeholder="Talk to Bushi or type your idea here. You can mix both!"
             value={idea}
             maxLength={400}
             onChange={(event) => setIdea(event.target.value)}
           />
+          <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+            Ask a grown-up before using the microphone. Your recording is sent to Alibaba Cloud for transcription and is not saved by Bushi. You can edit the words before creating your book.
+          </p>
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2">
