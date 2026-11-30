@@ -348,6 +348,7 @@ async function handleGenerate(
       outputTokens: 0,
       cachedTokens: 0,
       errorCode: 'provider_error',
+      errorMessage: message,
       createdAt,
     });
     return error(502, 'provider_error', message);
@@ -424,6 +425,7 @@ async function handleSkillsCompile(
       outputTokens: 0,
       cachedTokens: 0,
       errorCode: 'provider_error',
+      errorMessage: message,
       createdAt,
     });
     return error(502, 'provider_error', message);
@@ -534,7 +536,7 @@ function checkAdminAuth(event: ApiEvent, adminEmails?: string[]): ApiResult | nu
   return null;
 }
 
-async function handleAdminSummary(store: BushiStore): Promise<ApiResult> {
+async function handleAdminSummary(store: BushiStore, now: () => Date): Promise<ApiResult> {
   const [installations, codes, usage, skillLogs, events] = await Promise.all([
     store.listInstallations(),
     store.listActivationCodes(),
@@ -542,6 +544,21 @@ async function handleAdminSummary(store: BushiStore): Promise<ApiResult> {
     store.listTeacherSkillLogs(20),
     store.listTelemetryEvents(50),
   ]);
+
+  const currentTime = now();
+  const todayUtc = utcDateKey(currentTime);
+  const installationSummaries = await Promise.all(
+    installations.map(async (installation) => {
+      const quota = await store.getDailyQuota(installation.installationId, todayUtc);
+      return {
+        ...publicInstallation(installation),
+        todayQuota: {
+          books: { used: quota.bookIds.length, limit: installation.dailyBookLimit },
+          secondary: { used: quota.secondaryOps, limit: installation.dailySecondaryLimit },
+        },
+      };
+    }),
+  );
 
   const byTask: Record<string, { calls: number; errors: number; inputTokens: number; outputTokens: number; cachedTokens: number }> = {};
   const byDay: Record<string, { calls: number; errors: number; inputTokens: number; outputTokens: number; cachedTokens: number }> = {};
@@ -558,12 +575,29 @@ async function handleAdminSummary(store: BushiStore): Promise<ApiResult> {
     }
   }
 
+  const booksGeneratedToday = new Set(
+    usage
+      .filter((record) => record.utcDate === todayUtc && record.task === 'story' && record.status === 'ok' && record.bookId)
+      .map((record) => record.bookId as string),
+  ).size;
+  const errorsLast24Hours = usage.filter((record) => {
+    if (record.status !== 'error') return false;
+    const timestamp = Date.parse(record.createdAt);
+    return Number.isFinite(timestamp) && timestamp >= currentTime.getTime() - 24 * 60 * 60 * 1000 && timestamp <= currentTime.getTime();
+  }).length;
+
   return json(200, {
+    overview: {
+      todayUtc,
+      booksGeneratedToday,
+      aiCallsToday: byDay[todayUtc]?.calls ?? 0,
+      errorsLast24Hours,
+    },
     installations: {
       total: installations.length,
       active: installations.filter((i) => !i.revoked).length,
       revoked: installations.filter((i) => i.revoked).length,
-      list: installations.map(publicInstallation),
+      list: installationSummaries,
     },
     codes: {
       total: codes.length,
@@ -778,7 +812,7 @@ async function dispatchAdmin(event: ApiEvent, method: string, path: string, stor
   const segments = path.split('/').filter(Boolean); // ['admin', ...]
   const section = segments[1];
   if (section === 'summary' && segments.length === 2) {
-    return method === 'GET' ? handleAdminSummary(store) : error(405, 'method_not_allowed', 'Use GET /admin/summary.');
+    return method === 'GET' ? handleAdminSummary(store, now) : error(405, 'method_not_allowed', 'Use GET /admin/summary.');
   }
   if (section === 'codes' && segments.length === 2) {
     return method === 'POST' ? handleAdminCreateCode(event, store, defaultBookLimit, now) : error(405, 'method_not_allowed', 'Use POST /admin/codes.');

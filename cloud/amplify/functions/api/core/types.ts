@@ -131,6 +131,8 @@ export interface UsageLogRecord {
   cachedTokens: number;
   providerRequestId?: string;
   errorCode?: string;
+  /** Redacted, user-safe provider failure detail for owner diagnostics. */
+  errorMessage?: string;
   createdAt: string;
 }
 

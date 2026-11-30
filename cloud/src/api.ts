@@ -104,12 +104,25 @@ export interface UsageAggregateBucket {
 export type PublicInstallation = Omit<InstallationRecord, 'tokenHash'>;
 export type PublicActivationCode = Omit<ActivationCodeRecord, 'codeHash'>;
 
+export interface AdminInstallationSummary extends PublicInstallation {
+  todayQuota: {
+    books: { used: number; limit: number };
+    secondary: { used: number; limit: number };
+  };
+}
+
 export interface AdminSummaryResponse {
+  overview: {
+    todayUtc: string;
+    booksGeneratedToday: number;
+    aiCallsToday: number;
+    errorsLast24Hours: number;
+  };
   installations: {
     total: number;
     active: number;
     revoked: number;
-    list: PublicInstallation[];
+    list: AdminInstallationSummary[];
   };
   codes: {
     total: number;

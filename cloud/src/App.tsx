@@ -72,6 +72,7 @@ function AdminDashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -90,6 +91,7 @@ function AdminDashboard({
       ]);
       setSummary(summaryRes);
       setConfig(configRes.config);
+      setLastRefreshedAt(new Date().toISOString());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load admin data');
     } finally {
@@ -152,6 +154,9 @@ function AdminDashboard({
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        {summary && config && (
+          <PilotOverview summary={summary} config={config} refreshedAt={lastRefreshedAt} />
+        )}
         {error && (
           <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
             {error}
@@ -200,6 +205,75 @@ function AdminDashboard({
         )}
       </main>
     </div>
+  );
+}
+
+function PilotOverview({
+  summary,
+  config,
+  refreshedAt,
+}: {
+  summary: AdminSummaryResponse;
+  config: ServerConfig;
+  refreshedAt: string | null;
+}) {
+  const metrics = [
+    {
+      label: 'Active installations',
+      value: summary.installations.active.toLocaleString(),
+      detail: `${summary.installations.total} total installations`,
+      valueClass: 'text-slate-900',
+    },
+    {
+      label: 'Books generated today',
+      value: summary.overview.booksGeneratedToday.toLocaleString(),
+      detail: `UTC · ${summary.overview.todayUtc}`,
+      valueClass: 'text-slate-900',
+    },
+    {
+      label: 'AI calls today',
+      value: summary.overview.aiCallsToday.toLocaleString(),
+      detail: 'All generation and supporting tasks',
+      valueClass: 'text-slate-900',
+    },
+    {
+      label: 'Errors · last 24 hours',
+      value: summary.overview.errorsLast24Hours.toLocaleString(),
+      detail: 'Provider failures recorded',
+      valueClass: summary.overview.errorsLast24Hours > 0 ? 'text-red-700' : 'text-emerald-700',
+    },
+  ];
+
+  return (
+    <section className="mb-6 space-y-3" aria-label="Pilot overview">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">Pilot Overview</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            A quick view of installation activity and service usage.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+          <span className="inline-flex items-center gap-1.5 text-emerald-700">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+            Admin API reachable
+          </span>
+          <span>Config v{config.version}</span>
+          <span>Refreshed {refreshedAt ? formatDateTime(refreshedAt) : '—'}</span>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {metrics.map((metric) => (
+          <div key={metric.label} className="rounded-lg border border-slate-200 bg-white p-4">
+            <div className="text-xs font-medium text-slate-500">{metric.label}</div>
+            <div className={`mt-1 text-2xl font-semibold tabular-nums ${metric.valueClass}`}>
+              {metric.value}
+            </div>
+            <div className="mt-1 text-xs text-slate-500">{metric.detail}</div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -324,7 +398,7 @@ function InstallationsTab({
             <tr>
               <th className="px-4 py-3">Label</th>
               <th className="px-4 py-3">Mode</th>
-              <th className="px-4 py-3">Daily Book Limit</th>
+              <th className="px-4 py-3">Limits & Today’s Usage</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Last Active</th>
               <th className="px-4 py-3">App Version</th>
@@ -344,6 +418,12 @@ function InstallationsTab({
                   limitDrafts[inst.installationId] ?? inst.dailyBookLimit;
                 const limitChanged = draftLimit !== inst.dailyBookLimit;
                 const isBusy = busyId === inst.installationId;
+                const bookUsagePercent = inst.todayQuota.books.limit > 0
+                  ? Math.min(100, (inst.todayQuota.books.used / inst.todayQuota.books.limit) * 100)
+                  : 0;
+                const secondaryUsagePercent = inst.todayQuota.secondary.limit > 0
+                  ? Math.min(100, (inst.todayQuota.secondary.used / inst.todayQuota.secondary.limit) * 100)
+                  : 0;
 
                 return (
                   <tr key={inst.installationId} className="hover:bg-slate-50">
@@ -373,12 +453,13 @@ function InstallationsTab({
                         <option value="family">family</option>
                       </select>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="min-w-64 px-4 py-3">
                       <div className="flex items-center gap-1.5">
                         <input
                           type="number"
                           min={0}
                           max={10000}
+                          aria-label={`Daily book limit for ${inst.label || inst.installationId}`}
                           value={draftLimit}
                           disabled={isBusy}
                           onChange={(e) =>
@@ -403,6 +484,44 @@ function InstallationsTab({
                         >
                           Save
                         </button>
+                      </div>
+                      <div className="mt-2 space-y-2">
+                        <div>
+                          <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                            <span>Books today</span>
+                            <span className="tabular-nums font-medium text-slate-800">
+                              {inst.todayQuota.books.used} / {inst.todayQuota.books.limit}
+                            </span>
+                          </div>
+                          <div
+                            role="progressbar"
+                            aria-label="Today's book quota"
+                            aria-valuemin={0}
+                            aria-valuemax={inst.todayQuota.books.limit}
+                            aria-valuenow={Math.min(inst.todayQuota.books.used, inst.todayQuota.books.limit)}
+                            className="h-1.5 overflow-hidden rounded-full bg-slate-100"
+                          >
+                            <div className="h-full rounded-full bg-indigo-500" style={{ width: `${bookUsagePercent}%` }} />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                            <span>Extra operations</span>
+                            <span className="tabular-nums">
+                              {inst.todayQuota.secondary.used} / {inst.todayQuota.secondary.limit}
+                            </span>
+                          </div>
+                          <div
+                            role="progressbar"
+                            aria-label="Today's extra operation quota"
+                            aria-valuemin={0}
+                            aria-valuemax={inst.todayQuota.secondary.limit}
+                            aria-valuenow={Math.min(inst.todayQuota.secondary.used, inst.todayQuota.secondary.limit)}
+                            className="h-1.5 overflow-hidden rounded-full bg-slate-100"
+                          >
+                            <div className="h-full rounded-full bg-amber-500" style={{ width: `${secondaryUsagePercent}%` }} />
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="px-4 py-3">
@@ -693,6 +812,57 @@ function UsageTab({
           </div>
         </div>
       </div>
+
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-800">Recent Errors</h2>
+          <span className="text-xs text-slate-500">
+            {summary.usage.recentErrors.length} most recent recorded failures
+          </span>
+        </div>
+        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+          {summary.usage.recentErrors.length === 0 ? (
+            <div className="px-4 py-6 text-center text-sm text-slate-500">
+              No errors in the tracked usage records.
+            </div>
+          ) : (
+            <table className="min-w-full divide-y divide-slate-200 text-xs">
+              <thead className="bg-slate-50 text-left font-semibold uppercase tracking-wide text-slate-600">
+                <tr>
+                  <th className="px-4 py-2.5">Timestamp</th>
+                  <th className="px-4 py-2.5">Installation</th>
+                  <th className="px-4 py-2.5">Task / Model</th>
+                  <th className="px-4 py-2.5">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {summary.usage.recentErrors.map((u) => (
+                  <tr key={u.usageId} className="align-top hover:bg-red-50/40">
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                      {formatDateTime(u.createdAt)}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">
+                      {summary.installations.list.find((inst) => inst.installationId === u.installationId)?.label || u.installationId}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-slate-900">{u.task}</div>
+                      <div className="mt-0.5 font-mono text-slate-500">{u.model}</div>
+                    </td>
+                    <td className="max-w-xl break-words px-4 py-3 text-red-800">
+                      {u.errorMessage || u.errorCode || 'No error details recorded.'}
+                      {u.providerRequestId ? (
+                        <div className="mt-1 font-mono text-[10px] text-slate-500">
+                          Request: {u.providerRequestId}
+                        </div>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
 
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-slate-800">Recent Usage</h2>

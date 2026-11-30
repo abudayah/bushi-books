@@ -172,6 +172,89 @@ describe('Bushi Books v2 Cloud Backend API', () => {
     });
   });
 
+  it('includes pilot overview metrics and per-installation daily quota usage in the admin summary', async () => {
+    const fixedNow = new Date('2026-11-29T10:00:00.000Z');
+    const store = new InMemoryBushiStore();
+    const provider = makeMockProvider(async (req) => {
+      if (req.bookId === 'book-failed') {
+        throw new Error('Provider timeout while processing request.');
+      }
+      return {
+        model: 'qwen-test',
+        text: 'Generated successfully.',
+        inputTokens: 20,
+        outputTokens: 30,
+        cachedTokens: 5,
+        providerRequestId: 'req-summary-test',
+      };
+    });
+    const handler = createHandler({ store, provider, now: () => fixedNow });
+    const { installationId, token } = await createAndActivate(handler, { label: 'Teacher 01' });
+    const headers = { authorization: `Bearer ${token}` };
+
+    const generate = (task: string, bookId: string) =>
+      handler(makeEvent({
+        method: 'POST',
+        path: '/generate',
+        headers,
+        body: {
+          task,
+          bookId,
+          messages: [{ role: 'user', content: 'Create a short learning story.' }],
+        },
+      }));
+
+    expect((await generate('outline', 'book-1')).statusCode).toBe(200);
+    expect((await generate('story', 'book-1')).statusCode).toBe(200);
+    expect((await generate('story', 'book-failed')).statusCode).toBe(502);
+    expect((await generate('page_image', 'book-2')).statusCode).toBe(200);
+
+    const summaryRes = await handler(makeEvent({
+      method: 'GET',
+      path: '/admin/summary',
+      adminClaims: ADMIN_CLAIMS,
+    }));
+    expect(summaryRes.statusCode).toBe(200);
+
+    const summary = parseJson<{
+      overview: {
+        todayUtc: string;
+        booksGeneratedToday: number;
+        aiCallsToday: number;
+        errorsLast24Hours: number;
+      };
+      installations: {
+        list: Array<{
+          installationId: string;
+          todayQuota: {
+            books: { used: number; limit: number };
+            secondary: { used: number; limit: number };
+          };
+        }>;
+      };
+      usage: {
+        recentErrors: Array<{ errorMessage?: string; errorCode?: string }>;
+      };
+    }>(summaryRes);
+
+    expect(summary.overview).toEqual({
+      todayUtc: '2026-11-29',
+      booksGeneratedToday: 1,
+      aiCallsToday: 4,
+      errorsLast24Hours: 1,
+    });
+    expect(summary.installations.list).toHaveLength(1);
+    expect(summary.installations.list[0]).toMatchObject({
+      installationId,
+      todayQuota: {
+        books: { used: 2, limit: 10 },
+        secondary: { used: 1, limit: 30 },
+      },
+    });
+    expect(summary.usage.recentErrors).toHaveLength(1);
+    expect(summary.usage.recentErrors[0].errorMessage).toContain('Provider timeout');
+  });
+
   it('1. Activation succeeds once and second reuse of the same code fails with 409', async () => {
     const store = new InMemoryBushiStore();
     const provider = makeMockProvider();
