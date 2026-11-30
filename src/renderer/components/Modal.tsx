@@ -8,9 +8,11 @@ interface ModalProps {
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  /** Overrides the panel width, e.g. 'max-w-3xl' for roomy editors. */
+  widthClass?: string;
 }
 
-export function Modal({ open, title, subtitle, onClose, children, wide }: ModalProps) {
+export function Modal({ open, title, subtitle, onClose, children, wide, widthClass }: ModalProps) {
   const { t } = useI18n();
 
   useEffect(() => {
@@ -27,7 +29,7 @@ export function Modal({ open, title, subtitle, onClose, children, wide }: ModalP
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
       <button aria-label={t('common.close')} className="absolute inset-0 bg-ink/45" onClick={onClose} />
       <div
-        className={`card pop-in relative z-10 max-h-[88vh] w-full overflow-y-auto p-6 ${wide ? 'max-w-4xl' : 'max-w-lg'}`}
+        className={`card pop-in relative z-10 max-h-[88vh] w-full overflow-y-auto p-6 ${widthClass ?? (wide ? 'max-w-4xl' : 'max-w-lg')}`}
       >
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>

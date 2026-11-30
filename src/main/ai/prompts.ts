@@ -10,8 +10,10 @@ import {
 } from '../../shared/creative';
 import { ageStyle, aspectForLayout, defaultPageLayout, genreSeed } from '../../shared/limits';
 import {
+  AGE_BANDS,
   GENRE_LABELS,
   type Book,
+  type BookLanguage,
   type BookPage,
   type CharacterNote,
   type GenerateRequest,
@@ -19,6 +21,9 @@ import {
   type PlannedBeat,
   type ResolvedPageLayout,
   type SteeringCommand,
+  type TashkeelLevel,
+  type VerifiedReferenceCategory,
+  type VerifiedReferenceEntry,
 } from '../../shared/types';
 import type { ChatMessage } from './textClient';
 
@@ -36,6 +41,8 @@ export interface PromptContext {
   mcpContext?: string;
   /** M7 privacy minimisation: false by default so child's real name & exact age stay out of prompts unless opted in. */
   includeChildDetailsInPrompts?: boolean;
+  /** Admin-curated Dua/Hadith entries from the managed cloud config; matched per book, quoted verbatim. */
+  verifiedReferences?: VerifiedReferenceEntry[];
 }
 
 /**
@@ -59,6 +66,136 @@ export function systemPrompt(context: PromptContext): string {
   ]
     .filter(Boolean)
     .join('\n\n');
+}
+
+export interface ReferenceMatchOptions {
+  includeAdhkar?: boolean;
+  includeHadith?: boolean;
+  language: BookLanguage;
+  age: number;
+  /** Title, idea, outline, genre, setting and plot text used to pick the most relevant entries. */
+  premise: string;
+}
+
+const REFERENCE_TOKEN_SPLIT = /[^\p{L}\p{N}]+/u;
+
+function referenceTokens(text: string): string[] {
+  return text.toLowerCase().split(REFERENCE_TOKEN_SPLIT).filter((token) => token.length >= 2);
+}
+
+/** Defensive read of the cached cloud config: anything malformed is dropped, never guessed. */
+export function normalizeVerifiedReferences(input: unknown): VerifiedReferenceEntry[] {
+  if (!Array.isArray(input)) return [];
+  const entries: VerifiedReferenceEntry[] = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') continue;
+    const entry = raw as Partial<VerifiedReferenceEntry>;
+    if (typeof entry.id !== 'string' || !entry.id.trim()) continue;
+    if (entry.category !== 'dua' && entry.category !== 'hadith') continue;
+    const arabic = typeof entry.arabic === 'string' ? entry.arabic.trim() : '';
+    const english = typeof entry.english === 'string' ? entry.english.trim() : '';
+    if (!arabic && !english) continue;
+    const tags = Array.isArray(entry.tags)
+      ? entry.tags.filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0).map((tag) => tag.trim())
+      : [];
+    const ageBands = Array.isArray(entry.ageBands) ? AGE_BANDS.filter((band) => entry.ageBands?.includes(band)) : [];
+    entries.push({
+      id: entry.id.trim(),
+      category: entry.category,
+      titleAr: typeof entry.titleAr === 'string' ? entry.titleAr.trim() : '',
+      titleEn: typeof entry.titleEn === 'string' ? entry.titleEn.trim() : '',
+      arabic,
+      english,
+      source: typeof entry.source === 'string' ? entry.source.trim() : '',
+      tags,
+      ageBands,
+      enabled: entry.enabled !== false,
+    });
+  }
+  return entries;
+}
+
+function referenceScore(entry: VerifiedReferenceEntry, premise: Set<string>, language: BookLanguage): number {
+  let score = 0;
+  for (const tag of entry.tags) {
+    for (const token of referenceTokens(tag)) if (premise.has(token)) score += 3;
+  }
+  for (const title of [entry.titleEn, entry.titleAr]) {
+    for (const token of referenceTokens(title)) if (premise.has(token)) score += 2;
+  }
+  const body = language === 'ar' ? entry.arabic : entry.english;
+  for (const token of new Set(referenceTokens(body))) if (premise.has(token)) score += 1;
+  if (body.trim()) score += 2;
+  return score;
+}
+
+/**
+ * Picks 1–2 enabled entries for the requested categories, filtered by age band and ranked against the
+ * story premise in both Arabic and English. Ties break by id so the same book always quotes the same text.
+ */
+export function matchVerifiedReferences(
+  entries: VerifiedReferenceEntry[],
+  options: ReferenceMatchOptions,
+): VerifiedReferenceEntry[] {
+  const categories: VerifiedReferenceCategory[] = [];
+  if (options.includeAdhkar === true) categories.push('dua');
+  if (options.includeHadith === true) categories.push('hadith');
+  if (categories.length === 0) return [];
+  const band = ageStyle(options.age).band;
+  const premise = new Set(referenceTokens(options.premise));
+  const perCategory = categories.length > 1 ? 1 : 2;
+  const matched: VerifiedReferenceEntry[] = [];
+  for (const category of categories) {
+    const candidates = entries
+      .filter((entry) => entry.enabled && entry.category === category)
+      .filter((entry) => entry.ageBands.length === 0 || entry.ageBands.includes(band))
+      .map((entry) => ({ entry, score: referenceScore(entry, premise, options.language) }))
+      .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id));
+    matched.push(...candidates.slice(0, perCategory).map((candidate) => candidate.entry));
+  }
+  return matched.slice(0, 2);
+}
+
+/** Verbatim quote block, appended after the static cached prefix so it never invalidates the prefix. */
+export function verifiedReferencesPromptBlock(
+  entries: VerifiedReferenceEntry[],
+  language: BookLanguage,
+  tashkeelLevel?: TashkeelLevel,
+): string {
+  if (entries.length === 0) return '';
+  const quotes = entries.map((entry, index) => {
+    const label = entry.category === 'dua' ? 'DUA / ADHKAR' : 'SAHIH HADITH';
+    const title = language === 'ar' ? entry.titleAr || entry.titleEn : entry.titleEn || entry.titleAr;
+    const lines = [`${index + 1}. [${label}]${title ? ` ${title}` : ''}`];
+    if (entry.arabic) lines.push(`   ARABIC — quote verbatim: «${entry.arabic}»`);
+    if (entry.english) lines.push(`   ENGLISH — quote verbatim: "${entry.english}"`);
+    if (entry.source) lines.push(`   SOURCE — cite exactly: ${entry.source}`);
+    return lines.join('\n');
+  });
+  const rules = [
+    'Strict verbatim rules (only the safety rules outrank these):',
+    '- Quote the Arabic text above EXACTLY as written, character for character: never change, paraphrase, shorten, reorder, or invent a single word, letter, or diacritic.',
+    '- Quote the English wording exactly as provided whenever you use it; never write your own translation.',
+    '- Include the exact SOURCE citation supplied with each quote. Never invent a different source, narrator, collection, or reference number.',
+    '- Weave the quote naturally into the story (a character says it, remembers it, or hears it) — never preach, lecture, or add a sermon.',
+    '- Never attribute any other wording to the Quran, the Prophet, or a hadith collection.',
+    '- If a quote cannot fit naturally, leave it out rather than altering it.',
+  ];
+  if (language === 'ar') {
+    rules.push(
+      `- The tashkeel setting (${tashkeelLevel ?? 'auto'}) applies to your own prose ONLY: keep each quoted reference with its original diacritics, untouched.`,
+    );
+  }
+  return `VERIFIED KITAB & SUNNAH REFERENCES (approved text — quote verbatim with its source):\n${quotes.join('\n')}\n${rules.join('\n')}`;
+}
+
+/** Classroom tashkeel control: 'auto' vocalizes fully for ages 1–6 and lightly above that. */
+function arabicTashkeelRule(level: TashkeelLevel | undefined, age: number): string {
+  const resolved =
+    level === 'full' ? 'full' : level === 'auto' ? (age <= 6 ? 'full' : 'light') : 'light';
+  return resolved === 'full'
+    ? 'Full tashkeel (classroom decoding, overrides any lighter default guidance): vocalize EVERY Arabic word with complete, grammatically correct harakat (فَتْحَة، ضَمَّة، كَسْرَة، سُكون، شَدَّة، tanween) so a young reader can sound out each word.'
+    : 'Light or zero tashkeel: do NOT vocalize every word; add a single diacritic only on a rare ambiguous word.';
 }
 
 export interface OutlineResponse {
@@ -119,9 +256,22 @@ export function outlineMessages(request: GenerateRequest, author: string, contex
     customCast
       ? `Child-created characters (MUST include every one of these characters with their exact names, roles, types, appearances, and personalities; carry all of them into bible.characters with full visual consistency details):\n${customCast}`
       : '',
+    isArabic ? arabicTashkeelRule(request.tashkeelLevel, request.age) : '',
   ]
     .filter(Boolean)
     .join('\n');
+
+  const referenceBlock = verifiedReferencesPromptBlock(
+    matchVerifiedReferences(context.verifiedReferences ?? [], {
+      includeAdhkar: request.includeAdhkar,
+      includeHadith: request.includeHadith,
+      language: request.language,
+      age: request.age,
+      premise: [request.title, request.idea, GENRE_LABELS[request.genre], settingDesc, plotDesc, customCast].join(' '),
+    }),
+    request.language,
+    request.tashkeelLevel,
+  );
 
   const layoutRules = isGraphic
     ? `- Choose a deliberate "layout" for every page from: "comic-strip", "top-banner", "split-left", "split-right", "chapter-opener".
@@ -178,7 +328,7 @@ Story idea: ${request.idea || (generateTitle ? '(invent something delightful bas
 Language for all reader-facing text: ${language}
 Exact page count: ${request.pageCount}
 Age band: ${style.band} (${style.vocabulary})
-${creativeLines}`;
+${creativeLines}${referenceBlock ? `\n\n${referenceBlock}` : ''}`;
   return [
     { role: 'system', content: systemPrompt(context) },
     { role: 'user', content: user },
@@ -314,12 +464,24 @@ export function storyMessages(
     ? `Arabic craft rules:
 - Write eloquent, natural, living Modern Standard Arabic (فصحى معاصرة سَلِسة وحيّة) — never stiff translated English idioms.
 - Use Arabic guillemets «...» for dialogue and Arabic punctuation (، ؟ ؛). Never use raw Markdown formatting like *italics* or **bold**.
-- Light or zero tashkeel: do NOT vocalize every word; add a single diacritic only on a rare ambiguous word.`
+- ${arabicTashkeelRule(book.tashkeelLevel, book.age)}`
     : `English craft rules:
 - Use standard English double quotation marks ("...") for all dialogue — NEVER Arabic/French guillemets («...») and NEVER raw Markdown formatting like *italics* or **bold**.`;
 
   const authorLabel = includeDetails ? book.author : 'a young reader';
   const ageLabel = includeDetails ? `${book.age} (${style.band})` : `${style.band} reader`;
+
+  const referenceBlock = verifiedReferencesPromptBlock(
+    matchVerifiedReferences(context.verifiedReferences ?? [], {
+      includeAdhkar: book.includeAdhkar,
+      includeHadith: book.includeHadith,
+      language: book.language,
+      age: book.age,
+      premise: [book.title, book.idea, book.outline, GENRE_LABELS[book.genre], settingDesc, plotDesc, beatList].join(' '),
+    }),
+    book.language,
+    book.tashkeelLevel,
+  );
 
   // Static per-book bible, craft guidance, schema, and rules stay at the top so prefix caching hits across every batch.
   const user = `Book: "${book.title}" by ${authorLabel}
@@ -348,7 +510,7 @@ Current batch: write pages ${startIndex} to ${startIndex + count - 1}. "pages" M
 
 Page plan:
 ${beatList}
-${previousTail ? `\nThe previous page ended with:\n"${previousTail}"\nContinue smoothly without repeating that beat.` : ''}`;
+${previousTail ? `\nThe previous page ended with:\n"${previousTail}"\nContinue smoothly without repeating that beat.` : ''}${referenceBlock ? `\n\n${referenceBlock}` : ''}`;
 
   return [
     { role: 'system', content: systemPrompt(context) },
@@ -432,7 +594,7 @@ function selectCoverCast(book: Book): CharacterNote[] {
   return cast.slice(0, 2);
 }
 
-export function coverPrompt(book: Book): string {
+export function coverPrompt(book: Book, customSkillBlock = ''): string {
   const coverCast = selectCoverCast(book);
   const castBlock =
     coverCast.length > 0
@@ -442,7 +604,7 @@ export function coverPrompt(book: Book): string {
 Depict the main hero of "${book.title}" in one iconic, atmospheric, story-true moment: ${book.outline}${castBlock}
 Composition: vertical 3:4 portrait full-bleed storybook cover, simple uncluttered scene with 1 to 2 characters cleanly framed in the safe center area with generous 12-15% margin on all four edges so heads, hats, and props are never close to the edge, set against an open charming backdrop (NO crowded details, NO busy patterns, NO outer frame or colored border).
 ${styleSuffix(book, coverCast, '1 to 2 characters')}.
-Strict final check: ${NO_TEXT_RULE}. Pure edge-to-edge illustration only — no book title, no author name, no Arabic or English letters anywhere.`;
+${customSkillBlock ? `${customSkillBlock}\n` : ''}Strict final check: ${NO_TEXT_RULE}. Pure edge-to-edge illustration only — no book title, no author name, no Arabic or English letters anywhere.`;
 }
 
 function comicLayoutDirective(panelCount: number): string {

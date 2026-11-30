@@ -49,8 +49,9 @@ import type { DiagnosticsStore } from '../store/diagnosticsStore';
 import type { LibraryStore } from '../store/libraryStore';
 import type { ProfileStore } from '../store/profileStore';
 import type { StateStore } from '../store/stateStore';
-import { selectSkills, skillsPromptBlock } from '../skills';
-import type { Skill } from '../../shared/types';
+import { selectCustomSkills, selectSkills, skillsPromptBlock, customSkillsPromptBlock } from '../skills';
+import type { CustomSkill, Skill, VerifiedReferenceEntry } from '../../shared/types';
+import { MAX_ACTIVE_CUSTOM_SKILLS, TASHKEEL_LEVELS, type TashkeelLevel } from '../../shared/types';
 import { generateImage } from './imageClient';
 import { createCoverThumbnail } from './imageCodec';
 import { gatherMcpContext } from './mcp';
@@ -78,6 +79,30 @@ import {
   verifySafetyWithModel,
 } from './safety';
 import { chatJson } from './textClient';
+import type { CloudGenerateBridge } from './textClient';
+import { CloudQuotaError, CloudRevokedError } from '../cloud/cloudClient';
+
+function isCloudTerminalError(error: unknown): error is CloudQuotaError | CloudRevokedError {
+  return error instanceof CloudQuotaError || error instanceof CloudRevokedError;
+}
+
+function formatCloudError(error: unknown): Error {
+  if (error instanceof CloudQuotaError) {
+    const quota = error.quota;
+    const counts = quota
+      ? `You have used ${quota.books.used} of ${quota.books.limit} books today.`
+      : 'The daily cloud book limit has been reached.';
+    const detail = error.message ? ` ${error.message}` : '';
+    return new Error(`${counts}${detail}`.trim(), { cause: error });
+  }
+  if (error instanceof CloudRevokedError) {
+    return new Error(
+      'Cloud access for this device was revoked. Ask Dad or your teacher to activate Bushi Books again with a new code.',
+      { cause: error },
+    );
+  }
+  return error instanceof Error ? error : new Error(String(error));
+}
 
 class CancelledError extends Error {
   constructor() {
@@ -105,6 +130,8 @@ interface Job {
   activeModel: string | null;
   debug: DebugLogEntry[];
   usage: JobUsage;
+  /** Cloud quota/revocation errors survive runWithFallback wrapping so the child sees the real reason. */
+  terminalError: Error | null;
   last: {
     phase: GenerationPhase;
     message: string;
@@ -190,6 +217,10 @@ function checkElectronOnline(): boolean {
 export interface GeneratorDeps {
   config: ConfigStore;
   skills: () => Skill[];
+  /** Teacher/parent-authored skills saved in userData; appended after built-ins, max 3 per book. */
+  customSkills?: () => CustomSkill[];
+  /** Approved Dua/Hadith entries mirrored from the managed cloud config. */
+  verifiedReferences?: () => VerifiedReferenceEntry[];
   library: LibraryStore;
   profiles: ProfileStore;
   state: StateStore;
@@ -199,6 +230,8 @@ export interface GeneratorDeps {
   isOnline?: () => boolean;
   /** Enables the M4 fast-model second-pass safety check (defaults to true). */
   safetyCheck?: boolean;
+  /** Cloud proxy for managed installations; when activated it replaces local provider keys. */
+  cloud?: CloudGenerateBridge | null;
 }
 
 const DEFAULT_PALETTE = ['#A855F7', '#F5C451', '#F472B6', '#34D399', '#60A5FA'];
@@ -365,6 +398,12 @@ export class BookGenerator {
       format === 'graphic'
         ? resolveComicPanelCount(normalizeComicPanelCount(request.comicPanelCount), age)
         : undefined;
+    const tashkeelLevel = TASHKEEL_LEVELS.includes(request.tashkeelLevel as TashkeelLevel)
+      ? (request.tashkeelLevel as TashkeelLevel)
+      : undefined;
+    const customSkillIds = [
+      ...new Set((request.customSkillIds ?? []).filter((id): id is string => typeof id === 'string' && id.trim().length > 0)),
+    ].slice(0, MAX_ACTIVE_CUSTOM_SKILLS);
 
     const book: Book = {
       id: newId('book'),
@@ -394,6 +433,11 @@ export class BookGenerator {
       ...(resolvedFrequency ? { illustrationFrequency: resolvedFrequency } : {}),
       ...(resolvedLayout ? { pageLayout: resolvedLayout } : {}),
       ...(comicPanelCount ? { comicPanelCount } : {}),
+      ...(request.isClassroom === true ? { isClassroom: true } : {}),
+      ...(request.includeAdhkar === true ? { includeAdhkar: true } : {}),
+      ...(request.includeHadith === true ? { includeHadith: true } : {}),
+      ...(tashkeelLevel ? { tashkeelLevel } : {}),
+      ...(customSkillIds.length > 0 ? { customSkillIds } : {}),
     };
     this.deps.library.save(book);
 
@@ -407,6 +451,7 @@ export class BookGenerator {
       activeModel: null,
       debug: [],
       usage: emptyUsage(),
+      terminalError: null,
       last: null,
     };
     this.jobs.set(job.id, job);
@@ -441,6 +486,7 @@ export class BookGenerator {
       activeModel: null,
       debug: [],
       usage: emptyUsage(),
+      terminalError: null,
       last: null,
     };
     this.jobs.set(job.id, job);
@@ -558,6 +604,8 @@ export class BookGenerator {
   private async run(job: Job, initial: Book, options?: { resume?: boolean }): Promise<void> {
     let book = initial;
     const config = this.deps.config.load();
+    const cloud = this.deps.cloud ?? null;
+    const cloudActive = cloud?.isActivated() === true;
     const storyProvider = resolveStoryProvider(config.api);
     const routes = planRoutesForProvider(
       storyProvider,
@@ -573,35 +621,44 @@ export class BookGenerator {
       if (!online) {
         throw new Error('Bushi needs the internet to make new books. Your old books still open.');
       }
-      if (storyProvider === 'gemini') {
-        if (!config.api.geminiApiKey) {
-          throw new Error(
-            'No Google Gemini API key is set yet. Ask Dad to add it in Settings → API & Endpoints, or switch Storyteller back to Alibaba.',
-          );
+      if (!cloudActive) {
+        if (storyProvider === 'gemini') {
+          if (!config.api.geminiApiKey) {
+            throw new Error(
+              'No Google Gemini API key is set yet. Ask Dad to add it in Settings → API & Endpoints, or switch Storyteller back to Alibaba.',
+            );
+          }
+        } else if (!config.api.apiKey) {
+          throw new Error('No Alibaba API key is set yet. Ask Dad to add it in Settings → API & Endpoints.');
         }
-      } else if (!config.api.apiKey) {
-        throw new Error('No Alibaba API key is set yet. Ask Dad to add it in Settings → API & Endpoints.');
       }
       const allSkills = this.deps.skills();
+      const customSkills = this.deps.customSkills?.() ?? [];
       const skillSelection = {
         task: 'outline' as const,
         language: book.language,
         format: book.format,
         age: book.age,
+        customSkills,
+        customSkillIds: book.customSkillIds,
       };
       const activeSkills = selectSkills(allSkills, skillSelection);
+      const activeCustomSkills = selectCustomSkills(customSkills, book.customSkillIds, skillSelection);
       const context: PromptContext = {
         skills: skillsPromptBlock(allSkills, skillSelection),
         steering: STEERING_COMMANDS,
         includeChildDetailsInPrompts: config.api.includeChildDetailsInPrompts === true,
+        verifiedReferences: this.deps.verifiedReferences?.() ?? [],
       };
+      // Only the trailing custom section differs for story calls, so the built-in prefix stays cacheable.
+      const storySkills = skillsPromptBlock(allSkills, { ...skillSelection, task: 'story' });
       const activeSteering = STEERING_COMMANDS.filter((s) => s.enabled && s.text.trim());
       this.debug(job, {
         phase: 'outline',
         model: null,
         status: 'ok',
         title: 'Skills & steering commands loaded',
-        detail: `${activeSkills.length} active skill(s): ${activeSkills.map((s) => s.name).join(', ') || 'none'}\n${activeSteering.length} steering command(s): ${activeSteering.map((s) => s.title).join('; ') || 'none'}`,
+        detail: `${activeSkills.length} active skill(s): ${activeSkills.map((s) => s.name).join(', ') || 'none'}\n${activeCustomSkills.length} custom skill(s): ${activeCustomSkills.map((s) => s.title).join('; ') || 'none'}\n${activeSteering.length} steering command(s): ${activeSteering.map((s) => s.title).join('; ') || 'none'}`,
       });
 
       const enabledMcp = MCP_SERVERS.filter((s) => s.enabled);
@@ -622,6 +679,7 @@ export class BookGenerator {
           book = this.persist({ ...book, warnings: [...book.warnings, ...gathered.warnings] });
         }
       }
+      const storyContext: PromptContext = { ...context, skills: storySkills };
       this.guard(job);
 
       // 0. M4 Safety check on the child's idea/title before outline generation
@@ -667,6 +725,9 @@ export class BookGenerator {
                   thinkingTask: 'outline',
                   routeContext,
                   validate: isValidOutlineResponse,
+                  cloud,
+                  cloudTask: 'outline',
+                  bookId: book.id,
                   onUsage: (usage) => {
                     callUsage = usage;
                     addTokenUsage(job.usage, usage, providerForModel(model, storyProvider));
@@ -692,6 +753,7 @@ export class BookGenerator {
               });
               return value;
             } catch (error) {
+              if (isCloudTerminalError(error)) job.terminalError = error;
               this.debug(job, {
                 phase: 'outline',
                 model,
@@ -766,7 +828,7 @@ export class BookGenerator {
               const value = await chatJson<StoryResponse>(
                 config.api,
                 model,
-                storyMessages(book, slice, start + 1, context, previousTail),
+                storyMessages(book, slice, start + 1, storyContext, previousTail),
                 {
                   signal,
                   temperature: 0.85,
@@ -774,6 +836,9 @@ export class BookGenerator {
                   thinkingTask: 'story',
                   routeContext,
                   validate: isValidStoryResponse,
+                  cloud,
+                  cloudTask: 'story',
+                  bookId: book.id,
                   onUsage: (usage) => {
                     callUsage = usage;
                     addTokenUsage(job.usage, usage, providerForModel(model, storyProvider));
@@ -799,6 +864,7 @@ export class BookGenerator {
               });
               return value;
             } catch (error) {
+              if (isCloudTerminalError(error)) job.terminalError = error;
               this.debug(job, {
                 phase: 'story',
                 model,
@@ -1021,7 +1087,8 @@ export class BookGenerator {
         return;
       }
       const detail = this.scrub(error instanceof Error ? error.message : String(error));
-      const friendly = friendlyGenerationError(detail, storyProvider);
+      const terminal = job.terminalError ?? (isCloudTerminalError(error) ? error : null);
+      const friendly = terminal ? formatCloudError(terminal).message : friendlyGenerationError(detail, storyProvider);
       book = this.persist({ ...book, status: 'failed', warnings: [...book.warnings, detail] });
       if (job.usage.inputTokens > 0 || job.usage.outputTokens > 0 || job.usage.imageCount > 0) {
         this.recordUsage(job, book, storyProvider);
@@ -1100,6 +1167,11 @@ export class BookGenerator {
       illustrationFrequency: book.illustrationFrequency,
       pageLayout: book.pageLayout,
       comicPanelCount: book.comicPanelCount,
+      isClassroom: book.isClassroom,
+      includeAdhkar: book.includeAdhkar,
+      includeHadith: book.includeHadith,
+      tashkeelLevel: book.tashkeelLevel,
+      customSkillIds: book.customSkillIds,
     };
   }
 
@@ -1190,7 +1262,14 @@ export class BookGenerator {
     safetyModel: string | null = null,
     storyProvider: StoryProvider = 'alibaba',
   ): Promise<Book> {
-    const prompt = coverPrompt(book);
+    const prompt = coverPrompt(
+      book,
+      customSkillsPromptBlock(this.deps.customSkills?.() ?? [], book.customSkillIds, {
+        task: 'cover',
+        language: book.language,
+        age: book.age,
+      }),
+    );
     const aspect: ImageAspect = '3:4';
     const image = await this.paint(
       job,
@@ -1259,6 +1338,9 @@ export class BookGenerator {
                 signal: job.controller.signal,
                 size,
                 aspect,
+                cloud: this.deps.cloud ?? null,
+                cloudTask: baseName === 'cover' ? 'cover' : 'page_image',
+                bookId: book.id,
               });
               this.debug(job, {
                 phase,
@@ -1272,6 +1354,7 @@ export class BookGenerator {
               });
               return value;
             } catch (error) {
+              if (isCloudTerminalError(error)) job.terminalError = error;
               this.debug(job, {
                 phase,
                 model,
@@ -1332,6 +1415,7 @@ export class BookGenerator {
       };
     } catch (error) {
       if (error instanceof CancelledError || job.cancelled) throw new CancelledError();
+      if (isCloudTerminalError(error) || job.terminalError) throw error;
       const rawReason = this.scrub(error instanceof Error ? error.message : String(error));
       const reason = isModerationError(error)
         ? 'Bushi adjusted the picture to keep it safe and friendly.'
@@ -1366,6 +1450,7 @@ export class BookGenerator {
     if (!book) throw new Error('That book is not in the library.');
 
     this.regeneratingBooks.add(bookId);
+    let job: Job | null = null;
     try {
       const config = this.deps.config.load();
       const storyProvider = resolveStoryProvider(config.api);
@@ -1382,7 +1467,7 @@ export class BookGenerator {
         this.deps.diagnostics.recordWarning('library:regenerate', `Flagged illustration (${pageIndex === null ? 'cover' : `page ${pageIndex}`})`, reason.trim().slice(0, 300));
       }
 
-      const job: Job = {
+      job = {
         id: newId('regen'),
         bookId,
         startedAt: Date.now(),
@@ -1392,6 +1477,7 @@ export class BookGenerator {
         activeModel: null,
         debug: [],
         usage: emptyUsage(),
+        terminalError: null,
         last: null,
       };
 
@@ -1423,6 +1509,10 @@ export class BookGenerator {
       const saved = this.persist({ ...freshBook, pages });
       this.recordUsage(job, saved, storyProvider);
       return saved;
+    } catch (error) {
+      const terminal = job?.terminalError ?? (isCloudTerminalError(error) ? error : null);
+      if (terminal) throw formatCloudError(terminal);
+      throw error;
     } finally {
       this.regeneratingBooks.delete(bookId);
     }

@@ -14,8 +14,13 @@ interface Props {
   onRetry: (bookId: string) => void;
 }
 
+function isClassroomBook(book: BookSummary): boolean {
+  return (book as BookSummary & { isClassroom?: boolean }).isClassroom === true;
+}
+
 export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
-  const { activeProfile, activeProfileId, profiles, notify } = useApp();
+  const { activeProfile, activeProfileId, profiles, workspaceMode, libraryClassroomOnly, setLibraryClassroomOnly, notify } =
+    useApp();
   const { t, lang } = useI18n();
   const [books, setBooks] = useState<BookSummary[]>([]);
   const [search, setSearch] = useState('');
@@ -111,12 +116,15 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
     }
   };
 
+  const hasClassroomBooks = books.some(isClassroomBook);
+  const filteredBooks = libraryClassroomOnly ? books.filter(isClassroomBook) : books;
   const showSearch = books.length >= 4 || search.trim().length > 0;
   const showScope = profiles.length > 1;
+  const showClassroomFilter = hasClassroomBooks || libraryClassroomOnly || workspaceMode === 'teacher';
 
   return (
     <div className="fade-in space-y-6">
-      {showSearch || showScope ? (
+      {showSearch || showScope || showClassroomFilter ? (
         <div className="flex flex-wrap items-center gap-3">
           {showSearch ? (
             <div className="relative min-w-56 flex-1">
@@ -128,6 +136,18 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
               />
               <span className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-lg text-ink-muted">⌕</span>
             </div>
+          ) : null}
+          {showClassroomFilter ? (
+            <button
+              type="button"
+              aria-pressed={libraryClassroomOnly}
+              onClick={() => setLibraryClassroomOnly(!libraryClassroomOnly)}
+              className={`rounded-full border-2 border-ink px-4 py-1.5 text-sm font-bold transition ${
+                libraryClassroomOnly ? 'bg-gold text-ink shadow-ink-sm' : 'bg-subtle text-ink-muted hover:text-ink'
+              }`}
+            >
+              🏫 {t('library.classroomFilter')}
+            </button>
           ) : null}
           {showScope ? (
             <div className="flex rounded-full border-2 border-ink bg-subtle p-1">
@@ -165,11 +185,12 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
               </span>
             </button>
 
-            {books.map((book) => {
+            {filteredBooks.map((book) => {
               const isOwner = !book.profileId || book.profileId === activeProfileId;
               const pageLabel = t('library.pagesShort', { count: formatNumber(book.pageCount, lang) });
               const langLabel = book.language === 'ar' ? t('library.languageArabic') : t('library.languageEnglish');
               const unfinished = book.status !== 'complete';
+              const classroom = isClassroomBook(book);
               return (
                 <div key={book.id} className="group flex flex-col">
                   <BookCover
@@ -179,11 +200,18 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
                     onOpen={() => onOpen(book.id)}
                   />
                   <div className="mt-4 px-1 text-center">
-                    {unfinished ? (
-                      <div className="mb-1.5 flex justify-center">
-                        <span className="chip chip-gold text-[10px]">
-                          {book.status === 'generating' ? t('library.statusWriting') : t('library.unfinishedBadge')}
-                        </span>
+                    {unfinished || classroom ? (
+                      <div className="mb-1.5 flex flex-wrap justify-center gap-1">
+                        {classroom ? (
+                          <span className="chip bg-purple/15 text-[10px] font-extrabold text-purple-dark">
+                            🏫 {t('library.classroomBadge')}
+                          </span>
+                        ) : null}
+                        {unfinished ? (
+                          <span className="chip chip-gold text-[10px]">
+                            {book.status === 'generating' ? t('library.statusWriting') : t('library.unfinishedBadge')}
+                          </span>
+                        ) : null}
                       </div>
                     ) : null}
                     <p
@@ -252,15 +280,32 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
             })}
           </div>
 
-          {books.length === 0 ? (
+          {filteredBooks.length === 0 ? (
             <div className="card mx-auto flex max-w-xl flex-col items-center gap-3 px-6 py-8 text-center">
               <img src="./icon.png" alt="Bushi" className="sparkle-float h-20 w-20 rounded-2xl border-2 border-ink" />
               <h2 className="text-xl font-extrabold text-ink">
-                {search ? t('library.emptySearchTitle') : t('library.emptyShelfTitle')}
+                {libraryClassroomOnly
+                  ? t('library.emptyClassroomTitle')
+                  : search
+                    ? t('library.emptySearchTitle')
+                    : t('library.emptyShelfTitle')}
               </h2>
               <p className="text-sm text-ink-muted">
-                {search ? t('library.emptySearchBody') : t('library.emptyShelfBody')}
+                {libraryClassroomOnly
+                  ? t('library.emptyClassroomBody')
+                  : search
+                    ? t('library.emptySearchBody')
+                    : t('library.emptyShelfBody')}
               </p>
+              {libraryClassroomOnly ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost mt-1 text-xs"
+                  onClick={() => setLibraryClassroomOnly(false)}
+                >
+                  {t('library.showAllBooks')}
+                </button>
+              ) : null}
             </div>
           ) : null}
         </>

@@ -6,7 +6,49 @@ import {
   type StoryRouteContext,
 } from '../../shared/routing';
 import type { ApiConfig, GeminiTestResult, StoryProvider, TokenUsage } from '../../shared/types';
+import {
+  CloudQuotaError,
+  CloudRevokedError,
+  type CloudClient,
+  type CloudGenerateResult,
+} from '../cloud/cloudClient';
 import { extractJson, HttpError, httpJson } from './http';
+
+/** Structural slice of CloudClient so the AI clients stay injectable in tests. */
+export type CloudGenerateBridge = Pick<CloudClient, 'isActivated' | 'generate'>;
+
+export function isCloudTerminalError(error: unknown): error is CloudQuotaError | CloudRevokedError {
+  return error instanceof CloudQuotaError || error instanceof CloudRevokedError;
+}
+
+/** Quota/revocation failures must never be retried against another model or buried in fallback lists. */
+export function formatCloudError(error: unknown): Error {
+  if (error instanceof CloudQuotaError) {
+    const quota = error.quota;
+    const counts = quota
+      ? `You have used ${quota.books.used} of ${quota.books.limit} books today.`
+      : 'The daily cloud book limit has been reached.';
+    const detail = error.message ? ` ${error.message}` : '';
+    return new Error(`${counts}${detail}`.trim(), { cause: error });
+  }
+  if (error instanceof CloudRevokedError) {
+    return new Error(
+      'Cloud access for this device was revoked. Ask Dad or your teacher to activate Bushi Books again with a new code.',
+      { cause: error },
+    );
+  }
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+/** Accepts raw base64 or a data URL; returns the payload and any embedded mime type. */
+export function parseCloudBase64(value: string): { base64: string; mimeType?: string } {
+  const trimmed = value.trim();
+  const dataUrl = /^data:([^;,]+)?(;[^,]*)?,(.*)$/is.exec(trimmed);
+  if (dataUrl) {
+    return { base64: dataUrl[3].trim(), ...(dataUrl[1] ? { mimeType: dataUrl[1] } : {}) };
+  }
+  return { base64: trimmed };
+}
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -54,6 +96,10 @@ export interface TextCallOptions {
   routeContext?: StoryRouteContext;
   retries?: number;
   onUsage?: (usage: TokenUsage) => void;
+  /** When activated, outline/story calls go through the cloud proxy instead of a local provider key. */
+  cloud?: CloudGenerateBridge | null;
+  cloudTask?: 'outline' | 'story' | 'explain';
+  bookId?: string;
 }
 
 export function chatEndpoint(baseUrl: string): string {
@@ -196,12 +242,63 @@ export function formatGeminiError(error: unknown, model?: string): Error {
   return new Error(String(error));
 }
 
+function cloudTextContent(result: CloudGenerateResult): string {
+  const record = result as Record<string, unknown>;
+  if (typeof record.content === 'string') return record.content;
+  if (typeof record.text === 'string') return record.text;
+  const choices = record.choices as ChatCompletion['choices'];
+  const first = choices?.[0];
+  if (first?.message?.content || first?.text) return first.message?.content ?? first.text ?? '';
+  const candidates = (record as GeminiGenerateContentResponse).candidates;
+  const parts = candidates?.[0]?.content?.parts ?? [];
+  return parts
+    .filter((p) => !p.thought && typeof p.text === 'string')
+    .map((p) => p.text ?? '')
+    .join('');
+}
+
+/** The cloud proxy reports token counts top-level, alongside any nested provider usage. */
+function parseCloudTopLevelUsage(result: CloudGenerateResult): TokenUsage | null {
+  const record = result as Record<string, unknown>;
+  const inputTokens = Math.max(0, Math.floor(Number(record.inputTokens) || 0));
+  const outputTokens = Math.max(0, Math.floor(Number(record.outputTokens) || 0));
+  const cachedTokens = Math.max(0, Math.floor(Number(record.cachedTokens) || 0));
+  if (inputTokens === 0 && outputTokens === 0 && cachedTokens === 0) return null;
+  return { inputTokens, outputTokens, cachedTokens };
+}
+
+async function chatViaCloud(
+  cloud: CloudGenerateBridge,
+  messages: ChatMessage[],
+  options: TextCallOptions,
+): Promise<string> {
+  const result = await cloud.generate({
+    task: options.cloudTask ?? 'story',
+    ...(options.bookId ? { bookId: options.bookId } : {}),
+    messages,
+    temperature: options.temperature ?? 0.8,
+    maxTokens: options.maxTokens ?? 4096,
+    ...(options.jsonMode ? { jsonMode: true } : {}),
+  });
+  const usage =
+    parseOpenAiUsage(result.usage as OpenAiUsage | undefined) ??
+    parseGeminiUsage((result as GeminiGenerateContentResponse).usageMetadata) ??
+    parseCloudTopLevelUsage(result);
+  if (usage) options.onUsage?.(usage);
+  const content = cloudTextContent(result);
+  if (!content.trim()) throw new Error('The cloud story model returned an empty answer.');
+  return content;
+}
+
 export async function chat(
   api: ApiConfig,
   model: string,
   messages: ChatMessage[],
   options: TextCallOptions = {},
 ): Promise<string> {
+  if (options.cloud?.isActivated()) {
+    return chatViaCloud(options.cloud, messages, options);
+  }
   const provider = options.provider ?? resolveStoryProvider(api);
   if (provider === 'gemini') {
     const geminiKey = (api.geminiApiKey ?? '').trim();

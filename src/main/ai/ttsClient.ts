@@ -16,11 +16,16 @@ import type {
   TtsTone,
 } from '../../shared/types';
 import type { LibraryStore } from '../store/libraryStore';
+import type { CloudGenerateResult } from '../cloud/cloudClient';
 import { errorDiagnosticDetail, httpJson } from './http';
 import {
+  formatCloudError,
   formatGeminiError,
   geminiGenerateContentEndpoint,
+  isCloudTerminalError,
   isGeminiAuthError,
+  parseCloudBase64,
+  type CloudGenerateBridge,
 } from './textClient';
 
 export interface TtsPromptOptions {
@@ -140,9 +145,15 @@ function isRiffWavBuffer(raw: Buffer): boolean {
   );
 }
 
+function isMp3Buffer(raw: Buffer): boolean {
+  if (raw.byteLength < 3) return false;
+  if (raw[0] === 0x49 && raw[1] === 0x44 && raw[2] === 0x33) return true; // ID3v2 tag
+  return raw[0] === 0xff && (raw[1] & 0xe0) === 0xe0; // MPEG frame sync
+}
+
 /**
- * Normalizes Gemini TTS output:
- * - Passes through `audio/wav` and `audio/mpeg` (and valid RIFF/WAVE buffers) untouched.
+ * Normalizes Gemini/cloud TTS output:
+ * - Passes through `audio/wav` and `audio/mpeg` (and RIFF/WAVE or MP3 magic-byte buffers) untouched.
  * - Wraps raw PCM (`audio/L16;codec=pcm;rate=...`, `audio/pcm`, etc.) in a 44-byte RIFF/WAV header.
  */
 export function normalizeTtsAudio(raw: Buffer, mimeType?: string): NormalizedTtsAudio {
@@ -150,7 +161,7 @@ export function normalizeTtsAudio(raw: Buffer, mimeType?: string): NormalizedTts
   if (/^audio\/(?:x-)?wav\b/.test(lower) || isRiffWavBuffer(raw)) {
     return { buffer: raw, mimeType: 'audio/wav', extension: 'wav' };
   }
-  if (/^audio\/(?:mpeg|mp3)\b/.test(lower)) {
+  if (/^audio\/(?:mpeg|mp3)\b/.test(lower) || isMp3Buffer(raw)) {
     return { buffer: raw, mimeType: 'audio/mpeg', extension: 'mp3' };
   }
   const sampleRate = parseSampleRateFromMimeType(mimeType);
@@ -244,6 +255,70 @@ function extractAudioPart(response: GeminiTtsResponse): { base64: string; mimeTy
   return null;
 }
 
+export const CLOUD_TTS_MODEL = 'cloud-tts';
+
+/** Alibaba Qwen TTS voices; Gemini presets like Sulafat must never reach the cloud proxy. */
+const ALIBABA_TTS_VOICES = new Set(['cherry', 'serena', 'ethan', 'chelsie']);
+
+function cloudTtsVoice(voice: string): string | undefined {
+  const trimmed = voice.trim();
+  return ALIBABA_TTS_VOICES.has(trimmed.toLowerCase()) ? trimmed : undefined;
+}
+
+function extractCloudAudio(result: CloudGenerateResult): { base64: string; mimeType?: string } | null {
+  const record = result as Record<string, unknown>;
+  const mimeType =
+    typeof record.mimeType === 'string'
+      ? record.mimeType
+      : typeof record.mime_type === 'string'
+        ? record.mime_type
+        : typeof record.audioMimeType === 'string'
+          ? record.audioMimeType
+          : undefined;
+  const inline =
+    typeof record.audioBase64 === 'string'
+      ? record.audioBase64
+      : typeof record.audio === 'string'
+        ? record.audio
+        : typeof record.data === 'string'
+          ? record.data
+          : null;
+  if (inline && inline.trim()) {
+    const parsed = parseCloudBase64(inline);
+    return { base64: parsed.base64, mimeType: parsed.mimeType ?? mimeType };
+  }
+  const geminiPart = extractAudioPart(result as GeminiTtsResponse);
+  if (geminiPart) return geminiPart;
+  return null;
+}
+
+async function synthesizeCloudSpeech(
+  cloud: CloudGenerateBridge,
+  bookId: string | undefined,
+  text: string,
+  voice: string,
+): Promise<SynthesizedSpeech> {
+  const alibabaVoice = cloudTtsVoice(voice);
+  const result = await cloud.generate({
+    task: 'tts',
+    ...(bookId ? { bookId } : {}),
+    text,
+    ...(alibabaVoice ? { voice: alibabaVoice } : {}),
+  });
+  const audio = extractCloudAudio(result);
+  if (!audio) throw new Error('The cloud read-aloud voice returned no audio.');
+  const raw = Buffer.from(audio.base64, 'base64');
+  if (raw.byteLength === 0) throw new Error('The cloud read-aloud voice returned empty audio.');
+  const normalized = normalizeTtsAudio(raw, audio.mimeType);
+  return {
+    buffer: normalized.buffer,
+    mimeType: normalized.mimeType,
+    extension: normalized.extension,
+    model: CLOUD_TTS_MODEL,
+    voice,
+  };
+}
+
 export async function synthesizeGeminiSpeech(
   api: ApiConfig,
   options: {
@@ -255,10 +330,13 @@ export async function synthesizeGeminiSpeech(
     speed?: TtsSpeed;
     models?: readonly string[];
     signal?: AbortSignal;
+    cloud?: CloudGenerateBridge | null;
+    bookId?: string;
   },
 ): Promise<SynthesizedSpeech> {
+  const cloudActive = options.cloud?.isActivated() === true;
   const geminiKey = (api.geminiApiKey ?? '').trim();
-  if (!geminiKey) {
+  if (!cloudActive && !geminiKey) {
     throw new Error('No Google Gemini API key is configured. Ask Dad to add it in Settings → API & Endpoints.');
   }
 
@@ -268,6 +346,9 @@ export async function synthesizeGeminiSpeech(
   }
 
   const voice = (options.voice ?? api.ttsVoice ?? DEFAULT_TTS_VOICE).trim() || DEFAULT_TTS_VOICE;
+  if (cloudActive && options.cloud) {
+    return synthesizeCloudSpeech(options.cloud, options.bookId, text, voice);
+  }
   const tone: TtsTone = options.tone ?? api.ttsTone ?? DEFAULT_TTS_TONE;
   const speed: TtsSpeed = options.speed ?? api.ttsSpeed ?? DEFAULT_TTS_SPEED;
   const customDirection = (options.customDirection ?? api.ttsCustomDirection ?? '').trim();
@@ -355,7 +436,9 @@ export async function synthesizeBookPageTts(
     language: BookLanguage;
     signal?: AbortSignal;
   },
+  cloud?: CloudGenerateBridge | null,
 ): Promise<TtsSynthesizeResult> {
+  const cloudActive = cloud?.isActivated() === true;
   const voice = (api.ttsVoice ?? DEFAULT_TTS_VOICE).trim() || DEFAULT_TTS_VOICE;
   const tone: TtsTone = api.ttsTone ?? DEFAULT_TTS_TONE;
   const speed: TtsSpeed = api.ttsSpeed ?? DEFAULT_TTS_SPEED;
@@ -376,7 +459,7 @@ export async function synthesizeBookPageTts(
   }
 
   const geminiKey = (api.geminiApiKey ?? '').trim();
-  if (api.ttsProvider === 'system' || !geminiKey) {
+  if (api.ttsProvider === 'system' || (!cloudActive && !geminiKey)) {
     return {
       ok: false,
       audioUrl: null,
@@ -385,7 +468,7 @@ export async function synthesizeBookPageTts(
       voice,
       cached: false,
       fallbackToSystem: true,
-      message: !geminiKey
+      message: !cloudActive && !geminiKey
         ? 'No Gemini API key configured; using system voice.'
         : 'System voice selected.',
     };
@@ -396,7 +479,8 @@ export async function synthesizeBookPageTts(
   }
 
   // Check per-book local TTS cache across the routed TTS models (0 tokens on hit!).
-  for (const candidateModel of GEMINI_TTS_MODELS) {
+  const cacheModels: readonly string[] = cloudActive ? [CLOUD_TTS_MODEL] : GEMINI_TTS_MODELS;
+  for (const candidateModel of cacheModels) {
     const hash = ttsCacheHash({
       voice,
       tone,
@@ -433,6 +517,8 @@ export async function synthesizeBookPageTts(
       customDirection,
       speed,
       signal: req.signal,
+      cloud,
+      bookId: req.bookId,
     });
     const hash = ttsCacheHash({
       voice: result.voice,
@@ -455,6 +541,7 @@ export async function synthesizeBookPageTts(
       fallbackToSystem: false,
     };
   } catch (error) {
+    const friendly = isCloudTerminalError(error) ? formatCloudError(error) : null;
     return {
       ok: false,
       audioUrl: null,
@@ -463,7 +550,7 @@ export async function synthesizeBookPageTts(
       voice,
       cached: false,
       fallbackToSystem: true,
-      message: error instanceof Error ? error.message : String(error),
+      message: friendly ? friendly.message : error instanceof Error ? error.message : String(error),
       ...(errorDiagnosticDetail(error) ? { detail: errorDiagnosticDetail(error) } : {}),
     };
   }
@@ -478,6 +565,7 @@ export async function previewGeminiVoice(
     customDirection?: string;
     speed?: TtsSpeed;
     signal?: AbortSignal;
+    cloud?: CloudGenerateBridge | null;
   },
 ): Promise<TtsPreviewResult> {
   const voice = (options.voice ?? api.ttsVoice ?? DEFAULT_TTS_VOICE).trim() || DEFAULT_TTS_VOICE;
@@ -490,6 +578,7 @@ export async function previewGeminiVoice(
       customDirection: options.customDirection ?? api.ttsCustomDirection ?? '',
       speed: options.speed ?? api.ttsSpeed ?? DEFAULT_TTS_SPEED,
       signal: options.signal,
+      cloud: options.cloud,
     });
     const audioDataUrl = `data:${result.mimeType};base64,${result.buffer.toString('base64')}`;
     return {
@@ -501,13 +590,14 @@ export async function previewGeminiVoice(
       message: `Playing ${result.voice} via ${result.model}.`,
     };
   } catch (error) {
+    const friendly = isCloudTerminalError(error) ? formatCloudError(error) : null;
     return {
       ok: false,
       audioDataUrl: null,
       mimeType: null,
       model: null,
       voice,
-      message: error instanceof Error ? error.message : String(error),
+      message: friendly ? friendly.message : error instanceof Error ? error.message : String(error),
       ...(errorDiagnosticDetail(error) ? { detail: errorDiagnosticDetail(error) } : {}),
     };
   }

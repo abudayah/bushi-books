@@ -1,5 +1,6 @@
 import { app, dialog, ipcMain, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { GEMINI_FLASH_MODEL, MODEL_CATALOG } from '../shared/catalog';
 import { resolveStoryProvider } from '../shared/routing';
@@ -11,13 +12,25 @@ import {
   type IpcRequest,
   type IpcResponse,
 } from '../shared/ipc';
-import type { GeminiTestResult, GenerationProgress, Skill, UpdateStatus } from '../shared/types';
+import type {
+  CloudCachedConfigSummary,
+  GeminiTestResult,
+  GenerationProgress,
+  Skill,
+  UpdateStatus,
+} from '../shared/types';
 import { BookGenerator } from './ai/generator';
+import { normalizeVerifiedReferences } from './ai/prompts';
 import { chat, listModels, testGeminiConnection } from './ai/textClient';
 import { generateImage } from './ai/imageClient';
 import { previewGeminiVoice, synthesizeBookPageTts } from './ai/ttsClient';
 import { transcribeVoice } from './ai/voiceClient';
+import { CloudClient } from './cloud/cloudClient';
+import type { CachedCloudConfig } from './cloud/configCache';
+import type { SecretStorageAdapter } from './security/secrets';
 import { ConfigStore, toSafeConfig } from './store/configStore';
+import { CustomSkillsStore } from './store/customSkillsStore';
+import { compileLocalCustomSkill } from '../shared/customSkills';
 import { DiagnosticsStore } from './store/diagnosticsStore';
 import { LibraryStore, toSummary } from './store/libraryStore';
 import { ProfileStore } from './store/profileStore';
@@ -34,11 +47,13 @@ export interface Services {
   config: ConfigStore;
   profiles: ProfileStore;
   library: LibraryStore;
+  customSkills: CustomSkillsStore;
   state: StateStore;
   diagnostics: DiagnosticsStore;
   session: DadSession;
   generator: BookGenerator;
   updater: Updater;
+  cloud: CloudClient;
   window: () => BrowserWindow | null;
 }
 
@@ -51,6 +66,7 @@ export function createServices(
   const profiles = new ProfileStore(root);
   const library = new LibraryStore(root);
   library.purgeExpiredTrash();
+  const customSkills = new CustomSkillsStore(root);
   const state = new StateStore(root);
   let logsDir: string | undefined;
   try {
@@ -60,6 +76,19 @@ export function createServices(
   }
   const diagnostics = new DiagnosticsStore(root, config, logsDir);
   const session = new DadSession();
+  let appVersion: string | undefined;
+  try {
+    appVersion = app?.getVersion?.();
+  } catch {
+    appVersion = undefined;
+  }
+  const cloud = new CloudClient({
+    userDataDir: root,
+    appVersion,
+    os: process.platform,
+    secretAdapter: loadSafeStorage(),
+  });
+  kickCloudBackgroundSync(cloud);
   const send = (channel: string, payload: unknown) => {
     const win = window();
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -67,18 +96,54 @@ export function createServices(
   const generator = new BookGenerator({
     config,
     skills: (): Skill[] => loadSkills(skillsDir),
+    customSkills: () => customSkills.list(),
+    verifiedReferences: () => normalizeVerifiedReferences(cloud.getCachedConfig()?.config.verifiedReferences),
     library,
     profiles,
     state,
     diagnostics,
     emit: (progress: GenerationProgress) => send(PROGRESS_EVENT, progress),
+    cloud,
   });
   const updater = new Updater(
     (status: UpdateStatus) => send(UPDATE_EVENT, status),
     (source: string, error: unknown) => diagnostics.recordError(source, error),
     () => generator.hasActiveJobs(),
   );
-  return { root, skillsDir, config, profiles, library, state, diagnostics, session, generator, updater, window };
+  return { root, skillsDir, config, profiles, library, customSkills, state, diagnostics, session, generator, updater, cloud, window };
+}
+
+/** Offline at startup must never crash the app: config refresh and event upload stay best-effort. */
+function kickCloudBackgroundSync(cloud: CloudClient): void {
+  if (!cloud.isActivated()) return;
+  void cloud.syncConfig().catch(() => {});
+  void cloud.flushEvents().catch(() => {});
+}
+
+/** Loaded lazily so non-Electron environments (Vitest) never touch the electron module. */
+function loadSafeStorage(): SecretStorageAdapter | null {
+  if (!process.versions.electron) return null;
+  try {
+    const require = createRequire(process.execPath);
+    const loaded = require('electron') as { safeStorage?: SecretStorageAdapter };
+    if (loaded.safeStorage && typeof loaded.safeStorage.isEncryptionAvailable === 'function') {
+      return loaded.safeStorage;
+    }
+  } catch {
+    /* ignore outside the Electron main process */
+  }
+  return null;
+}
+
+function toCloudConfigSummary(cached: CachedCloudConfig | null): CloudCachedConfigSummary | null {
+  if (!cached) return null;
+  const version = cached.config.version;
+  return {
+    config: cached.config,
+    configVersion: typeof version === 'string' || typeof version === 'number' ? version : null,
+    quota: cached.quota,
+    updatedAt: cached.updatedAt,
+  };
 }
 
 /** Many failures return { ok:false } instead of throwing, so the payload has to be inspected too. */
@@ -131,7 +196,7 @@ function assertTrustedSender(event: IpcMainInvokeEvent | null | undefined, mainW
 }
 
 export function registerIpc(services: Services): void {
-  const { config, profiles, library, state, diagnostics, session, generator, updater } = services;
+  const { config, profiles, library, customSkills, state, diagnostics, session, generator, updater } = services;
 
   const handle = <K extends IpcChannel>(
     channel: K,
@@ -277,6 +342,25 @@ export function registerIpc(services: Services): void {
     return { ok, message, models, imageOk, imageMessage };
   });
 
+  handle('customSkills:list', () => customSkills.list());
+  handle('customSkills:save', (req) => {
+    if (!req?.skill || typeof req.skill.rawText !== 'string' || !req.skill.rawText.trim()) {
+      throw new Error('Write the skill in plain words first.');
+    }
+    return customSkills.save(req.skill);
+  });
+  handle('customSkills:remove', (req) => {
+    if (typeof req?.id !== 'string' || !req.id) throw new Error('Custom skill ID is required.');
+    customSkills.remove(req.id);
+    return { ok: true, message: 'Custom skill deleted.' };
+  });
+  handle('customSkills:compileLocal', (req) => {
+    if (typeof req?.rawText !== 'string' || !req.rawText.trim()) {
+      throw new Error('Write the skill in plain words first.');
+    }
+    return compileLocalCustomSkill(req.rawText);
+  });
+
   handle('library:list', (req) => library.summaries(req ?? {}));
   handle('library:get', (req) => library.get(req.id));
   handle('library:remove', (req) => {
@@ -334,12 +418,14 @@ export function registerIpc(services: Services): void {
     if (!word) throw new Error('Select a word first.');
     const currentConfig = config.load();
     const provider = resolveStoryProvider(currentConfig.api);
-    if (provider === 'gemini') {
-      if (!currentConfig.api.geminiApiKey) {
-        throw new Error('Dad needs to add the Google Gemini API key in Settings first.');
+    if (!services.cloud.isActivated()) {
+      if (provider === 'gemini') {
+        if (!currentConfig.api.geminiApiKey) {
+          throw new Error('Dad needs to add the Google Gemini API key in Settings first.');
+        }
+      } else if (!currentConfig.api.apiKey) {
+        throw new Error('Dad needs to add the reading API key in Settings first.');
       }
-    } else if (!currentConfig.api.apiKey) {
-      throw new Error('Dad needs to add the reading API key in Settings first.');
     }
     const model =
       provider === 'gemini'
@@ -359,7 +445,7 @@ export function registerIpc(services: Services): void {
           content: `Word: ${word}\nContext: ${req.context.slice(0, 500)}`,
         },
       ],
-      { maxTokens: 120, temperature: 0.2, provider, thinkingTask: 'word' },
+      { maxTokens: 120, temperature: 0.2, provider, thinkingTask: 'word', cloud: services.cloud, cloudTask: 'explain' },
     );
     return { word, explanation: answer.trim().slice(0, 500) };
   });
@@ -383,12 +469,17 @@ export function registerIpc(services: Services): void {
 
   handle('tts:synthesizePage', async (req) => {
     const currentConfig = config.load();
-    return synthesizeBookPageTts(currentConfig.api, library, {
-      bookId: req.bookId,
-      pageIndex: req.pageIndex,
-      text: req.text,
-      language: req.language,
-    });
+    return synthesizeBookPageTts(
+      currentConfig.api,
+      library,
+      {
+        bookId: req.bookId,
+        pageIndex: req.pageIndex,
+        text: req.text,
+        language: req.language,
+      },
+      services.cloud,
+    );
   });
 
   handle('tts:previewVoice', async (req) => {
@@ -407,6 +498,7 @@ export function registerIpc(services: Services): void {
       tone: effectiveApi.ttsTone,
       customDirection: effectiveApi.ttsCustomDirection,
       speed: effectiveApi.ttsSpeed,
+      cloud: services.cloud,
     });
   });
 
@@ -466,6 +558,49 @@ export function registerIpc(services: Services): void {
     const payload = diagnostics.exportPayload({ appVersion: app.getVersion(), platform: process.platform });
     writeFileSync(destination, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
     return { ok: true, filePath: destination, cancelled: false, message: 'Diagnostics saved.' };
+  });
+
+  const { cloud } = services;
+
+  handle('cloud:getStatus', () => cloud.getStatus());
+  handle('cloud:activate', async (req) => {
+    if (!req || typeof req.apiBaseUrl !== 'string' || typeof req.code !== 'string') {
+      throw new Error('Enter the cloud server address and an activation code.');
+    }
+    const status = await cloud.activate({
+      apiBaseUrl: req.apiBaseUrl,
+      code: req.code,
+      ...(typeof req.label === 'string' && req.label.trim() ? { label: req.label.trim() } : {}),
+    });
+    kickCloudBackgroundSync(cloud);
+    return status;
+  });
+  handle('cloud:deactivate', () => {
+    cloud.deactivate();
+    return cloud.getStatus();
+  });
+  handle('cloud:syncConfig', async () => {
+    if (!cloud.isActivated()) return null;
+    return toCloudConfigSummary(await cloud.syncConfig());
+  });
+  handle('cloud:getCachedConfig', () => toCloudConfigSummary(cloud.getCachedConfig()));
+  handle('cloud:compileSkill', (req) => {
+    if (typeof req?.rawText !== 'string' || !req.rawText.trim()) {
+      throw new Error('Paste the skill text to compile.');
+    }
+    return cloud.compileSkill(req.rawText);
+  });
+  handle('cloud:enqueueEvent', (req) => {
+    if (!req || typeof req.type !== 'string' || !req.type.trim()) {
+      throw new Error('An event type is required.');
+    }
+    // 'kids' is a UI workspace, not an installation mode: let the client default to the activation mode.
+    const mode = req.mode === 'teacher' || req.mode === 'family' ? req.mode : undefined;
+    cloud.enqueueEvent({
+      type: req.type,
+      ...(mode ? { mode } : {}),
+      ...(req.payload && typeof req.payload === 'object' ? { payload: req.payload } : {}),
+    });
   });
 }
 

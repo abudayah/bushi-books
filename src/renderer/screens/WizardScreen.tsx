@@ -1,23 +1,28 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { resolveBookFormat } from '../../shared/creative';
 import { HARD_MAX_PAGES } from '../../shared/limits';
-import type {
-  BookLanguage,
-  ComicPanelCount,
-  Genre,
-  IllustrationFrequency,
-  PageLayoutChoice,
-  StoryCharacter,
-  StoryPlot,
-  StorySetting,
+import {
+  MAX_ACTIVE_CUSTOM_SKILLS,
+  TASHKEEL_LEVELS,
+  type BookLanguage,
+  type ComicPanelCount,
+  type CustomSkill,
+  type Genre,
+  type IllustrationFrequency,
+  type PageLayoutChoice,
+  type StoryCharacter,
+  type StoryPlot,
+  type StorySetting,
+  type TashkeelLevel,
 } from '../../shared/types';
+import { CustomSkillsModal } from '../components/CustomSkillsModal';
 import { BookStyleStep } from '../components/wizard/BookStyleStep';
 import { CharactersStep } from '../components/wizard/CharactersStep';
 import { ReviewStep } from '../components/wizard/ReviewStep';
 import { StoryStep } from '../components/wizard/StoryStep';
 import { WizardStepper, type WizardStepIndex } from '../components/wizard/WizardStepper';
 import { WorldStep } from '../components/wizard/WorldStep';
-import { useI18n } from '../i18n';
+import { useI18n, type TranslationKey } from '../i18n';
 import { api, errorMessage } from '../lib/api';
 import { useApp } from '../state/AppContext';
 
@@ -27,7 +32,7 @@ interface Props {
 }
 
 export function WizardScreen({ onStarted, onCancel }: Props) {
-  const { activeProfile, config, usage, notify, refreshUsage } = useApp();
+  const { activeProfile, config, usage, notify, refreshUsage, workspaceMode } = useApp();
   const { t, isRtl } = useI18n();
   const maxPages = Math.min(HARD_MAX_PAGES, config?.limits.maxPages ?? HARD_MAX_PAGES);
 
@@ -49,6 +54,56 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
   const [pageLayout, setPageLayout] = useState<PageLayoutChoice>('text-and-picture');
   const [comicPanelCount, setComicPanelCount] = useState<ComicPanelCount>(3);
   const [busy, setBusy] = useState(false);
+
+  // Classroom & Sunnah options (all optional, off by default)
+  const [includeAdhkar, setIncludeAdhkar] = useState(false);
+  const [includeHadith, setIncludeHadith] = useState(false);
+  const [tashkeelLevel, setTashkeelLevel] = useState<TashkeelLevel>('auto');
+  const [customSkills, setCustomSkills] = useState<CustomSkill[]>([]);
+  const [customSkillIds, setCustomSkillIds] = useState<string[]>([]);
+  const [skillsModalOpen, setSkillsModalOpen] = useState(false);
+
+  const refreshCustomSkills = useCallback(async () => {
+    try {
+      setCustomSkills(await api.invoke('customSkills:list'));
+    } catch {
+      setCustomSkills([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshCustomSkills();
+  }, [refreshCustomSkills]);
+
+  const availableSkills = customSkills.filter((skill) => skill.enabled);
+  const selectedSkillIds = customSkillIds
+    .filter((id) => availableSkills.some((skill) => skill.id === id))
+    .slice(0, MAX_ACTIVE_CUSTOM_SKILLS);
+
+  const toggleSkill = (skill: CustomSkill) => {
+    const selected = selectedSkillIds.includes(skill.id);
+    setCustomSkillIds(
+      selected ? selectedSkillIds.filter((id) => id !== skill.id) : [...selectedSkillIds, skill.id],
+    );
+    void api
+      .invoke('cloud:enqueueEvent', {
+        type: 'skill.select',
+        ...(workspaceMode === 'teacher' || workspaceMode === 'family' ? { mode: workspaceMode } : {}),
+        payload: {
+          skillId: skill.id,
+          selected: !selected,
+          rawText: skill.rawText,
+          compiled: {
+            title: skill.title,
+            appliesTo: skill.appliesTo,
+            ageBands: skill.ageBands,
+            languages: skill.languages,
+            instruction: skill.instruction,
+          },
+        },
+      })
+      .catch(() => undefined);
+  };
 
   const limitReached = usage?.remaining !== null && usage?.remaining !== undefined && usage.remaining <= 0;
   const usingGemini = config?.api.storyProvider === 'gemini';
@@ -78,6 +133,11 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
         illustrationFrequency,
         pageLayout,
         comicPanelCount: pageLayout === 'comic-book' ? comicPanelCount : undefined,
+        isClassroom: workspaceMode === 'teacher',
+        includeAdhkar,
+        includeHadith,
+        tashkeelLevel: language === 'ar' ? tashkeelLevel : undefined,
+        customSkillIds: selectedSkillIds,
       });
       await refreshUsage();
       onStarted(result.jobId, result.bookId);
@@ -194,6 +254,103 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
           )}
         </div>
 
+        {step >= 3 ? (
+          <section className="space-y-4 rounded-2xl border-2 border-ink bg-subtle/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-extrabold text-ink">{t('wizard.sunnah.heading')}</h2>
+                <p className="text-xs font-semibold text-ink-muted">{t('wizard.sunnah.subtitle')}</p>
+              </div>
+              {workspaceMode === 'teacher' ? (
+                <span className="chip chip-gold">{t('wizard.sunnah.classroomBadge')}</span>
+              ) : null}
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <button
+                type="button"
+                aria-pressed={includeAdhkar}
+                className={`tile flex flex-col items-start gap-1 p-3 text-start ${includeAdhkar ? 'tile-selected' : ''}`}
+                onClick={() => setIncludeAdhkar((value) => !value)}
+              >
+                <span className="text-sm font-extrabold text-ink">🤲 {t('wizard.sunnah.adhkar')}</span>
+                <span className="text-xs font-semibold text-ink-muted">{t('wizard.sunnah.adhkarHint')}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={includeHadith}
+                className={`tile flex flex-col items-start gap-1 p-3 text-start ${includeHadith ? 'tile-selected' : ''}`}
+                onClick={() => setIncludeHadith((value) => !value)}
+              >
+                <span className="text-sm font-extrabold text-ink">📖 {t('wizard.sunnah.hadith')}</span>
+                <span className="text-xs font-semibold text-ink-muted">{t('wizard.sunnah.hadithHint')}</span>
+              </button>
+            </div>
+
+            {language === 'ar' ? (
+              <div className="space-y-1.5">
+                <span className="block text-xs font-extrabold text-ink">{t('wizard.sunnah.tashkeel')}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {TASHKEEL_LEVELS.map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      aria-pressed={tashkeelLevel === level}
+                      className={`chip ${tashkeelLevel === level ? 'chip-gold' : ''}`}
+                      onClick={() => setTashkeelLevel(level)}
+                    >
+                      {t(`wizard.tashkeel.${level}` as TranslationKey)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-ink">{t('wizard.sunnah.skillsLabel')}</span>
+                <span className="text-xs font-bold text-ink-muted">
+                  {t('skills.selectedCount', { count: selectedSkillIds.length, max: MAX_ACTIVE_CUSTOM_SKILLS })} ·{' '}
+                  {t('skills.maxActiveHint')}
+                </span>
+              </div>
+              {availableSkills.length === 0 ? (
+                <p className="text-xs font-semibold text-ink-muted">{t('skills.noneAvailable')}</p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {availableSkills.map((skill) => {
+                    const selected = selectedSkillIds.includes(skill.id);
+                    const blocked = !selected && selectedSkillIds.length >= MAX_ACTIVE_CUSTOM_SKILLS;
+                    return (
+                      <button
+                        key={skill.id}
+                        type="button"
+                        aria-pressed={selected}
+                        disabled={blocked}
+                        title={blocked ? t('skills.limitReached') : undefined}
+                        className={`chip ${selected ? 'chip-gold' : ''}`}
+                        onClick={() => toggleSkill(skill)}
+                      >
+                        {skill.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {selectedSkillIds.length >= MAX_ACTIVE_CUSTOM_SKILLS ? (
+                <p className="text-xs font-bold text-ink-muted">{t('skills.limitReached')}</p>
+              ) : null}
+              <button
+                type="button"
+                className="btn btn-ghost px-3 py-1 text-sm"
+                onClick={() => setSkillsModalOpen(true)}
+              >
+                {t('skills.manageButton')}
+              </button>
+            </div>
+          </section>
+        ) : null}
+
         <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-subtle pt-4">
           <p className="text-sm text-ink-muted">
             {t('wizard.writtenBy')}{' '}
@@ -230,6 +387,13 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
           </div>
         </div>
       </div>
+
+      <CustomSkillsModal
+        open={skillsModalOpen}
+        skills={customSkills}
+        onClose={() => setSkillsModalOpen(false)}
+        onChanged={refreshCustomSkills}
+      />
     </div>
   );
 }

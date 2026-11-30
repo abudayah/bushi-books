@@ -7,7 +7,16 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { AppInfo, AppTheme, DailyUsage, Profile, SafeConfig, UiLanguage } from '../../shared/types';
+import type {
+  AppInfo,
+  AppTheme,
+  AppWorkspaceMode,
+  CloudStatus,
+  DailyUsage,
+  Profile,
+  SafeConfig,
+  UiLanguage,
+} from '../../shared/types';
 import { api, errorMessage } from '../lib/api';
 
 export interface Toast {
@@ -24,6 +33,10 @@ interface AppState {
   config: SafeConfig | null;
   info: AppInfo | null;
   usage: DailyUsage | null;
+  cloudStatus: CloudStatus | null;
+  workspaceMode: AppWorkspaceMode;
+  localDevBypass: boolean;
+  libraryClassroomOnly: boolean;
   toasts: Toast[];
   dadToken: string | null;
   setDadToken: (token: string | null) => void;
@@ -31,6 +44,10 @@ interface AppState {
   refreshProfiles: () => Promise<void>;
   refreshConfig: () => Promise<void>;
   refreshUsage: () => Promise<void>;
+  refreshCloudStatus: () => Promise<CloudStatus | null>;
+  setWorkspaceMode: (mode: AppWorkspaceMode) => void;
+  setLocalDevBypass: (bypass: boolean) => void;
+  setLibraryClassroomOnly: (only: boolean) => void;
   setActiveProfile: (id: string | null) => Promise<void>;
   setPreferences: (patch: { theme?: AppTheme; uiLanguage?: UiLanguage }) => Promise<void>;
   notify: (text: string, tone?: Toast['tone']) => void;
@@ -46,6 +63,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [config, setConfig] = useState<SafeConfig | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [usage, setUsage] = useState<DailyUsage | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<CloudStatus | null>(null);
+  const [workspaceMode, setWorkspaceModeState] = useState<AppWorkspaceMode>('family');
+  const [localDevBypass, setLocalDevBypass] = useState(false);
+  const [libraryClassroomOnly, setLibraryClassroomOnly] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [dadToken, setDadToken] = useState<string | null>(null);
 
@@ -80,6 +101,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUsage(await api.invoke('usage:today'));
   }, []);
 
+  const refreshCloudStatus = useCallback(async (): Promise<CloudStatus | null> => {
+    try {
+      const status = await api.invoke('cloud:getStatus');
+      setCloudStatus(status);
+      return status;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const setWorkspaceMode = useCallback(
+    (mode: AppWorkspaceMode) => {
+      setWorkspaceModeState(mode);
+      if (cloudStatus?.activated) {
+        void api.invoke('cloud:enqueueEvent', { type: 'mode.selected', mode }).catch(() => undefined);
+      }
+    },
+    [cloudStatus?.activated],
+  );
+
   const setActiveProfile = useCallback(
     async (id: string | null) => {
       await api.invoke('profiles:setActive', { id });
@@ -109,12 +150,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let alive = true;
     void (async () => {
       try {
-        const [list, active, cfg, appInfo, today] = await Promise.all([
+        const [list, active, cfg, appInfo, today, cloud] = await Promise.all([
           api.invoke('profiles:list'),
           api.invoke('profiles:active'),
           api.invoke('config:get'),
           api.invoke('app:info'),
           api.invoke('usage:today'),
+          api.invoke('cloud:getStatus').catch(() => null),
         ]);
         if (!alive) return;
         setProfiles(list);
@@ -122,6 +164,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setConfig(cfg);
         setInfo(appInfo);
         setUsage(today);
+        setCloudStatus(cloud);
+        if (cloud?.activated && cloud.mode === 'teacher') {
+          setWorkspaceModeState('teacher');
+        } else if (cloud?.activated && cloud.mode === 'family') {
+          setWorkspaceModeState('family');
+        }
       } catch (error) {
         notify(errorMessage(error), 'bad');
       } finally {
@@ -142,6 +190,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       config,
       info,
       usage,
+      cloudStatus,
+      workspaceMode,
+      localDevBypass,
+      libraryClassroomOnly,
       toasts,
       dadToken,
       setDadToken,
@@ -149,6 +201,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshProfiles,
       refreshConfig,
       refreshUsage,
+      refreshCloudStatus,
+      setWorkspaceMode,
+      setLocalDevBypass,
+      setLibraryClassroomOnly,
       setActiveProfile,
       setPreferences,
       notify,
@@ -161,12 +217,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       config,
       info,
       usage,
+      cloudStatus,
+      workspaceMode,
+      localDevBypass,
+      libraryClassroomOnly,
       toasts,
       dadToken,
       lockDad,
       refreshProfiles,
       refreshConfig,
       refreshUsage,
+      refreshCloudStatus,
+      setWorkspaceMode,
       setActiveProfile,
       setPreferences,
       notify,

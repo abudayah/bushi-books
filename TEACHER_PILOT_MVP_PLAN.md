@@ -1,393 +1,285 @@
-# Bushi Books Teacher Pilot MVP Plan
+# Bushi Books v2 — Family & Teacher Pilot MVP Plan
 
 **Status:** Ready for implementation  
-**Target:** Two trusted teachers  
-**Purpose:** Add a small teacher experience to Bushi Books that can be tested in real classrooms without building a school platform.
+**Initial Target:** Two trusted teachers (with Family Mode + Teacher Mode unified in one app)  
+**Cloud Region:** AWS Frankfurt (`eu-central-1`) — AWS Amplify Gen 2  
+**Purpose:** Evolve Bushi Books into a durable, server-managed app with **Family Mode** and **Teacher Mode**, AI-compiled custom skills, verified Kitab & Sunnah story toggles, and a minimal owner-only Amplify Admin console—without building a heavy school platform.
+
+---
 
 ## 1. Product goal
 
-Let a teacher prepare an illustrated story around a learning goal, save it in a classroom-ready library, and present it to children on a screen or through read-aloud audio.
+Ship **one unified Bushi Books desktop app** that serves both homes and classrooms cleanly:
 
-Keep the existing kid-created-story experience. A teacher can switch between:
+- **Family Mode:** Parents manage kid profiles, values/Adhkar toggles, and custom family skills; children create and read illustrated stories.
+- **Teacher Mode:** Teachers prepare illustrated stories around a learning goal, save them in a classroom-ready library, and present them full-screen or with read-aloud audio—while still keeping Kids Mode available for students.
 
-- **Teacher Mode:** The teacher prepares stories and controls the learning focus.
-- **Kids Mode:** Children continue using the familiar Bushi Books creation experience.
+Teachers and parents never touch API keys, model IDs, raw prompt files, or developer settings. All "Under the Hood" configuration (models, routing, provider secrets, limits, built-in skills, and curated Adhkar/Hadith packs) moves to a lightweight serverless backend managed through a tiny **owner-only AWS Amplify Admin app**.
 
-The pilot should feel simple to a non-technical teacher. They should not need to manage API keys, developer settings, files, or technical configuration.
+---
 
 ## 2. MVP boundaries
 
 ### Included
 
-- A pilot activation code for each of the two invited teachers.
-- A basic teacher profile associated with that activation.
-- Teacher Mode alongside the existing Kids Mode.
-- A small set of teacher-friendly story and learning controls.
-- Save, reopen, and present classroom books.
-- Reuse the existing full-screen reader and read-aloud/TTS capability wherever possible.
-- Teacher-created and edited skill presets, with changes recorded for review.
-- A server-enforced limit of **10 new book generations per teacher per UTC day**.
-- Automatic, privacy-conscious usage and error telemetry.
-- Debug logging always enabled in the pilot build.
-- Dad/Superadmin UI hidden in the teacher pilot build.
-- A short Arabic-only PDF teacher guide included with the pilot release.
+- **One unified Electron binary** supporting **Family Mode**, **Teacher Mode**, and the existing **Kids creation experience** (no separate pilot vs. normal builds to maintain).
+- **One-time activation codes** issued by the owner (each bound to one installation, tagged as `teacher` or `family`, revocable anytime).
+- **Lightweight AWS Amplify Gen 2 backend + tiny Owner Admin UI** (`*.amplifyapp.com`, no custom domain required) deployed in **Frankfurt (`eu-central-1`)**.
+- **Server-managed "Under the Hood" (`GET /config`):** model routing, Alibaba API key/endpoints, built-in skills, curated Kitab & Sunnah pack, and per-installation quotas—cached locally in Electron `userData` for durability and offline fallback.
+- **AI-compiled custom skills:** Teachers and parents type plain text; a fast server-side LLM call automatically generates a title, scope (`outline` / `story` / `cover`), age bands, language, and concise instruction.
+- **Approved research logging of custom skills:** Teacher-created and edited custom skills (raw text, compiled structure, versions, and usage) are emitted to server logs/storage so the owner can study and learn from real classroom needs (teacher consent obtained).
+- **Simple story toggles & verified Kitab & Sunnah pack:** Toggles for daily Adhkar/Duas (e.g., دعاء ركوب السيارة، دعاء السفر، دعاء الطعام) and gentle Sahih Hadiths, backed by a curated, verbatim-verified server pack.
+- **Server-enforced daily generation limit** (default **10 new books per UTC day** per teacher, adjustable live per installation in the Admin UI).
+- **Automatic usage, token/cost, skill, and redacted error telemetry** with local offline retry queue.
+- **Reuse existing local library, full-screen reader, read-aloud/TTS, and offline PDF export.**
+- **Short Arabic-only PDF teacher guide** (3–5 pages) bundled with the release.
 
 ### Explicitly out of scope
 
-Do not build any of the following for this pilot:
+Do not build any of the following for this MVP:
 
 - School, district, or multi-school management.
-- Class rosters, student accounts, student logins, or student profiles beyond the existing local kid profiles.
-- Billing, subscriptions, payments, or self-service teacher registration.
-- A teacher web portal or full analytics dashboard.
-- Cloud storage or cross-device book synchronization.
-- A general-purpose role and permissions system.
-- A visual prompt editor or raw system-prompt/steering-file editor.
-- A new story reader, audio player, or TTS engine if the current ones can be reused.
-- A complex feature-flag platform.
-- Automatic remote updating of the PDF guide.
+- Class rosters, student accounts, student logins, or cloud book sync across devices.
+- Billing, subscriptions, payments, or self-service registration.
+- A teacher-facing or parent-facing web portal (the Amplify web UI is **owner-only**).
+- A raw `SKILL.md` or system-prompt editor for teachers/parents.
+- Live ungraded external MCP calls (e.g., raw Shamela) in the client-side generation critical path.
+- A new story reader, audio player, or TTS engine when the current ones can be reused.
+- Custom domain setup or multi-region active-active infrastructure.
 
-The goal is to learn from two real teachers, not to prepare for every future school use case.
+---
 
 ## 3. Main user experience
 
-### 3.1 First launch and activation
+### 3.1 First launch & activation (One binary)
 
-1. The teacher opens the pilot build.
-2. The app asks for the activation code supplied by the pilot owner.
-3. The app activates the installation and displays a short welcome screen.
-4. The teacher enters a display name for their local teacher profile.
-5. The app opens to a simple mode choice or home screen with **Teacher Mode** and **Kids Mode**.
+1. User opens Bushi Books.
+2. On a fresh managed install, the app asks for an **activation code** supplied by the owner.
+3. The app redeems the code via `POST /activate`, stores the revocable installation credential in Electron `safeStorage` (main process only), and pulls the initial server config (`GET /config`).
+4. Activation configures the installation's default workspace (**Teacher Mode** or **Family Mode**) and whether local Dad/API settings are hidden (always hidden for managed installs).
+5. The user enters a simple display name (e.g., teacher name or family name) and lands directly in the app.
 
-There is no username/password flow and no teacher self-registration. Each activation code is issued manually, can be used once, and is associated with one teacher installation. The owner can revoke an installation and issue a replacement code when necessary.
+*Note:* Owner/developer local mode can remain available via a dev/owner activation path without maintaining a second Electron build.
 
-### 3.2 Teacher Mode
+### 3.2 Family Mode vs. Teacher Mode
 
-Keep the teacher home screen focused on two actions:
+Both modes share 90% of the same UI and generation engine:
 
-- **Create a classroom story**
-- **My classroom books**
+- **Teacher Mode Home:** Two primary actions—**Create a classroom story** and **My classroom books**—plus a one-click switch to **Kids Mode** for students.
+- **Family Mode Home:** Familiar kid profile switcher, **Create a story**, **Library**, and a parent-gated **Family Controls** screen (toggles, custom skills, limits view—no API keys or developer settings).
 
-The story form should expose a small number of understandable controls, not technical prompt settings:
+#### Story creation controls (Teacher & Parent friendly)
+
+Keep controls simple with sensible defaults so a story can be created in seconds:
 
 | Control | MVP behaviour |
 | --- | --- |
-| Learning skill | Choose one or more built-in teaching skills, or a saved teacher skill preset |
+| Learning skill / Custom skills | Pick built-in teaching focuses and/or up to **3** saved custom skills |
 | Learning goal | Short optional description of what children should learn or practise |
-| Reading level | Select a target age or simple reading level |
-| Language | Reuse the existing English and Arabic support |
-| Length and format | Reuse the existing supported book formats and page limits |
-| Characters | Optional character names and simple roles |
-| Setting and plot | Optional choices or short descriptions to guide the story |
-| Illustrations | Simple preset for illustration frequency/layout, only where supported by the current generator |
+| Story toggles (Values & Adhkar) | Simple switches: *Include daily Adhkar/Duas*, *Include a Sahih Hadith/lesson*, *Arabic Tashkeel level* |
+| Reading level / Age | Target age (1–12) mapping to existing age bands |
+| Language & Format | Existing English/Arabic (`en`/`ar`) and `Chapter Book` / `Graphic Novel` |
+| Length | Existing page limits (4–25 pages) |
+| Characters & Premise | Optional character names, roles, and 1–2 sentence idea |
 
-Use sensible defaults so a teacher can create a useful story without filling every field. Avoid adding advanced controls that make the creation form feel like a technical tool.
+Generated classroom books are saved in the existing local library with a clear **Classroom** badge so they are easy to filter and present offline.
 
-A generated classroom book should be saved in the existing local book library and clearly identifiable as a teacher-created/classroom book. Do not create a separate cloud book library.
+### 3.3 AI-compiled custom skills (Teachers & Parents)
 
-### 3.3 Kids Mode
+Teachers and parents should never write YAML or prompt engineering rules:
 
-Keep the existing kid creation flow, local profiles, bookshelf, reader, and PDF export working.
+1. User clicks **Add Skill** and types plain text (e.g., *"Remind kids to say Bismillah before eating and Alhamdulillah after, gently without being preachy"* or *"Practice Arabic letter ب words for 5-year-olds"*).
+2. The app calls `POST /skills/compile` on the backend. A single fast, low-cost model call (e.g., `qwen3.8-flash` with structured JSON output) returns:
+   - `title`: short, friendly title (Arabic or English matching user input)
+   - `appliesTo`: one or more of `outline`, `story`, `cover`
+   - `ageBands`: subset of `1-3`, `4-6`, `7-9`, `10-12` (or `all`)
+   - `languages`: `ar`, `en`, or both
+   - `instruction`: tightened, token-efficient rule (**capped at ≤150 tokens**)
+   - `safetyCheck`: flags potential student PII or conflicts with core Muslim kids guardrails
+3. The UI shows the compiled title and tags as simple **editable chips** (e.g., `Story` · `Ages 4–6` · `Arabic`) with a lightweight icon/color badge—never raw prompt syntax.
+4. Users can edit, toggle on/off, reuse, or delete their custom skills anytime.
 
-In the teacher pilot build, Kids Mode uses the same activated installation and server-side AI service as Teacher Mode. All new book generations therefore count toward that teacher's daily allowance. Children do not need activation codes or separate accounts.
+**Prompt-cache & token-efficiency guardrails:**
+- Preserve deterministic prefix caching (as in `src/main/skills.ts`): always inject **built-in core guardrails and built-in skills first** in deterministic order, and append **user custom skills last**.
+- Cap active custom skills per book generation to **max 3** to protect story coherence and token cost.
+- Only inject a custom skill into cover generation when `appliesTo` includes `cover`.
 
-The normal non-pilot build should retain its current Dad settings and local API configuration. The teacher pilot build should not expose those settings.
+**Approved teacher skill logging:**
+- Every create, edit, delete, and selection of a custom skill emits a versioned snapshot (original user text, AI-compiled fields, user chip edits, and usage counts) to the backend so the owner can study how teachers shape learning goals and promote the best patterns into built-in skills.
+- Remind teachers in the UI not to include student names or personal student data in skill text.
 
-### 3.4 Skills teachers can control
+### 3.4 General toggles & verified Kitab & Sunnah (الكتاب والسنة)
 
-Use the existing bundled skills as the foundation. Do not let teachers edit raw SKILL.md files or internal steering instructions.
+Parents and teachers can flip simple switches without writing custom skills:
 
-For the MVP:
+- **Include authentic daily Adhkar & Duas** (e.g., دعاء ركوب السيارة/الدابة، دعاء السفر، دعاء الطعام، دعاء النوم، دعاء دخول المنزل...)
+- **Include a gentle Sahih Hadith / Prophetic lesson**
+- **Arabic Tashkeel level** (auto by age / full / light)
 
-1. Present a curated set of teacher-friendly skills or learning focuses.
-2. Let a teacher combine these with the story's learning goal and reading level.
-3. Let the teacher save the selected settings and short custom instruction as a named **My Skill** preset.
-4. Let the teacher edit, reuse, and delete their own presets.
-5. Apply the selected preset when building the story-generation prompt, while keeping the existing safety and quality instructions in control.
+**Why curated server pack first (Tier 1) instead of live Shamela MCP:**
+- **Religious accuracy (الأمانة العلمية):** Raw Shamela (المكتبة الشاملة) mixes Sahih, Da'if, and Mawdu' narrations plus commentary. Letting an LLM search it live risks quoting weak narrations or altering wording.
+- **Speed & durability:** Zero external MCP latency, zero third-party outage risk, tiny token cost, and works with cached offline fallback.
 
-Examples of teacher-facing focuses include vocabulary, reading comprehension, sequencing, kindness and values, asking questions, repetition, and discussion prompts. Start with a small useful set rather than a large catalogue.
+**Tier 1 Implementation (MVP):**
+- Maintain a versioned **Verified Kitab & Sunnah JSON pack** on the server (editable in the Amplify Admin UI, delivered via `GET /config`, cached locally).
+- Start with ~30–50 daily kids' Adhkar/Duas (*حصن المسلم*) and ~30–50 short, kid-friendly **Sahih Hadiths** (الصحيحين / الأربعين النووية), each entry containing:
+  - `id`, `category` (`dua` | `hadith`), `tags` (`travel`, `car`, `food`, `bedtime`, `kindness`, `honesty`, `parents`, ...)
+  - `arabic` (exact verified text with *tashkeel*)
+  - `english` (accurate kid-friendly translation)
+  - `source` (e.g., *رواه البخاري*، *رواه مسلم*، *حصن المسلم*)
+  - `ageBands`
+- When a toggle is ON, the backend matches the story's premise/genre/tags to 1–2 relevant entries and instructs the model to **quote the exact verbatim text without changing a single word** and include the short source citation.
 
-Record a version/snapshot of a teacher preset when it is created or changed so the pilot owner can understand what teachers are trying to teach. Tell teachers not to enter student names or other personal student information in custom skill instructions.
+**Tier 2 (Optional future enhancement, post-pilot):**
+- If teachers later request rare topics outside the curated pack, add an optional **server-side** lookup against a **graded** Hadith API/MCP (e.g., Dorar / الموسوعة الحديثية) hard-filtered to `صحيح` / `حسن` only—never raw ungraded MCP calls from the Electron client.
 
-Do not build a raw steering-file editor. Internal prompts and bundled skills remain application-managed.
+---
 
 ## 4. Classroom presentation
 
-Reuse the current reader and full-screen reading mode.
+Reuse the existing full-screen reader and read-aloud/TTS capability:
 
-The presentation experience should provide:
+- Distraction-free full-screen view with large, readable text and illustrations (LTR & RTL).
+- Simple previous/next controls and keyboard navigation.
+- Visible play/pause read-aloud/TTS control when available.
+- Clear exit back to the classroom library.
+- Reopen and present any saved book **100% offline**.
 
-- A clear, distraction-free full-screen view.
-- Large, readable story text and illustrations.
-- Simple previous/next page controls and keyboard navigation where already supported.
-- A visible play/pause control for the existing read-aloud capability, when available.
-- A clear way to exit presentation and return to the teacher's books.
+---
 
-A teacher should be able to open a saved book and present it without going through the generation flow again. Screen presentation and loudspeaker read-aloud are the primary classroom use cases. Do not add slides, classroom casting protocols, or a new audio subsystem for the pilot.
+## 5. Server architecture & AWS Amplify Gen 2 Admin App
 
-## 5. Simple pilot service and API-key security
+Deploy **one AWS Amplify Gen 2 project** in **Frankfurt (`eu-central-1`)**—close to Jordan/Middle East with Tier-1 AWS service parity, strong DE-CIX peering, and EU geographic separation.
 
-The current app is local-first and uses an Alibaba Token Plan key configured in Dad Settings. That approach is not suitable for distributing a teacher build: a provider key embedded in an Electron app or shipped to a teacher can be extracted.
+### 5.1 Why one Amplify Gen 2 project
+- **Zero domain setup:** Instant HTTPS on `*.amplifyapp.com` for the owner-only Admin UI.
+- **Single deployable stack:** Cognito (owner-only admin login) + DynamoDB (installations, quotas, telemetry, skills, config) + Lambda HTTP endpoints (AI proxy, config, activation, skill compiler) + Amplify Hosting.
+- **Secrets stay server-side:** Alibaba Token Plan API key stored in AWS Secrets Manager / SSM Parameter Store—never shipped in Electron or committed to git.
 
-For the pilot, add **one small HTTPS backend service** that does only three jobs:
+### 5.2 Owner-only Admin UI ("Under the Hood" moved to server)
 
-1. Activate and identify the two pilot teacher installations.
-2. Proxy approved AI generation requests to Alibaba using a provider key stored on the server.
-3. Record usage and telemetry, and enforce the daily book limit.
+Keep the Amplify Admin app strictly **owner-only** and minimal—**4 tabs, 1 page**:
 
-Use the simplest maintainable hosting and storage option already available to the project owner. Prefer one small service and one managed data store. Do not introduce a separate microservice for each concern.
+1. **Installations & Limits:** Generate/revoke activation codes, choose mode (`teacher` / `family`), override daily book/image/TTS limits per installation, see last active timestamp & app version.
+2. **Usage & Tokens:** Per-installation books generated (today & total), success vs. failure counts, token usage & estimated cost by model, presentation/TTS counts, and teacher custom skill log viewer + JSON/CSV export.
+3. **Models & Routing:** Update Alibaba endpoint/key reference and live task routing (`outline`, `story`, `cover`, `pages`, `tts`, `skillCompile`) without shipping a new Electron build.
+4. **Built-in Skills & Curated Pack:** Edit built-in `SKILL.md` rules and add/edit entries in the Verified Kitab & Sunnah pack; publishing bumps `configVersion`.
 
-### 5.1 Activation
+### 5.3 Minimal Backend API surface
 
-- The owner creates two unique, random activation codes outside the public app.
-- Store only a hash of each activation code on the service.
-- A code can be used once and binds to one installation.
-- Activation returns a teacher identity and a revocable, installation-scoped credential.
-- Store the credential using Electron's operating-system secure storage (safeStorage) from the main process. Do not expose it to renderer code.
-- The service must support revoking a teacher installation.
+| Endpoint | Auth | Purpose |
+| --- | --- | --- |
+| `POST /activate` | One-time code | Redeem code, bind installation, return revocable token + mode |
+| `GET /config` | Installation token | Return versioned (ETag) model hints, built-in skills, curated Adhkar/Hadith pack, and current quota |
+| `POST /generate` | Installation token | Authorize, enforce daily quota, inject server-side routing/secrets, proxy to Alibaba, log token usage |
+| `POST /skills/compile` | Installation token | Compile plain-text custom skill into structured JSON + log skill snapshot |
+| `POST /events` | Installation token | Receive batched, deduplicated telemetry, skill activity, and redacted error events |
+| `Admin APIs` | Cognito (Owner) | Power the 4-tab Amplify Admin UI + export |
 
-This is pilot access control, not a general account system.
+### 5.4 Security & durability rules
+- Store only SHA-256 hashes of activation codes and installation tokens in DynamoDB.
+- Electron stores its installation token via `safeStorage` in the main process only (never exposed to renderer).
+- Backend enforces a fixed allowlist of task types and model names; clients never supply arbitrary upstream URLs or models.
+- Electron caches `GET /config` locally in `userData` so offline reading and graceful degradation always work.
 
-### 5.2 AI requests
+---
 
-- Move the teacher-pilot generation path behind the service.
-- Keep the Alibaba provider key only in server environment secrets.
-- The app must not contain the provider key, an unrestricted provider URL, or a way to bypass the service.
-- The service should use a fixed provider endpoint and an allowlist of supported model/task types.
-- Do not accept arbitrary upstream URLs or arbitrary model names from the client.
-- Preserve the current story-generation pipeline and save generated assets locally as it does today.
-- Keep provider errors useful to the app, but never return or log the provider secret.
+## 6. Daily generation limits
 
-Both Teacher Mode and Kids Mode in the pilot build must use this same path. This prevents Kids Mode from bypassing the teacher quota.
+Enforced authoritatively on the server:
 
-### 5.3 Minimal API surface
+- Default **10 new book generations per UTC calendar day** per teacher installation (configurable per installation in Admin UI).
+- Both Teacher Mode and Kids Mode on an activated installation share that installation's quota.
+- Slot is reserved on new-book start; **retrying or resuming the same partially generated book (`bookId`) does not consume another slot**.
+- Simple, configurable server-side rate limits on secondary cost operations (image regeneration, TTS, `POST /skills/compile`).
+- Server returns remaining count and reset time for friendly UI display (e.g., *"You have used 7 of 10 books today"*).
 
-Exact route names can follow the selected hosting framework, but keep the API close to this:
+---
 
-| Operation | Purpose |
-| --- | --- |
-| POST /activate | Redeem a one-time activation code and register the installation |
-| POST /generate | Authorize and proxy an approved AI task, enforcing limits |
-| POST /events | Receive queued application events |
-| GET /admin/summary | Return a small owner-only pilot summary |
-| GET /admin/export | Export pilot events/usage for review |
+## 7. Automatic telemetry, skill learning logs & privacy
 
-Avoid building a broad API or a teacher management portal. An owner-only summary/export endpoint or direct access to the managed data store is enough for this pilot.
+Send events asynchronously via a bounded local offline queue in `userData` with unique `eventId` deduplication and backoff. Telemetry must never block story creation or reading.
 
-## 6. Daily generation limit
-
-Enforce the limit on the server, not only in the user interface.
-
-- Each teacher may start **10 new book generations per UTC calendar day**.
-- The count is associated with the teacher, not a local child profile or a single book screen.
-- The service checks and reserves a generation slot before starting a new book job.
-- Retrying or resuming the same partially generated book must not consume another new-book slot.
-- Record failed and successful jobs so the owner can distinguish generation failures from completed books.
-- Return the current usage and reset time so the app can display a friendly message such as: "You have used 7 of 10 books today."
-- Apply basic server-side request/rate limits to other cost-incurring operations such as image regeneration and TTS. Keep those limits simple and configurable; do not build a separate quota system for every feature.
-
-The UI limit is informational. The backend is authoritative.
-
-## 7. Automatic usage, skill, and error logs
-
-Teachers should not need to submit reports for the owner to understand whether the pilot is being used.
-
-Send events automatically and asynchronously. Logging must never block story creation or presentation.
-
-### Events to record
-
-- App opened and pilot activation/validation.
-- Teacher Mode or Kids Mode selected.
-- Book generation started, completed, failed, or resumed.
-- Book format, language, target reading level, and page count.
+### Events recorded
+- App opened, activation/config sync, and mode selected (`family` / `teacher` / `kids`).
+- Book generation started, completed, failed, or resumed (format, language, age band, page count, active toggles).
+- AI task metadata: task type, model, provider request ID, duration, input/output tokens, estimated cost (only when pricing is known).
 - Presentation started/ended and read-aloud/TTS started/ended.
-- Teacher skill preset created, updated, deleted, or selected.
-- Skill preset name, structured settings, version, and the saved custom skill text needed to review teacher-created skills.
-- Quota reached or request rejected.
-- App errors, generation errors, and update/install problems relevant to the pilot.
+- **Custom skills (approved by pilot teachers):** skill created, edited, deleted, compiled output, raw teacher text, chip edits, and which skills were selected for books.
+- Quota rejections and redacted app/generation errors.
 
-For AI tasks, record the task type, model, provider request ID where available, duration, token usage where returned, and estimated cost when a reliable pricing value is available. Do not invent cost data when the provider does not return enough information.
-
-### Data to avoid collecting
-
-Do not send or store in telemetry:
-
-- Full story text, generated illustrations, or PDF contents.
+### Data never collected
+- Full generated story text, illustrations, or PDFs.
 - Voice recordings.
-- Child names, child profile details, or other student personal information.
-- API keys, activation codes, access tokens, or passwords.
-- Full raw AI request/response payloads.
-- Unredacted filesystem paths or arbitrary local files.
+- Child names, child profile details, or student PII.
+- API keys, activation codes, tokens, or raw provider headers.
+- Unredacted filesystem paths.
 
-The AI provider will receive the prompts and content required to generate a requested book, as it does today. The pilot service should not retain those prompts or story contents in its application logs or database.
+---
 
-### Offline event delivery
+## 8. Debugging & offline reliability
 
-- Write events to a small local queue in the app's userData directory.
-- Retry delivery automatically when online, using bounded backoff.
-- Give each event a unique ID so retries cannot create duplicate records.
-- Bound local queue size and remove events after successful delivery.
-- Keep enough local diagnostics to investigate an issue if the service is temporarily unavailable.
+- Structured, redacted local diagnostics always enabled; friendly error messages + retry button in UI (never raw stack traces).
+- Saved books remain readable, presentable, and exportable to PDF **100% offline**.
+- Incremental page-by-page disk saves preserved so crashes/restarts never lose finished pages.
+- If offline, clearly explain that new book generation needs internet while keeping the local library and reader fully usable.
 
-### Owner visibility
+---
 
-Do not build a dashboard. The owner-only summary/export should answer:
+## 9. Arabic teacher guide
 
-- Which of the two teachers has activated and when they were last active.
-- Books generated today and total books generated.
-- Successful versus failed generations.
-- Model usage, token counts, and estimated cost where available.
-- Presentations and read-aloud/TTS usage.
-- Skills created, edited, and used.
-- Quota rejections and notable errors.
+Bundle a practical, visual **3–5 page Arabic-only PDF** (`docs/teacher-guide-ar.pdf`) covering:
 
-Protect owner endpoints with a separate admin secret stored only as a server secret. Never ship that secret in the Electron app. No email integration is required for the first pilot.
-
-## 8. Debugging and reliability
-
-Debugging is always enabled in the teacher pilot build, but teachers should not see developer tools or technical settings.
-
-- Keep structured local diagnostic logs enabled.
-- Send redacted error and generation metadata through the event queue.
-- Include app version, operating system, task type, and correlation/event IDs in diagnostics.
-- Scrub credentials, provider headers, prompts, and student information before logging.
-- Never show raw stack traces or technical error payloads to teachers. Show a friendly message and a simple retry action.
-
-Preserve the existing local-first book storage and incremental generation behaviour.
-
-Minimum recovery expectations:
-
-- A teacher can reopen previously saved books without an internet connection.
-- A saved/partially generated book is not lost if the app closes or the machine restarts.
-- A retry resumes or retries the failed piece where the current generation pipeline supports it; it should not restart the entire book unnecessarily.
-- If the service or internet is unavailable, explain that new generation needs a connection while keeping the local bookshelf and reader available.
-- Telemetry failure must never prevent books from being generated or read.
-
-Do not build a distributed job queue or cloud book backup for this pilot.
-
-## 9. Pilot-specific app configuration
-
-Use one simple pilot-build configuration and the activation response. Do not create a general feature-flag framework.
-
-The teacher pilot build should effectively have:
-
-| Setting | Pilot value |
-| --- | --- |
-| Teacher Mode | Enabled |
-| Kids Mode | Enabled |
-| Server-side AI proxy | Required |
-| Daily new-book limit | 10 per teacher |
-| Telemetry | Enabled |
-| Debug logging | Always enabled |
-| Dad/Superadmin UI | Hidden |
-| Raw steering editor | Not available |
-| Local book library and reader | Enabled |
-| Offline reading/export | Enabled |
-
-Keep the existing Dad/Superadmin code available for the normal non-pilot build where needed, but do not expose Dad buttons, tabs, PIN screens, API-key settings, or admin controls in the teacher pilot build. Owner administration happens outside the teacher app through the protected service.
-
-## 10. Arabic teacher guide
-
-Create a short Arabic-only PDF, for example docs/teacher-guide-ar.pdf, and include it with the pilot release.
-
-Keep it practical and visual, ideally 3–5 pages. Cover:
-
-1. Opening Bushi Books and activating the teacher account.
+1. Opening Bushi Books and entering the activation code.
 2. Switching between Teacher Mode and Kids Mode.
-3. Creating a classroom story and choosing its learning skill.
-4. Saving and finding classroom books.
-5. Presenting a story on a screen.
-6. Using read-aloud/TTS through speakers.
-7. Understanding the daily 10-book allowance.
-8. Basic troubleshooting and how to contact the pilot owner.
+3. Creating a classroom story, using Adhkar/Hadith toggles, and adding a plain-text custom skill.
+4. Saving, finding, and presenting classroom books full-screen with read-aloud audio.
+5. Understanding the daily 10-book allowance and basic troubleshooting / owner contact.
 
-Do not put API keys, developer instructions, internal prompt details, or admin procedures in the teacher guide. The PDF can be updated with a future app release; remote guide management is not part of this MVP.
+---
 
-## 11. Implementation sequence
+## 10. Implementation sequence
 
-Implement in small, testable vertical slices. Keep the existing app working throughout.
+Build in small, verifiable vertical slices without breaking the existing app:
 
-### Milestone 1: Pilot foundation and secure generation
+### Milestone 1: AWS Amplify Gen 2 backend & secure proxy (`eu-central-1`)
+- [ ] Initialize the Amplify Gen 2 project in `eu-central-1` (Cognito owner auth, DynamoDB tables, Lambda HTTP endpoints, Secrets Manager for Alibaba key).
+- [ ] Implement `POST /activate`, `GET /config` (with ETag), `POST /generate` (Alibaba proxy + token logging + 10-book UTC daily quota + resume idempotency), and `POST /events`.
+- [ ] Build the minimal 4-tab Owner Admin UI on Amplify Hosting (`*.amplifyapp.com`).
+- [ ] Wire Electron main process to activation (`safeStorage`), cached `GET /config`, and server-proxied generation; hide local Dad/API UI on managed installs.
 
-- [ ] Add a clearly isolated teacher-pilot build/configuration path.
-- [ ] Add one-time activation and installation identity.
-- [ ] Store the installation credential using Electron secure storage.
-- [ ] Deploy the minimal HTTPS service.
-- [ ] Move pilot AI requests behind the service and keep the provider key server-side.
-- [ ] Enforce the 10-new-books-per-UTC-day limit on the service.
-- [ ] Verify that both Teacher Mode and Kids Mode use the service in the pilot build.
-- [ ] Hide Dad/Superadmin UI in the pilot build without breaking the normal build.
+**Exit check:** A fresh install activates with a one-time code, generates a book with zero secrets in the Electron bundle, enforces the 11th-book limit on the server, and shows token usage in the Amplify Admin UI.
 
-**Exit check:** A valid teacher can activate and generate a book without any provider secret being present in the installed app. An invalid or revoked installation cannot generate books. The 11th new book request is rejected by the server.
+### Milestone 2: Unified Family/Teacher Modes, AI custom skills & Kitab/Sunnah toggles
+- [ ] Unify **Family Mode** and **Teacher Mode** (plus Kids Mode) in one Electron binary.
+- [ ] Add Teacher Mode home, classroom book badge, and simplified creation form.
+- [ ] Implement `POST /skills/compile` and the plain-text custom skill UI with editable chips, prompt-cache-safe ordering, and server-side skill logging.
+- [ ] Seed the **Verified Kitab & Sunnah pack** (daily Adhkar/Duas + short Sahih Hadiths) in the server config and wire the story toggles with verbatim-quote instructions.
 
-### Milestone 2: Teacher Mode and skills
+**Exit check:** A non-technical teacher creates a story with a plain-text custom skill and the Adhkar toggle ON; the story quotes the exact verified Dua, and the owner can see the teacher's skill and usage in the Admin UI.
 
-- [ ] Add the Teacher Mode home and teacher profile.
-- [ ] Add the simplified classroom story form.
-- [ ] Connect teacher controls to the existing generation pipeline.
-- [ ] Add a small built-in teaching-skill selection.
-- [ ] Add create/edit/delete for named teacher skill presets.
-- [ ] Save teacher-created books to the existing local library.
-- [ ] Record skill preset snapshots and usage events.
+### Milestone 3: Presentation polish, telemetry queue & offline resilience
+- [ ] Polish full-screen presentation and expose existing read-aloud/TTS controls cleanly.
+- [ ] Add local offline event queue with retry, deduplication, and secret/PII redaction.
+- [ ] Verify offline reading, cached config fallback, app restart mid-generation recovery, and live model/skill updates from the Amplify Admin UI.
 
-**Exit check:** A teacher who is not technically experienced can create a learning-focused story, save a reusable skill preset, and find the resulting book again.
+**Exit check:** Updating a model route or built-in skill in the Amplify Admin UI takes effect in Electron without an app update; saved books present cleanly with Wi-Fi turned off.
 
-### Milestone 3: Presentation, telemetry, and recovery
+### Milestone 4: Package & launch two-teacher pilot
+- [ ] Write and bundle the Arabic-only PDF teacher guide (`docs/teacher-guide-ar.pdf`).
+- [ ] Issue two teacher activation codes from the Amplify Admin UI.
+- [ ] Test fresh installs on target OSes, quota boundaries, revocation, secret absence, and error recovery.
+- [ ] Distribute to the two teachers and review usage, token spend, and custom skills in the Admin UI.
 
-- [ ] Polish the existing full-screen reader for classroom presentation.
-- [ ] Reuse and expose the existing read-aloud/TTS controls.
-- [ ] Add local queued telemetry with retry and event de-duplication.
-- [ ] Add redacted diagnostic logging, always enabled in the pilot build.
-- [ ] Add the owner-only summary and event export.
-- [ ] Verify app restart, partial-generation recovery, and offline reading.
+**Exit check:** Both teachers independently activate, create, save, and present stories; the owner has full live visibility and control from `*.amplifyapp.com`.
 
-**Exit check:** The owner can see usage and skill activity for each teacher without asking them to report it. Teachers can present saved books even when offline.
+---
 
-### Milestone 4: Package and run the two-teacher pilot
+## 11. Implementation guardrails
 
-- [ ] Write and package the Arabic-only PDF guide.
-- [ ] Prepare two activation codes and issue one to each trusted teacher.
-- [ ] Configure server secrets outside the repository.
-- [ ] Test fresh installation and activation on the actual target operating systems.
-- [ ] Test quota boundaries, revocation, telemetry delivery, and provider failures.
-- [ ] Verify that no provider/admin secret is present in packaged application files or logs.
-- [ ] Distribute the pilot build and collect feedback through normal conversation, while relying on telemetry for usage data.
-
-**Exit check:** Both teachers can independently activate, create, save, and present books. The owner can inspect each teacher's usage, skill changes, and errors.
-
-## 12. Acceptance checklist
-
-The pilot is ready when all of the following are true:
-
-- [ ] Exactly the invited teachers can activate using their issued codes.
-- [ ] Teacher Mode and Kids Mode are both available after activation.
-- [ ] Existing kid story creation still works in the pilot build.
-- [ ] Teacher controls can guide the learning objective and story.
-- [ ] Teachers can create, edit, reuse, and delete named skill presets.
-- [ ] The owner can review teacher skill changes without accessing the teacher's computer.
-- [ ] A teacher can save a classroom book and present it full-screen.
-- [ ] Existing read-aloud/TTS works in the presentation flow.
-- [ ] The backend enforces 10 new books per teacher per UTC day across both modes.
-- [ ] Retry/resume of the same book does not use another new-book allowance.
-- [ ] Usage, cost/token metadata, skill activity, and redacted errors are collected automatically.
-- [ ] Telemetry retries after temporary network loss and does not block the app.
-- [ ] Saved books remain readable offline.
-- [ ] Debug logging is enabled, with secrets and student information redacted.
-- [ ] Dad/Superadmin UI and provider-key settings are not visible in the pilot build.
-- [ ] The provider key and admin secret exist only in server-side secrets.
-- [ ] The Arabic-only teacher guide is included with the release.
-
-## 13. Implementation guardrails
-
-For any agent implementing this plan:
-
-1. Inspect the current code and reuse existing generation, skill loading, local storage, reader, TTS, and PDF functionality before adding replacements.
-2. Keep changes incremental. Do not rewrite the Electron architecture.
-3. Keep the pilot service small and deployable as one unit.
-4. Do not add a dependency or external service unless it materially reduces implementation or operational complexity.
-5. Do not commit API keys, activation codes, admin secrets, teacher credentials, or real teacher/student data.
-6. Add tests for activation, quota enforcement, event de-duplication, secret redaction, and the existing kid flow.
-7. Keep the normal non-pilot build behaviour intact.
-8. Do not broaden the scope beyond the two-teacher pilot without first reviewing real pilot usage.
-
-**The success measure is simple:** two teachers can use Bushi Books without technical help, children can still create their own stories, and the owner can see what is happening through automatic usage and diagnostic data.
+1. Reuse existing generation, skill filtering (`src/main/skills.ts`), local storage, reader, TTS, and PDF code before replacing anything.
+2. Keep one Electron build—never fork into separate pilot and family codebases.
+3. Keep the Amplify Admin UI strictly owner-only and minimal (4 tabs, no extra dashboards).
+4. Never commit API keys, AWS account secrets, activation codes, or real student data to git.
+5. Never alter or invent Hadith/Dua wording—always inject verified verbatim entries from the curated pack.
+6. Add tests for activation, quota/resume idempotency, `skills/compile` schema & cache-safe ordering, event deduplication, and secret redaction.

@@ -9,7 +9,18 @@ import {
   normalizeSetting,
 } from '../../shared/creative';
 import { clampAge, clampPages, isImageAspect, isPageLayout } from '../../shared/limits';
-import { GENRES, type Book, type BookImage, type BookPage, type BookSummary, type Genre, type PlannedBeat } from '../../shared/types';
+import {
+  GENRES,
+  MAX_ACTIVE_CUSTOM_SKILLS,
+  TASHKEEL_LEVELS,
+  type Book,
+  type BookImage,
+  type BookPage,
+  type BookSummary,
+  type Genre,
+  type PlannedBeat,
+  type TashkeelLevel,
+} from '../../shared/types';
 import { ensureDir, friendlyDiskError, readJson, safeSegment, writeJson } from './json';
 
 export const BOOK_SCHEMA_VERSION = 1;
@@ -88,6 +99,15 @@ export function normalizeBook(input: unknown): Book | null {
   const illustrationFrequency = normalizeIllustrationFrequency(raw.illustrationFrequency);
   const pageLayout = normalizePageLayout(raw.pageLayout);
   const comicPanelCount = normalizeComicPanelCount(raw.comicPanelCount);
+  const tashkeelLevel = TASHKEEL_LEVELS.includes(raw.tashkeelLevel as TashkeelLevel)
+    ? (raw.tashkeelLevel as TashkeelLevel)
+    : undefined;
+  const customSkillIds = Array.isArray(raw.customSkillIds)
+    ? [...new Set(raw.customSkillIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))].slice(
+        0,
+        MAX_ACTIVE_CUSTOM_SKILLS,
+      )
+    : [];
   return {
     schemaVersion: BOOK_SCHEMA_VERSION,
     id: raw.id,
@@ -136,6 +156,11 @@ export function normalizeBook(input: unknown): Book | null {
     ...(illustrationFrequency ? { illustrationFrequency } : {}),
     ...(pageLayout ? { pageLayout } : {}),
     ...(comicPanelCount ? { comicPanelCount } : {}),
+    ...(raw.isClassroom === true ? { isClassroom: true } : {}),
+    ...(raw.includeAdhkar === true ? { includeAdhkar: true } : {}),
+    ...(raw.includeHadith === true ? { includeHadith: true } : {}),
+    ...(tashkeelLevel ? { tashkeelLevel } : {}),
+    ...(customSkillIds.length > 0 ? { customSkillIds } : {}),
   };
 }
 

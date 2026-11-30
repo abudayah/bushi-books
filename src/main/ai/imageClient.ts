@@ -1,11 +1,13 @@
 import { ASPECT_DIMENSIONS, sizeForAspect } from '../../shared/limits';
 import type { ApiConfig, ImageAspect } from '../../shared/types';
+import type { CloudGenerateResult } from '../cloud/cloudClient';
 import { HttpError, httpBuffer, httpJson } from './http';
 import { createCoverThumbnail, downscaleImageForPdf, loadNativeImage, type NativeImage, type NativeImageModule } from './imageCodec';
+import { parseCloudBase64, type CloudGenerateBridge } from './textClient';
 
 export { ASPECT_DIMENSIONS, createCoverThumbnail, downscaleImageForPdf, sizeForAspect, type NativeImage, type NativeImageModule };
 
-export type ImageTransportName = 'openai' | 'dashscope-multimodal' | 'dashscope-text2image';
+export type ImageTransportName = 'openai' | 'dashscope-multimodal' | 'dashscope-text2image' | 'cloud';
 
 export interface GeneratedImage {
   buffer: Buffer;
@@ -22,6 +24,10 @@ export interface ImageCallOptions {
   size?: string;
   aspect?: ImageAspect;
   negativePrompt?: string;
+  /** When activated, cover/page images go through the cloud proxy instead of a local provider key. */
+  cloud?: CloudGenerateBridge | null;
+  cloudTask?: 'cover' | 'page_image';
+  bookId?: string;
 }
 
 export function imageApiKey(api: ApiConfig): string {
@@ -111,8 +117,8 @@ export function hasCustomImageEndpoint(api: ApiConfig): boolean {
  * multimodal-generation endpoint, so that is tried first. OpenAI /images/generations is only
  * a secondary path for a custom non-DashScope endpoint.
  */
-export function transportOrder(api: ApiConfig, model: string): ImageTransportName[] {
-  const order: ImageTransportName[] = ['dashscope-multimodal'];
+export function transportOrder(api: ApiConfig, model: string): Exclude<ImageTransportName, 'cloud'>[] {
+  const order: Exclude<ImageTransportName, 'cloud'>[] = ['dashscope-multimodal'];
   if (hasCustomImageEndpoint(api)) order.unshift('openai');
   if (/^wan/i.test(model)) order.push('dashscope-text2image');
   if (!hasCustomImageEndpoint(api)) order.push('openai');
@@ -337,13 +343,69 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 const RUNNERS: Record<
-  ImageTransportName,
+  Exclude<ImageTransportName, 'cloud'>,
   (api: ApiConfig, model: string, prompt: string, options: ImageCallOptions) => Promise<GeneratedImage>
 > = {
   openai: viaOpenAi,
   'dashscope-multimodal': viaDashscopeMultimodal,
   'dashscope-text2image': viaDashscopeText2Image,
 };
+
+function firstString(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return undefined;
+}
+
+async function cloudImageBuffer(
+  result: CloudGenerateResult,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<{ buffer: Buffer; ext: 'png' | 'jpg' | 'webp' }> {
+  const record = result as Record<string, unknown>;
+  const data = Array.isArray(record.data) ? (record.data[0] as Record<string, unknown> | undefined) : undefined;
+  const output = record.output as MultimodalResponse['output'];
+  const inline = firstString(record.b64_json, record.imageBase64, record.b64, data?.b64_json, record.image);
+  if (inline && !/^https?:\/\//i.test(inline)) {
+    const buffer = Buffer.from(parseCloudBase64(inline).base64, 'base64');
+    if (buffer.byteLength === 0) throw new Error('The cloud image endpoint returned empty image data.');
+    return { buffer, ext: extFromBase64(buffer) };
+  }
+  const url = firstString(
+    record.url,
+    record.imageUrl,
+    data?.url,
+    data?.imageUrl,
+    inline,
+    output?.choices?.[0]?.message?.content?.find((c) => typeof c.image === 'string')?.image,
+    output?.results?.[0]?.url,
+  );
+  if (url) {
+    const buffer = await httpBuffer(url, { timeoutMs, signal });
+    return { buffer, ext: extFromBase64(buffer) };
+  }
+  throw new Error('The cloud image endpoint returned no image.');
+}
+
+async function generateImageViaCloud(
+  cloud: CloudGenerateBridge,
+  api: ApiConfig,
+  model: string,
+  prompt: string,
+  options: ImageCallOptions,
+): Promise<GeneratedImage> {
+  const result = await cloud.generate({
+    task: options.cloudTask ?? 'page_image',
+    ...(options.bookId ? { bookId: options.bookId } : {}),
+    prompt,
+    negativePrompt: options.negativePrompt ?? DEFAULT_NEGATIVE_PROMPT,
+    size: resolvedSize(options, '1K'),
+  });
+  const image = await cloudImageBuffer(result, api.timeoutMs, options.signal);
+  const resolvedModel = firstString(result.model) ?? model;
+  return compressImage({ buffer: image.buffer, ext: image.ext, model: resolvedModel, transport: 'cloud' });
+}
 
 /** Tries the OpenAI-compatible endpoint, then the DashScope native APIs, before giving up. */
 export async function generateImage(
@@ -352,6 +414,9 @@ export async function generateImage(
   prompt: string,
   options: ImageCallOptions = {},
 ): Promise<GeneratedImage> {
+  if (options.cloud?.isActivated()) {
+    return generateImageViaCloud(options.cloud, api, model, prompt, options);
+  }
   if (!imageApiKey(api)) throw new Error('No image API key is configured.');
   const failures: string[] = [];
   for (const transport of transportOrder(api, model)) {

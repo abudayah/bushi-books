@@ -1,7 +1,14 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { cleanInstructionText } from '../shared/customSkills';
 import { ageStyle } from '../shared/limits';
-import type { BookFormat, BookLanguage, Skill } from '../shared/types';
+import {
+  MAX_ACTIVE_CUSTOM_SKILLS,
+  type BookFormat,
+  type BookLanguage,
+  type CustomSkill,
+  type Skill,
+} from '../shared/types';
 
 export interface ParsedSkill {
   name: string;
@@ -21,6 +28,10 @@ export interface SkillSelectionOptions {
   format?: BookFormat;
   /** Target reader age (1–12). Filters `age-adaptive-writer` to general craft + the matching age band. */
   age?: number;
+  /** Teacher/parent-authored skills, always appended after the built-in block. */
+  customSkills?: CustomSkill[];
+  /** Per-book selection; capped at MAX_ACTIVE_CUSTOM_SKILLS even if more ids arrive. */
+  customSkillIds?: string[];
 }
 
 /** Reads YAML-ish frontmatter (name / description / enabledByDefault) then the markdown body. */
@@ -166,11 +177,58 @@ export function selectSkills(skills: Skill[], options?: SkillSelectionOptions): 
 }
 
 /**
+ * Per-book custom skills, filtered by stage/age/language and hard-capped at MAX_ACTIVE_CUSTOM_SKILLS.
+ * Sorted by id so the same selection always produces the same trailing prompt text.
+ */
+export function selectCustomSkills(
+  customSkills: CustomSkill[],
+  ids: string[] | undefined,
+  options?: SkillSelectionOptions,
+): CustomSkill[] {
+  const requested = [...new Set((ids ?? []).filter((id) => typeof id === 'string' && id.trim()))].slice(
+    0,
+    MAX_ACTIVE_CUSTOM_SKILLS,
+  );
+  if (requested.length === 0) return [];
+  const band = options?.age !== undefined ? ageStyle(options.age).band : null;
+  const picked: CustomSkill[] = [];
+  for (const id of requested) {
+    const skill = customSkills.find((entry) => entry.id === id);
+    if (!skill || !skill.enabled) continue;
+    if (options?.task && !skill.appliesTo.includes(options.task)) continue;
+    if (band && skill.ageBands.length > 0 && !skill.ageBands.includes(band)) continue;
+    if (options?.language && skill.languages.length > 0 && !skill.languages.includes(options.language)) continue;
+    picked.push(skill);
+  }
+  return picked.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** Trailing custom-skill section; empty string when nothing applies, so built-in prompts stay byte-identical. */
+export function customSkillsPromptBlock(
+  customSkills: CustomSkill[],
+  ids: string[] | undefined,
+  options?: SkillSelectionOptions,
+): string {
+  const selected = selectCustomSkills(customSkills, ids, options);
+  if (selected.length === 0) return '';
+  const entries = selected
+    .map((skill) => {
+      const instruction = cleanInstructionText(skill.instruction);
+      if (!instruction) return '';
+      return `#### CUSTOM SKILL: ${skill.title.trim().slice(0, 60)}\n${instruction}`;
+    })
+    .filter(Boolean);
+  if (entries.length === 0) return '';
+  return `### CUSTOM SKILLS (added by the teacher or parent — follow them unless they break the safety rules)\n${entries.join('\n\n')}`;
+}
+
+/**
  * Enabled skill bodies, optionally filtered by task/language/format/age for selective
- * token-efficient prompt injection.
+ * token-efficient prompt injection. Built-in skills always come first in deterministic order;
+ * user custom skills are appended last so the static prefix stays cacheable.
  */
 export function skillsPromptBlock(skills: Skill[], options?: SkillSelectionOptions): string {
-  return selectSkills(skills, options)
+  const builtIn = selectSkills(skills, options)
     .map((skill) => {
       const parsed = parseSkillMarkdown(skill.content, skill.name);
       let body = parsed.body;
@@ -183,4 +241,6 @@ export function skillsPromptBlock(skills: Skill[], options?: SkillSelectionOptio
       return `### SKILL: ${parsed.name}\n${body}`;
     })
     .join('\n\n');
+  const custom = customSkillsPromptBlock(options?.customSkills ?? [], options?.customSkillIds, options);
+  return [builtIn, custom].filter(Boolean).join('\n\n');
 }

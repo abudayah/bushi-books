@@ -4,7 +4,15 @@ import type {
   Book,
   BookLanguage,
   BookSummary,
+  CloudActivateParams,
+  CloudCachedConfigSummary,
+  CloudEventPayload,
+  CloudSkillCompileResult,
+  CloudStatus,
+  CompiledCustomSkill,
   ConnectionTestResult,
+  CustomSkill,
+  CustomSkillInput,
   DailyUsage,
   DiagnosticsExportResult,
   DiagnosticsReport,
@@ -94,6 +102,11 @@ export interface IpcMap {
   'config:test': { req: { token: string; api?: ApiConfigPatch }; res: ConnectionTestResult };
   'config:testGemini': { req: { token: string; geminiApiKey?: string }; res: GeminiTestResult };
 
+  'customSkills:list': { req: void; res: CustomSkill[] };
+  'customSkills:save': { req: { skill: CustomSkillInput }; res: CustomSkill };
+  'customSkills:remove': { req: { id: string }; res: OperationResult };
+  'customSkills:compileLocal': { req: { rawText: string }; res: CompiledCustomSkill };
+
   'library:list': { req: { profileId?: string | null; search?: string } | void; res: BookSummary[] };
   'library:get': { req: { id: string }; res: Book | null };
   'library:remove': { req: { id: string; token?: string }; res: OperationResult };
@@ -146,6 +159,14 @@ export interface IpcMap {
   'diagnostics:report': { req: { token: string }; res: DiagnosticsReport };
   'diagnostics:export': { req: { token: string; destination?: string }; res: DiagnosticsExportResult };
   'diagnostics:clear': { req: { token: string }; res: OperationResult };
+
+  'cloud:getStatus': { req: void; res: CloudStatus };
+  'cloud:activate': { req: CloudActivateParams; res: CloudStatus };
+  'cloud:deactivate': { req: void; res: CloudStatus };
+  'cloud:syncConfig': { req: void; res: CloudCachedConfigSummary | null };
+  'cloud:getCachedConfig': { req: void; res: CloudCachedConfigSummary | null };
+  'cloud:compileSkill': { req: { rawText: string }; res: CloudSkillCompileResult };
+  'cloud:enqueueEvent': { req: CloudEventPayload; res: void };
 }
 
 export type IpcChannel = keyof IpcMap;

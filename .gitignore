@@ -7,3 +7,11 @@ out/
 *.log
 .env
 .env.local
+.amplify/
+cloud/.env*
+cloud/.amplify/
+cloud/amplify_outputs.json
+cloud/dist/
+cloud/node_modules/
+.qoder/
+cloud/.qoder/

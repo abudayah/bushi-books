@@ -1,0 +1,648 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  DEFAULT_VERIFIED_REFERENCES,
+  defaultServerConfig,
+  matchVerifiedReferences,
+} from '../amplify/functions/api/core/defaults';
+import type { ProviderClient, ProviderGenerateRequest, ProviderGenerateResult } from '../amplify/functions/api/core/provider';
+import { InMemoryBushiStore } from '../amplify/functions/api/core/store';
+import { createHandler } from '../amplify/functions/api/handler';
+import type { ApiEvent, ApiResult } from '../amplify/functions/api/handler';
+
+function makeMockProvider(
+  customExecute?: (req: ProviderGenerateRequest) => Promise<ProviderGenerateResult>,
+): ProviderClient & { calls: ProviderGenerateRequest[] } {
+  const calls: ProviderGenerateRequest[] = [];
+  return {
+    calls,
+    async execute(req: ProviderGenerateRequest, routing): Promise<ProviderGenerateResult> {
+      calls.push(req);
+      if (customExecute) return customExecute(req);
+      if (req.task === 'skill_compile') {
+        return {
+          model: routing.skillCompileModel,
+          text: JSON.stringify({
+            title: 'Kindness & Sharing',
+            appliesTo: ['outline', 'story'],
+            ageBands: ['early', 'middle'],
+            languages: ['en', 'ar'],
+            instruction: 'Encourage sharing toys warmly without lecturing.',
+            icon: '🤝',
+            safetyFlags: [],
+          }),
+          inputTokens: 42,
+          outputTokens: 64,
+          cachedTokens: 0,
+          providerRequestId: 'req-skill-1',
+        };
+      }
+      return {
+        model: req.task === 'outline' ? routing.outlineModel : routing.storyModel,
+        text: `Generated ${req.task} for ${req.bookId ?? 'unknown'}`,
+        inputTokens: 100,
+        outputTokens: 200,
+        cachedTokens: 10,
+        providerRequestId: `req-${calls.length}`,
+      };
+    },
+  };
+}
+
+function makeEvent(options: {
+  method: string;
+  path: string;
+  headers?: Record<string, string>;
+  body?: unknown;
+  adminClaims?: Record<string, unknown> | null;
+}): ApiEvent {
+  const { method, path, headers, body, adminClaims } = options;
+  return {
+    rawPath: path,
+    headers,
+    body: body === undefined ? null : JSON.stringify(body),
+    requestContext: {
+      http: { method },
+      ...(adminClaims ? { authorizer: { jwt: { claims: adminClaims } } } : {}),
+    },
+  };
+}
+
+function parseJson<T = Record<string, unknown>>(res: ApiResult): T {
+  return JSON.parse(res.body ?? '{}') as T;
+}
+
+const ADMIN_CLAIMS = { email: 'owner@example.com', sub: 'cognito-sub-1' };
+
+async function createAndActivate(
+  handler: ReturnType<typeof createHandler>,
+  options: { mode?: 'teacher' | 'family'; dailyBookLimit?: number; label?: string } = {},
+) {
+  const codeRes = await handler(
+    makeEvent({
+      method: 'POST',
+      path: '/admin/codes',
+      adminClaims: ADMIN_CLAIMS,
+      body: {
+        mode: options.mode ?? 'teacher',
+        dailyBookLimit: options.dailyBookLimit ?? 10,
+        label: options.label ?? 'Classroom A',
+      },
+    }),
+  );
+  expect(codeRes.statusCode).toBe(201);
+  const { code } = parseJson<{ code: string }>(codeRes);
+
+  const actRes = await handler(
+    makeEvent({
+      method: 'POST',
+      path: '/activate',
+      body: { code, label: options.label ?? 'Classroom A', appVersion: '2.0.0', os: 'darwin' },
+    }),
+  );
+  expect(actRes.statusCode).toBe(200);
+  const activated = parseJson<{
+    installationId: string;
+    token: string;
+    mode: string;
+    label: string;
+    quota: { books: { used: number; limit: number }; secondary: { used: number; limit: number } };
+  }>(actRes);
+
+  return { code, ...activated };
+}
+
+describe('Bushi Books v2 Cloud Backend API', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe('Auth sanity checks', () => {
+    it('allows unauthenticated GET /health and rejects unauthenticated client/admin routes', async () => {
+      const store = new InMemoryBushiStore();
+      const provider = makeMockProvider();
+      const fixedNow = new Date('2026-11-29T12:00:00.000Z');
+      const handler = createHandler({
+        store,
+        provider,
+        adminEmails: ['owner@example.com'],
+        now: () => fixedNow,
+      });
+
+      const healthRes = await handler(makeEvent({ method: 'GET', path: '/health' }));
+      expect(healthRes.statusCode).toBe(200);
+      expect(parseJson(healthRes)).toEqual({ status: 'ok', time: fixedNow.toISOString() });
+
+      // Client routes require valid bearer token
+      for (const [method, path] of [
+        ['GET', '/config'],
+        ['POST', '/generate'],
+        ['POST', '/skills/compile'],
+        ['POST', '/events'],
+      ] as const) {
+        const missingRes = await handler(makeEvent({ method, path }));
+        expect(missingRes.statusCode).toBe(401);
+
+        const invalidRes = await handler(
+          makeEvent({ method, path, headers: { authorization: 'Bearer bb_inst_invalid_token' } }),
+        );
+        expect(invalidRes.statusCode).toBe(401);
+      }
+
+      // Admin routes require Cognito JWT claims and matching adminEmails
+      const noClaimsRes = await handler(makeEvent({ method: 'GET', path: '/admin/summary' }));
+      expect(noClaimsRes.statusCode).toBe(401);
+
+      const wrongEmailRes = await handler(
+        makeEvent({
+          method: 'GET',
+          path: '/admin/summary',
+          adminClaims: { email: 'stranger@example.com', sub: 's2' },
+        }),
+      );
+      expect(wrongEmailRes.statusCode).toBe(403);
+
+      const allowedRes = await handler(
+        makeEvent({
+          method: 'GET',
+          path: '/admin/summary',
+          adminClaims: ADMIN_CLAIMS,
+        }),
+      );
+      expect(allowedRes.statusCode).toBe(200);
+    });
+  });
+
+  it('1. Activation succeeds once and second reuse of the same code fails with 409', async () => {
+    const store = new InMemoryBushiStore();
+    const provider = makeMockProvider();
+    const handler = createHandler({ store, provider, now: () => new Date('2026-11-29T10:00:00.000Z') });
+
+    const codeRes = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/admin/codes',
+        adminClaims: ADMIN_CLAIMS,
+        body: { mode: 'family', dailyBookLimit: 10, label: 'Family 1' },
+      }),
+    );
+    expect(codeRes.statusCode).toBe(201);
+    const { code } = parseJson<{ code: string }>(codeRes);
+    expect(code).toMatch(/^BUSHI-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    const firstActivate = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/activate',
+        body: { code, label: 'Family iPad' },
+      }),
+    );
+    expect(firstActivate.statusCode).toBe(200);
+    const firstBody = parseJson<{
+      installationId: string;
+      token: string;
+      mode: string;
+      quota: { books: { used: number; limit: number } };
+    }>(firstActivate);
+    expect(firstBody.installationId).toMatch(/^inst_/);
+    expect(firstBody.token).toMatch(/^bb_inst_/);
+    expect(firstBody.mode).toBe('family');
+    expect(firstBody.quota.books).toEqual({ used: 0, limit: 10 });
+
+    const secondActivate = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/activate',
+        body: { code, label: 'Second Device' },
+      }),
+    );
+    expect(secondActivate.statusCode).toBe(409);
+    expect(parseJson<{ error: { code: string } }>(secondActivate).error.code).toBe('code_redeemed');
+  });
+
+  it('2. Revoked installation is blocked with 403 on all client routes', async () => {
+    const store = new InMemoryBushiStore();
+    const provider = makeMockProvider();
+    const handler = createHandler({ store, provider, now: () => new Date('2026-11-29T10:00:00.000Z') });
+
+    const { installationId, token } = await createAndActivate(handler);
+
+    const revokeRes = await handler(
+      makeEvent({
+        method: 'PUT',
+        path: `/admin/installations/${installationId}`,
+        adminClaims: ADMIN_CLAIMS,
+        body: { revoked: true },
+      }),
+    );
+    expect(revokeRes.statusCode).toBe(200);
+    expect(parseJson<{ installation: { revoked: boolean } }>(revokeRes).installation.revoked).toBe(true);
+
+    const authHeaders = { authorization: `Bearer ${token}` };
+
+    const configRes = await handler(makeEvent({ method: 'GET', path: '/config', headers: authHeaders }));
+    expect(configRes.statusCode).toBe(403);
+    expect(parseJson<{ error: { code: string } }>(configRes).error.code).toBe('revoked');
+
+    const generateRes = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/generate',
+        headers: authHeaders,
+        body: { task: 'outline', bookId: 'book-1', messages: [{ role: 'user', content: 'hi' }] },
+      }),
+    );
+    expect(generateRes.statusCode).toBe(403);
+
+    const compileRes = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/skills/compile',
+        headers: authHeaders,
+        body: { rawText: 'Teach patience in a gentle story.' },
+      }),
+    );
+    expect(compileRes.statusCode).toBe(403);
+
+    const eventsRes = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/events',
+        headers: authHeaders,
+        body: { events: [{ eventId: 'ev-1', type: 'app.open', timestamp: '2026-11-29T10:00:00.000Z' }] },
+      }),
+    );
+    expect(eventsRes.statusCode).toBe(403);
+  });
+
+  it('3. Enforces daily 10-book UTC quota while allowing retries/resumes of already-started bookIds', async () => {
+    const fixedDate = new Date('2026-11-29T14:00:00.000Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(fixedDate);
+
+    const store = new InMemoryBushiStore();
+    const provider = makeMockProvider();
+    const handler = createHandler({ store, provider, now: () => new Date() });
+
+    const { token } = await createAndActivate(handler, { dailyBookLimit: 10 });
+    const headers = { authorization: `Bearer ${token}` };
+
+    for (let i = 1; i <= 10; i++) {
+      const res = await handler(
+        makeEvent({
+          method: 'POST',
+          path: '/generate',
+          headers,
+          body: { task: 'outline', bookId: `book-${i}`, messages: [{ role: 'user', content: `Book ${i}` }] },
+        }),
+      );
+      expect(res.statusCode).toBe(200);
+      const body = parseJson<{ quota: { books: { used: number; limit: number } } }>(res);
+      expect(body.quota.books).toEqual({ used: i, limit: 10 });
+    }
+
+    // 11th distinct bookId is rejected with 429 and quota payload
+    const eleventhRes = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/generate',
+        headers,
+        body: { task: 'outline', bookId: 'book-11', messages: [{ role: 'user', content: 'Book 11' }] },
+      }),
+    );
+    expect(eleventhRes.statusCode).toBe(429);
+    const eleventhBody = parseJson<{
+      error: { code: string; message: string };
+      quota: { kind: string; books: { used: number; limit: number }; utcDate: string; resetsAt: string };
+    }>(eleventhRes);
+    expect(eleventhBody.error.code).toBe('quota_exceeded');
+    expect(eleventhBody.quota.kind).toBe('books');
+    expect(eleventhBody.quota.books).toEqual({ used: 10, limit: 10 });
+    expect(eleventhBody.quota.utcDate).toBe('2026-11-29');
+
+    // Retrying/resuming an already-started bookId (story or outline) succeeds without consuming another slot
+    const resumeRes = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/generate',
+        headers,
+        body: { task: 'story', bookId: 'book-1', messages: [{ role: 'user', content: 'Continue book 1' }] },
+      }),
+    );
+    expect(resumeRes.statusCode).toBe(200);
+    const resumeBody = parseJson<{ quota: { books: { used: number; limit: number } } }>(resumeRes);
+    expect(resumeBody.quota.books).toEqual({ used: 10, limit: 10 });
+  });
+
+  it('4. GET /config returns 200 with etag, 304 on If-None-Match (both casings), and updated version after PUT /admin/config', async () => {
+    const store = new InMemoryBushiStore();
+    const provider = makeMockProvider();
+    const handler = createHandler({ store, provider, now: () => new Date('2026-11-29T10:00:00.000Z') });
+
+    const { token } = await createAndActivate(handler);
+
+    const firstRes = await handler(
+      makeEvent({
+        method: 'GET',
+        path: '/config',
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    );
+    expect(firstRes.statusCode).toBe(200);
+    const etag = firstRes.headers?.etag;
+    expect(etag).toBeTruthy();
+    const firstBody = parseJson<{ config: { version: number } }>(firstRes);
+    expect(firstBody.config.version).toBe(1);
+
+    // Lowercase if-none-match
+    const notModLower = await handler(
+      makeEvent({
+        method: 'GET',
+        path: '/config',
+        headers: { authorization: `Bearer ${token}`, 'if-none-match': etag! },
+      }),
+    );
+    expect(notModLower.statusCode).toBe(304);
+
+    // Mixed-case If-None-Match
+    const notModMixed = await handler(
+      makeEvent({
+        method: 'GET',
+        path: '/config',
+        headers: { authorization: `Bearer ${token}`, 'If-None-Match': etag! },
+      }),
+    );
+    expect(notModMixed.statusCode).toBe(304);
+
+    // PUT /admin/config with Cognito JWT claims and NO installation bearer token
+    const putRes = await handler(
+      makeEvent({
+        method: 'PUT',
+        path: '/admin/config',
+        adminClaims: ADMIN_CLAIMS,
+        body: {
+          features: { allowCustomSkills: false, maxActiveCustomSkillsPerBook: 2 },
+        },
+      }),
+    );
+    expect(putRes.statusCode).toBe(200);
+    const putBody = parseJson<{ config: { version: number; features: { allowCustomSkills: boolean } } }>(putRes);
+    expect(putBody.config.version).toBe(2);
+    expect(putBody.config.features.allowCustomSkills).toBe(false);
+
+    // Client GET /config with old ETag now returns 200 with updated version
+    const updatedRes = await handler(
+      makeEvent({
+        method: 'GET',
+        path: '/config',
+        headers: { authorization: `Bearer ${token}`, 'If-None-Match': etag! },
+      }),
+    );
+    expect(updatedRes.statusCode).toBe(200);
+    expect(updatedRes.headers?.etag).not.toBe(etag);
+    const updatedBody = parseJson<{ config: { version: number; features: { allowCustomSkills: boolean } } }>(
+      updatedRes,
+    );
+    expect(updatedBody.config.version).toBe(2);
+    expect(updatedBody.config.features.allowCustomSkills).toBe(false);
+  });
+
+  it('5. POST /skills/compile compiles plain text via mock provider and records TeacherSkillLogRecord', async () => {
+    const store = new InMemoryBushiStore();
+    const provider = makeMockProvider();
+    const handler = createHandler({ store, provider, now: () => new Date('2026-11-29T10:00:00.000Z') });
+
+    const { installationId, token } = await createAndActivate(handler, { mode: 'teacher', label: 'Ms. Nadia' });
+
+    const compileRes = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/skills/compile',
+        headers: { authorization: `Bearer ${token}` },
+        body: { rawText: 'Teach children to share toys kindly with classmates.' },
+      }),
+    );
+    expect(compileRes.statusCode).toBe(200);
+    const compileBody = parseJson<{
+      skillId: string;
+      compiled: { title: string; instruction: string };
+      model: string;
+    }>(compileRes);
+    expect(compileBody.skillId).toMatch(/^skill_/);
+    expect(compileBody.compiled.title).toBe('Kindness & Sharing');
+    expect(provider.calls).toHaveLength(1);
+    expect(provider.calls[0].task).toBe('skill_compile');
+
+    const storedLogs = await store.listTeacherSkillLogs();
+    expect(storedLogs).toHaveLength(1);
+    expect(storedLogs[0]).toMatchObject({
+      installationId,
+      installationLabel: 'Ms. Nadia',
+      mode: 'teacher',
+      action: 'compile',
+      skillId: compileBody.skillId,
+      rawText: 'Teach children to share toys kindly with classmates.',
+    });
+
+    const summaryRes = await handler(
+      makeEvent({
+        method: 'GET',
+        path: '/admin/summary',
+        adminClaims: ADMIN_CLAIMS,
+      }),
+    );
+    expect(summaryRes.statusCode).toBe(200);
+    const summaryBody = parseJson<{ teacherSkillLogs: Array<{ skillId?: string }> }>(summaryRes);
+    expect(summaryBody.teacherSkillLogs).toHaveLength(1);
+    expect(summaryBody.teacherSkillLogs[0].skillId).toBe(compileBody.skillId);
+  });
+
+  it('6. POST /events deduplicates repeated eventIds and redacts secrets in stored payloads', async () => {
+    const store = new InMemoryBushiStore();
+    const provider = makeMockProvider();
+    const handler = createHandler({ store, provider, now: () => new Date('2026-11-29T10:00:00.000Z') });
+
+    const { token } = await createAndActivate(handler);
+    const headers = { authorization: `Bearer ${token}` };
+
+    const batch1 = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/events',
+        headers,
+        body: {
+          events: [
+            {
+              eventId: 'evt-1',
+              type: 'book.error',
+              timestamp: '2026-11-29T09:55:00.000Z',
+              payload: {
+                message: 'Failed with key sk-1234567890abcdef1234 and token bb_inst_secret_token_999',
+                nested: { apiKey: 'sk-anotherSecretKey12345' },
+              },
+            },
+            {
+              eventId: 'evt-1', // duplicate within same batch
+              type: 'book.error',
+              timestamp: '2026-11-29T09:55:00.000Z',
+            },
+            {
+              eventId: 'evt-2',
+              type: 'book.completed',
+              timestamp: '2026-11-29T09:56:00.000Z',
+              payload: { bookId: 'book-42' },
+            },
+          ],
+        },
+      }),
+    );
+    expect(batch1.statusCode).toBe(200);
+    expect(parseJson(batch1)).toEqual({ inserted: 2, duplicates: 0 });
+
+    // Replay one existing eventId + one new eventId
+    const batch2 = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/events',
+        headers,
+        body: {
+          events: [
+            { eventId: 'evt-1', type: 'book.error', timestamp: '2026-11-29T09:55:00.000Z' },
+            { eventId: 'evt-3', type: 'app.open', timestamp: '2026-11-29T09:57:00.000Z' },
+          ],
+        },
+      }),
+    );
+    expect(batch2.statusCode).toBe(200);
+    expect(parseJson(batch2)).toEqual({ inserted: 1, duplicates: 1 });
+
+    const storedEvents = await store.listTelemetryEvents();
+    expect(storedEvents).toHaveLength(3);
+    const evt1 = storedEvents.find((e) => e.eventId === 'evt-1');
+    expect(evt1).toBeDefined();
+    const serialized = JSON.stringify(evt1?.payload ?? {});
+    expect(serialized).not.toContain('sk-1234567890abcdef1234');
+    expect(serialized).not.toContain('bb_inst_secret_token_999');
+    expect(serialized).not.toContain('sk-anotherSecretKey12345');
+  });
+
+  it('7. matchVerifiedReferences matches سيارة / food / bedtime and returns verbatim entries with citations', () => {
+    const refs = defaultServerConfig().verifiedReferences;
+    expect(refs).toEqual(DEFAULT_VERIFIED_REFERENCES);
+
+    const carMatches = matchVerifiedReferences(refs, {
+      includeDua: true,
+      queryText: 'قصة عن ركوب سيارة جديدة',
+    });
+    expect(carMatches).toHaveLength(1);
+    expect(carMatches[0].id).toBe('dua-riding-vehicle');
+    expect(carMatches[0].arabic).toBe(
+      'بِسْمِ اللَّهِ، الْحَمْدُ لِلَّهِ، سُبْحَانَ الَّذِي سَخَّرَ لَنَا هَذَا وَمَا كُنَّا لَهُ مُقْرِنِينَ، وَإِنَّا إِلَى رَبِّنَا لَمُنْقَلِبُونَ',
+    );
+    expect(carMatches[0].source).toContain('حصن المسلم');
+
+    const foodMatches = matchVerifiedReferences(refs, {
+      includeDua: true,
+      queryText: 'A warm story about sharing food at dinner',
+    });
+    expect(foodMatches).toHaveLength(1);
+    expect(foodMatches[0].id).toBe('dua-food-before');
+    expect(foodMatches[0].arabic).toBe('بِسْمِ اللَّهِ');
+    expect(foodMatches[0].source).toBe('رواه البخاري ومسلم — حصن المسلم');
+
+    const foodGratitudeMatches = matchVerifiedReferences(refs, {
+      includeDua: true,
+      queryText: 'gratitude for food',
+    });
+    expect(foodGratitudeMatches).toHaveLength(1);
+    expect(foodGratitudeMatches[0].id).toBe('dua-food-after');
+    expect(foodGratitudeMatches[0].source).toContain('حصن المسلم');
+
+    const foodToddlerMatches = matchVerifiedReferences(refs, {
+      includeDua: true,
+      queryText: 'food',
+      ageBand: 'toddler',
+    });
+    expect(foodToddlerMatches).toHaveLength(1);
+    expect(foodToddlerMatches[0].id).toBe('dua-food-before');
+    expect(foodToddlerMatches[0].arabic).toBe('بِسْمِ اللَّهِ');
+    expect(foodToddlerMatches[0].source).toBe('رواه البخاري ومسلم — حصن المسلم');
+
+    const bedtimeMatches = matchVerifiedReferences(refs, {
+      includeDua: true,
+      includeHadith: true,
+      queryText: 'A calm bedtime story before sleep',
+    });
+    expect(bedtimeMatches.length).toBeGreaterThanOrEqual(1);
+    expect(bedtimeMatches[0].id).toBe('dua-sleep');
+    expect(bedtimeMatches[0].arabic).toBe('بِاسْمِكَ اللَّهُمَّ أَمُوتُ وَأَحْيَا');
+    expect(bedtimeMatches[0].source).toBe('رواه البخاري — حصن المسلم');
+  });
+
+  it('8. POST /generate with task explain uses a secondary op and does not consume a book slot', async () => {
+    const store = new InMemoryBushiStore();
+    const provider = makeMockProvider();
+    const handler = createHandler({ store, provider, now: () => new Date('2026-11-29T10:00:00.000Z') });
+
+    const { token } = await createAndActivate(handler, { dailyBookLimit: 1 });
+    const headers = { authorization: `Bearer ${token}` };
+
+    const explainRes = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/generate',
+        headers,
+        body: {
+          task: 'explain',
+          messages: [{ role: 'user', content: 'Explain the word سَخَّرَ for a child.' }],
+        },
+      }),
+    );
+    expect(explainRes.statusCode).toBe(200);
+    const explainBody = parseJson<{
+      text: string;
+      quota: { books: { used: number; limit: number }; secondary: { used: number; limit: number } };
+    }>(explainRes);
+    expect(explainBody.quota.books).toEqual({ used: 0, limit: 1 });
+    expect(explainBody.quota.secondary.used).toBe(1);
+    expect(provider.calls[0].task).toBe('explain');
+  });
+
+  it('9. PUT /admin/config rejects http:// alibabaBaseUrl and task models missing from allowedModels', async () => {
+    const store = new InMemoryBushiStore();
+    const provider = makeMockProvider();
+    const handler = createHandler({ store, provider, now: () => new Date('2026-11-29T10:00:00.000Z') });
+    const baseRouting = defaultServerConfig().routing;
+
+    const httpRes = await handler(
+      makeEvent({
+        method: 'PUT',
+        path: '/admin/config',
+        adminClaims: ADMIN_CLAIMS,
+        body: {
+          routing: {
+            ...baseRouting,
+            alibabaBaseUrl: 'http://dashscope.aliyuncs.com/compatible-mode/v1',
+          },
+        },
+      }),
+    );
+    expect(httpRes.statusCode).toBe(400);
+    expect(parseJson<{ error: { code: string } }>(httpRes).error.code).toBe('invalid_config');
+
+    const unlistedModelRes = await handler(
+      makeEvent({
+        method: 'PUT',
+        path: '/admin/config',
+        adminClaims: ADMIN_CLAIMS,
+        body: {
+          routing: {
+            ...baseRouting,
+            storyModel: 'qwen-unlisted-model',
+          },
+        },
+      }),
+    );
+    expect(unlistedModelRes.statusCode).toBe(400);
+    expect(parseJson<{ error: { code: string } }>(unlistedModelRes).error.code).toBe('invalid_config');
+  });
+});

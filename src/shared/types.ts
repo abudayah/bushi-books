@@ -231,6 +231,63 @@ export interface Skill {
   content: string;
 }
 
+export const CUSTOM_SKILL_STAGES = ['outline', 'story', 'cover'] as const;
+export type CustomSkillStage = (typeof CUSTOM_SKILL_STAGES)[number];
+
+export const AGE_BANDS = ['toddler', 'early', 'middle', 'older'] as const;
+export type AgeBand = (typeof AGE_BANDS)[number];
+
+/** Hard cap enforced in the main process even when the renderer passes more ids. */
+export const MAX_ACTIVE_CUSTOM_SKILLS = 3;
+/** ~150 tokens: keeps a user skill from ballooning every prompt. */
+export const MAX_CUSTOM_SKILL_INSTRUCTION_CHARS = 600;
+
+/** Structured skill returned by the cloud compiler; plain-text authors never see prompt syntax. */
+export interface CompiledCustomSkill {
+  title: string;
+  appliesTo: CustomSkillStage[];
+  ageBands: AgeBand[];
+  languages: BookLanguage[];
+  instruction: string;
+  safetyWarning?: string;
+}
+
+export interface CustomSkill extends CompiledCustomSkill {
+  id: string;
+  rawText: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomSkillInput {
+  id?: string;
+  rawText: string;
+  title?: string;
+  appliesTo?: CustomSkillStage[];
+  ageBands?: AgeBand[];
+  languages?: BookLanguage[];
+  instruction?: string;
+  enabled?: boolean;
+  safetyWarning?: string;
+}
+
+export type VerifiedReferenceCategory = 'dua' | 'hadith';
+
+/** Admin-curated Dua/Hadith text mirrored from the managed cloud config; quoted verbatim only. */
+export interface VerifiedReferenceEntry {
+  id: string;
+  category: VerifiedReferenceCategory;
+  titleAr: string;
+  titleEn: string;
+  arabic: string;
+  english: string;
+  source: string;
+  tags: string[];
+  ageBands: AgeBand[];
+  enabled: boolean;
+}
+
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
@@ -347,6 +404,67 @@ export interface PlannedBeat {
   layout?: PageLayout;
 }
 
+export const TASHKEEL_LEVELS = ['auto', 'full', 'light'] as const;
+/** Arabic diacritisation level for classroom readers. */
+export type TashkeelLevel = (typeof TASHKEEL_LEVELS)[number];
+
+export type CloudMode = 'teacher' | 'family';
+
+export type AppWorkspaceMode = 'family' | 'teacher' | 'kids';
+
+export interface CloudQuotaBucket {
+  used: number;
+  limit: number;
+}
+
+export interface CloudQuotaInfo {
+  utcDate: string;
+  resetsAt: string;
+  books: CloudQuotaBucket;
+  secondary: CloudQuotaBucket;
+}
+
+/** Renderer-safe activation state: never carries the installation token. */
+export interface CloudStatus {
+  activated: boolean;
+  mode: CloudMode | null;
+  label: string | null;
+  apiBaseUrl: string | null;
+  quota: CloudQuotaInfo | null;
+  revoked: boolean;
+  configVersion: string | number | null;
+}
+
+export interface CloudActivateParams {
+  apiBaseUrl: string;
+  code: string;
+  label?: string;
+}
+
+export interface CloudCachedConfigSummary {
+  config: Record<string, unknown>;
+  configVersion: string | number | null;
+  quota: CloudQuotaInfo | null;
+  updatedAt: string;
+}
+
+export interface CloudCompiledSkill {
+  skillId: string;
+  /** Structured compiler output; older mocks/servers may still return a plain string. */
+  compiled: CompiledCustomSkill | string;
+  model: string;
+}
+
+export interface CloudSkillCompileResult extends CloudCompiledSkill {
+  quota: CloudQuotaInfo | null;
+}
+
+export interface CloudEventPayload {
+  type: string;
+  mode?: AppWorkspaceMode;
+  payload?: Record<string, unknown>;
+}
+
 export interface Book {
   schemaVersion?: number;
   id: string;
@@ -380,6 +498,11 @@ export interface Book {
   illustrationFrequency?: IllustrationFrequency;
   pageLayout?: PageLayoutChoice;
   comicPanelCount?: ComicPanelCount;
+  isClassroom?: boolean;
+  includeAdhkar?: boolean;
+  includeHadith?: boolean;
+  tashkeelLevel?: TashkeelLevel;
+  customSkillIds?: string[];
 }
 
 export interface BookSummary {
@@ -419,6 +542,11 @@ export interface GenerateRequest {
   illustrationFrequency?: IllustrationFrequency;
   pageLayout?: PageLayoutChoice;
   comicPanelCount?: ComicPanelCount;
+  isClassroom?: boolean;
+  includeAdhkar?: boolean;
+  includeHadith?: boolean;
+  tashkeelLevel?: TashkeelLevel;
+  customSkillIds?: string[];
 }
 
 export type GenerationPhase =

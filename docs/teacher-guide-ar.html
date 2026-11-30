@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>دليل المعلم السريع — كُتُب بُوشي (Bushi Books)</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 14mm;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      font-family: "SF Arabic", "Geeza Pro", "Al Bayan", "Tahoma", sans-serif;
+      color: #1F2937;
+      background: #FFFFFF;
+      line-height: 1.65;
+      font-size: 10.5pt;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    .page {
+      width: 100%;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    .page-break {
+      page-break-after: always;
+      break-after: page;
+    }
+
+    /* Hero Banner */
+    .hero {
+      background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 55%, #ECFDF5 100%);
+      border: 1.5px solid #F59E0B;
+      border-radius: 16px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .hero-text {
+      flex: 1;
+    }
+
+    .hero-pill {
+      display: inline-block;
+      background: #14532D;
+      color: #FFFFFF;
+      font-size: 8.5pt;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+
+    .hero h1 {
+      font-size: 20pt;
+      color: #14532D;
+      line-height: 1.3;
+      margin-bottom: 6px;
+    }
+
+    .hero p {
+      font-size: 10.5pt;
+      color: #374151;
+    }
+
+    .hero-svg {
+      flex-shrink: 0;
+      width: 96px;
+      height: 96px;
+    }
+
+    /* Quick Skim Strip */
+    .toc-strip {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .toc-item {
+      flex: 1;
+      min-width: 100px;
+      background: #F9FAFB;
+      border: 1px solid #E5E7EB;
+      border-radius: 10px;
+      padding: 6px 8px;
+      text-align: center;
+      font-size: 8.5pt;
+      font-weight: 600;
+      color: #1F2937;
+    }
+
+    .toc-item span {
+      display: inline-block;
+      background: #D97706;
+      color: #FFFFFF;
+      width: 18px;
+      height: 18px;
+      line-height: 18px;
+      border-radius: 50%;
+      font-size: 8pt;
+      margin-left: 4px;
+    }
+
+    /* Section Header */
+    .section-card {
+      background: #FFFFFF;
+      border: 1.5px solid #E5E7EB;
+      border-radius: 14px;
+      padding: 15px 18px;
+      margin-bottom: 14px;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1.5px solid #F3F4F6;
+    }
+
+    .step-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #14532D;
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 11pt;
+      flex-shrink: 0;
+    }
+
+    .step-badge.amber {
+      background: #D97706;
+    }
+
+    .step-badge.teal {
+      background: #0F766E;
+    }
+
+    .section-title {
+      font-size: 13.5pt;
+      font-weight: 700;
+      color: #14532D;
+    }
+
+    /* Grids & Columns */
+    .two-col {
+      display: flex;
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    .col-half {
+      flex: 1;
+    }
+
+    .col-wide {
+      flex: 1.3;
+    }
+
+    .col-narrow {
+      flex: 0.9;
+    }
+
+    .grid-2x2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    /* Step List */
+    .steps-list {
+      list-style: none;
+    }
+
+    .steps-list li {
+      position: relative;
+      padding-right: 26px;
+      margin-bottom: 8px;
+      font-size: 10pt;
+    }
+
+    .steps-list li:last-child {
+      margin-bottom: 0;
+    }
+
+    .step-num {
+      position: absolute;
+      right: 0;
+      top: 2px;
+      width: 19px;
+      height: 19px;
+      border-radius: 50%;
+      background: #FEF3C7;
+      color: #B45309;
+      border: 1px solid #F59E0B;
+      font-size: 8.5pt;
+      font-weight: 700;
+      text-align: center;
+      line-height: 17px;
+    }
+
+    /* Callouts */
+    .callout {
+      border-radius: 10px;
+      padding: 10px 13px;
+      font-size: 9.5pt;
+      margin-top: 10px;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .callout-green {
+      background: #ECFDF5;
+      border: 1px solid #6EE7B7;
+      color: #065F46;
+    }
+
+    .callout-amber {
+      background: #FFFBEB;
+      border: 1px solid #FCD34D;
+      color: #92400E;
+    }
+
+    .callout-red {
+      background: #FEF2F2;
+      border: 1px solid #FCA5A5;
+      color: #991B1B;
+    }
+
+    .callout-teal {
+      background: #F0FDFA;
+      border: 1px solid #5EEAD4;
+      color: #115E59;
+    }
+
+    .callout-icon {
+      font-size: 12pt;
+      line-height: 1.3;
+      flex-shrink: 0;
+    }
+
+    /* Mockup UI Boxes */
+    .ui-mock {
+      background: #FFFDF7;
+      border: 1.5px solid #E5E7EB;
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    .ui-mock-title {
+      font-size: 8.5pt;
+      font-weight: 700;
+      color: #6B7280;
+      margin-bottom: 8px;
+      text-align: center;
+    }
+
+    .ui-input {
+      background: #FFFFFF;
+      border: 1px solid #D1D5DB;
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 9pt;
+      color: #4B5563;
+      margin-bottom: 7px;
+    }
+
+    .ui-btn {
+      display: block;
+      width: 100%;
+      background: #14532D;
+      color: #FFFFFF;
+      text-align: center;
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 9.5pt;
+      font-weight: 700;
+    }
+
+    .ui-btn.amber-btn {
+      background: #D97706;
+    }
+
+    .ui-btn.outline-btn {
+      background: #FFFFFF;
+      color: #14532D;
+      border: 1.5px solid #14532D;
+    }
+
+    .mode-box {
+      background: #F9FAFB;
+      border: 1.5px solid #E5E7EB;
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .mode-box.teacher {
+      background: #ECFDF5;
+      border-color: #6EE7B7;
+    }
+
+    .mode-box.kids {
+      background: #FFFBEB;
+      border-color: #FCD34D;
+    }
+
+    .mode-box h4 {
+      font-size: 10.5pt;
+      color: #14532D;
+      margin-bottom: 6px;
+    }
+
+    .mode-box.kids h4 {
+      color: #B45309;
+    }
+
+    .mini-box {
+      background: #F9FAFB;
+      border: 1px solid #E5E7EB;
+      border-radius: 10px;
+      padding: 9px 11px;
+    }
+
+    .mini-box h4 {
+      font-size: 9.8pt;
+      color: #14532D;
+      margin-bottom: 3px;
+    }
+
+    .mini-box p {
+      font-size: 9.2pt;
+      color: #4B5563;
+    }
+
+    /* Chips & Badges */
+    .chips-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 7px;
+    }
+
+    .chip {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 8.5pt;
+      font-weight: 600;
+      background: #FEF3C7;
+      color: #92400E;
+      border: 1px solid #F59E0B;
+    }
+
+    .chip.green {
+      background: #DCFCE7;
+      color: #166534;
+      border-color: #86EFAC;
+    }
+
+    .chip.teal {
+      background: #CCFBF1;
+      color: #115E59;
+      border-color: #5EEAD4;
+    }
+
+    .classroom-badge {
+      display: inline-block;
+      background: #14532D;
+      color: #FFFFFF;
+      font-size: 8.5pt;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 6px;
+    }
+
+    /* Toggle Row */
+    .toggle-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #FFFFFF;
+      border: 1px solid #D1FAE5;
+      border-radius: 8px;
+      padding: 7px 10px;
+      margin-bottom: 6px;
+      font-size: 9.5pt;
+    }
+
+    .toggle-switch {
+      width: 34px;
+      height: 18px;
+      background: #16A34A;
+      border-radius: 999px;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .toggle-switch::after {
+      content: "";
+      position: absolute;
+      left: 3px;
+      top: 3px;
+      width: 12px;
+      height: 12px;
+      background: #FFFFFF;
+      border-radius: 50%;
+    }
+
+    /* Reader Mockup */
+    .reader-frame {
+      background: #1F2937;
+      border-radius: 14px;
+      padding: 12px;
+      color: #FFFFFF;
+      margin-top: 10px;
+    }
+
+    .reader-topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 8.5pt;
+      color: #D1D5DB;
+    }
+
+    .reader-body {
+      background: #FFFDF7;
+      color: #1F2937;
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      gap: 14px;
+      align-items: center;
+    }
+
+    .reader-illus {
+      width: 120px;
+      height: 92px;
+      background: #FEF3C7;
+      border: 1px solid #FCD34D;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .reader-controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 10px;
+      gap: 8px;
+    }
+
+    .rc-btn {
+      background: #374151;
+      color: #FFFFFF;
+      padding: 5px 12px;
+      border-radius: 7px;
+      font-size: 8.5pt;
+      font-weight: 600;
+    }
+
+    .rc-btn.play {
+      background: #D97706;
+    }
+
+    /* Quota Meter */
+    .quota-box {
+      background: #FFFBEB;
+      border: 1.5px solid #F59E0B;
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+
+    .quota-bar-bg {
+      width: 100%;
+      height: 14px;
+      background: #FDE68A;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 8px 0;
+    }
+
+    .quota-bar-fill {
+      width: 70%;
+      height: 100%;
+      background: linear-gradient(90deg, #D97706, #14532D);
+      border-radius: 999px;
+    }
+
+    /* Troubleshooting List */
+    .faq-item {
+      background: #F9FAFB;
+      border: 1px solid #E5E7EB;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+
+    .faq-item h4 {
+      font-size: 10pt;
+      color: #14532D;
+      margin-bottom: 3px;
+    }
+
+    .faq-item p {
+      font-size: 9.3pt;
+      color: #374151;
+    }
+
+    /* Contact Card */
+    .contact-card {
+      background: linear-gradient(135deg, #14532D 0%, #0F766E 100%);
+      color: #FFFFFF;
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-top: 12px;
+    }
+
+    .contact-card h3 {
+      font-size: 12.5pt;
+      margin-bottom: 6px;
+    }
+
+    .contact-placeholder {
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px dashed rgba(255, 255, 255, 0.65);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 10pt;
+      font-weight: 700;
+      margin: 8px 0;
+    }
+
+    .footer-note {
+      text-align: center;
+      font-size: 9pt;
+      color: #6B7280;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== الصفحة 1 ==================== -->
+  <section class="page page-break">
+    <div class="hero">
+      <div class="hero-text">
+        <span class="hero-pill">إصدار المعلم التجريبي</span>
+        <h1>دليل المعلم السريع — كُتُب بُوشي</h1>
+        <p>دليلك العملي لإنشاء قصص صفّية مصوّرة وممتعة في دقائق، مع أذكار وأحاديث موثقة وعرض صفّي يعمل دون إنترنت.</p>
+      </div>
+      <!-- Inline SVG: Storybook + Stars -->
+      <svg class="hero-svg" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="60" cy="60" r="54" fill="#FFFFFF" stroke="#F59E0B" stroke-width="3"/>
+        <path d="M28 42C28 38 32 36 36 36H58V84H36C31 84 28 86 28 88V42Z" fill="#DCFCE7" stroke="#14532D" stroke-width="2.5"/>
+        <path d="M92 42C92 38 88 36 84 36H62V84H84C89 84 92 86 92 88V42Z" fill="#FEF3C7" stroke="#14532D" stroke-width="2.5"/>
+        <line x1="60" y1="36" x2="60" y2="85" stroke="#14532D" stroke-width="2.5"/>
+        <line x1="36" y1="48" x2="52" y2="48" stroke="#166534" stroke-width="2" stroke-linecap="round"/>
+        <line x1="36" y1="57" x2="50" y2="57" stroke="#166534" stroke-width="2" stroke-linecap="round"/>
+        <line x1="68" y1="48" x2="84" y2="48" stroke="#B45309" stroke-width="2" stroke-linecap="round"/>
+        <line x1="68" y1="57" x2="82" y2="57" stroke="#B45309" stroke-width="2" stroke-linecap="round"/>
+        <path d="M60 16L62.5 22.5L69 25L62.5 27.5L60 34L57.5 27.5L51 25L57.5 22.5L60 16Z" fill="#F59E0B"/>
+      </svg>
+    </div>
+
+    <div class="toc-strip">
+      <div class="toc-item"><span>١</span> التفعيل الأول</div>
+      <div class="toc-item"><span>٢</span> وضع المعلم والأطفال</div>
+      <div class="toc-item"><span>٣</span> القصة والمهارات</div>
+      <div class="toc-item"><span>٤</span> العرض والصوت</div>
+      <div class="toc-item"><span>٥</span> الحصة والدعم</div>
+    </div>
+
+    <!-- القسم 1 -->
+    <div class="section-card">
+      <div class="section-header">
+        <span class="step-badge">١</span>
+        <h2 class="section-title">فتح التطبيق والتفعيل لأول مرة</h2>
+      </div>
+      <div class="two-col">
+        <div class="col-wide">
+          <ul class="steps-list">
+            <li><span class="step-num">١</span> افتحي تطبيق <strong>Bushi Books</strong> على جهازك.</li>
+            <li><span class="step-num">٢</span> عند الفتح لأول مرة، سيطلب التطبيق <strong>رمز التفعيل لمرة واحدة</strong> الذي وصلك من مشرف التطبيق.</li>
+            <li><span class="step-num">٣</span> أدخلي الرمز، ثم اكتبي <strong>اسمك</strong> (مثل: <em>أ. سارة</em> أو <em>معلمة الصف الثاني</em>) واضغطي <strong>تفعيل والبدء</strong>.</li>
+          </ul>
+          <div class="callout callout-green">
+            <span class="callout-icon">✓</span>
+            <div><strong>دون أي تعقيد تقني:</strong> لا تحتاجين إلى إدخال أي مفاتيح برمجية أو إعدادات متقدمة؛ يُفعَّل التطبيق مرة واحدة ويبقى جاهزاً على جهازك.</div>
+          </div>
+        </div>
+        <div class="col-narrow">
+          <div class="ui-mock">
+            <div class="ui-mock-title">شاشة التفعيل المبسطة</div>
+            <div class="ui-input">رمز التفعيل: <strong>XXXX-XXXX-XXXX</strong></div>
+            <div class="ui-input">اسم المعلم: <strong>أ. سارة</strong></div>
+            <div class="ui-btn">تفعيل والبدء</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- القسم 2 -->
+    <div class="section-card">
+      <div class="section-header">
+        <span class="step-badge amber">٢</span>
+        <h2 class="section-title">التبديل بين وضع المعلم ووضع الأطفال</h2>
+      </div>
+      <p style="font-size: 9.8pt; color: #374151; margin-bottom: 10px;">
+        بعد التفعيل، تفتح لك شاشة <strong>وضع المعلم</strong> مباشرة بإجراءات واضحة وسريعة، مع إمكانية التبديل بضغطة واحدة إلى <strong>وضع الأطفال (Kids Mode)</strong> أثناء الأنشطة الصفية.
+      </p>
+      <div class="two-col">
+        <div class="col-half mode-box teacher">
+          <h4>وضع المعلم (الشاشة الرئيسية)</h4>
+          <ul class="steps-list">
+            <li><span class="step-num">أ</span> <strong>إنشاء قصة صفية:</strong> لتجهيز قصة جديدة حول هدف تعليمي أو قيمة تربوية.</li>
+            <li><span class="step-num">ب</span> <strong>قصصي الصفية:</strong> لفتح القصص المحفوظة وعرضها على الطلاب فوراً.</li>
+          </ul>
+          <div style="margin-top: 8px; display: flex; gap: 6px;">
+            <span class="ui-btn" style="font-size: 8.5pt; padding: 5px;">+ إنشاء قصة صفية</span>
+            <span class="ui-btn outline-btn" style="font-size: 8.5pt; padding: 5px;">قصصي الصفية</span>
+          </div>
+        </div>
+        <div class="col-half mode-box kids">
+          <h4>وضع الأطفال (Kids Mode)</h4>
+          <p style="font-size: 9.4pt; color: #4B5563; margin-bottom: 8px;">
+            اضغطي على زر <strong>وضع الأطفال</strong> في الشاشة الرئيسية عندما ترغبين أن يبتكر الطلاب قصصهم بأنفسهم بتجربة مبسطة وآمنة، ويمكنك العودة لوضع المعلم في أي وقت.
+          </p>
+          <span class="ui-btn amber-btn" style="font-size: 8.5pt; padding: 5px;">التبديل إلى وضع الأطفال</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== الصفحة 2 ==================== -->
+  <section class="page page-break">
+    <div class="section-card">
+      <div class="section-header">
+        <span class="step-badge">٣</span>
+        <h2 class="section-title">إنشاء قصة صفية، خيارات الكتاب والسنة، والمهارات المخصصة</h2>
+      </div>
+
+      <p style="font-size: 9.8pt; color: #374151; margin-bottom: 10px;">
+        صُمّمت شاشة إنشاء القصة لتكون سريعة ومرنة؛ اختاري الإعدادات الأساسية، ثم فعّلي خيارات القيم والأذكار أو أضيفي مهاراتك الخاصة.
+      </p>
+
+      <!-- الإعدادات الأساسية -->
+      <div class="grid-2x2">
+        <div class="mini-box">
+          <h4>١. العمر ومستوى القراءة</h4>
+          <p>حدّدي الفئة العمرية المناسبة لطلابك (من ١ إلى ١٢ سنة) ليضبط التطبيق طول الجمل ومستواها تلقائياً.</p>
+        </div>
+        <div class="mini-box">
+          <h4>٢. اللغة والصيغة والطول</h4>
+          <p>اختاري العربية أو الإنجليزية، وصيغة <strong>كتاب فصول</strong> أو <strong>قصة مصورة</strong>، مع عدد الصفحات (٤ إلى ٢٥ صفحة).</p>
+        </div>
+        <div class="mini-box">
+          <h4>٣. الهدف التعليمي</h4>
+          <p>اكتبي وصفاً اختيارياً قصيراً لما تريدين أن يتعلمه الطلاب أو يتدرّبوا عليه خلال القصة.</p>
+        </div>
+        <div class="mini-box">
+          <h4>٤. الشخصيات والفكرة</h4>
+          <p>أضيفي أسماء شخصيات محببة وفكرة موجزة من جملة أو جملتين (اختياري).</p>
+        </div>
+      </div>
+
+      <!-- خيارات الكتاب والسنة -->
+      <div style="background: #ECFDF5; border: 1.5px solid #6EE7B7; border-radius: 12px; padding: 11px 14px; margin-bottom: 10px;">
+        <h3 style="font-size: 11pt; color: #14532D; margin-bottom: 7px;">خيارات الكتاب والسنة الموثقة</h3>
+        <div class="toggle-item">
+          <span><strong>تضمين الأذكار والأدعية اليومية الموثقة</strong> (مثل: دعاء ركوب السيارة، السفر، الطعام، النوم)</span>
+          <span class="toggle-switch"></span>
+        </div>
+        <div class="toggle-item">
+          <span><strong>تضمين حديث نبوي صحيح</strong> مناسب لعمر الطفل وموضوع القصة</span>
+          <span class="toggle-switch"></span>
+        </div>
+        <div class="toggle-item" style="margin-bottom: 6px;">
+          <span><strong>مستوى التشكيل العربي:</strong> تلقائي حسب العمر / تشكيل كامل / خفيف</span>
+          <span class="chip green" style="margin: 0;">تشكيل كامل</span>
+        </div>
+        <p style="font-size: 9pt; color: #065F46;">
+          <strong>الأمانة العلمية:</strong> عند تفعيل هذه الخيارات، يقتبس التطبيق الذكر أو الحديث <strong>بنصه الصحيح الكامل دون تغيير كلمة واحدة</strong> مع ذكر المصدر (مثل: <em>رواه البخاري</em>، <em>رواه مسلم</em>، <em>حصن المسلم</em>).
+        </p>
+      </div>
+
+      <!-- المهارات المخصصة -->
+      <div style="background: #FFFBEB; border: 1.5px solid #FCD34D; border-radius: 12px; padding: 11px 14px;">
+        <h3 style="font-size: 11pt; color: #92400E; margin-bottom: 6px;">إضافة مهارة مخصصة بنص عادي</h3>
+        <p style="font-size: 9.4pt; color: #4B5563; margin-bottom: 8px;">
+          اضغطي <strong>إضافة مهارة</strong> واكتبي هدفك بلغتك الطبيعية دون أي أوامر تقنية؛ سيحوّلها التطبيق تلقائياً إلى بطاقات بسيطة قابلة للتعديل، ويمكنك اختيار حتى <strong>٣ مهارات مخصصة</strong> في القصة الواحدة:
+        </p>
+        <div class="ui-mock" style="padding: 9px 11px;">
+          <div style="font-size: 9pt; color: #1F2937; margin-bottom: 4px;">
+            <strong>مثال ١:</strong> «تذكير الأطفال بقول بسم الله قبل الأكل والحمد لله بعده بأسلوب لطيف دون وعظ مباشر»
+          </div>
+          <div style="font-size: 9pt; color: #1F2937;">
+            <strong>مثال ٢:</strong> «التدريب على كلمات تبدأ بحرف الباء لطلاب بعمر ٥ سنوات»
+          </div>
+          <div class="chips-row">
+            <span class="chip">القصة</span>
+            <span class="chip green">العمر ٤–٦</span>
+            <span class="chip teal">العربية</span>
+            <span style="font-size: 8.5pt; color: #6B7280; align-self: center;">(بطاقات تلقائية قابلة للتعديل والتفعيل)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- تنبيه الخصوصية -->
+      <div class="callout callout-red">
+        <span class="callout-icon">!</span>
+        <div><strong>تنبيه مهم للخصوصية:</strong> يُرجى عدم كتابة أسماء الطلاب الحقيقية أو أي بيانات شخصية عنهم عند كتابة المهارات المخصصة أو أفكار القصص.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== الصفحة 3 ==================== -->
+  <section class="page page-break">
+    <!-- بطاقة كيف تكتبين مهارة رائعة؟ (تابع القسم 3) -->
+    <div class="section-card" style="background: linear-gradient(135deg, #F0FDFA 0%, #FFFBEB 100%); border-color: #5EEAD4; margin-bottom: 12px; padding: 12px 16px;">
+      <div class="section-header" style="margin-bottom: 8px; padding-bottom: 6px; border-bottom-color: #CCFBF1;">
+        <span class="step-badge teal" style="width: 24px; height: 24px; font-size: 9.5pt;">٣</span>
+        <h2 class="section-title" style="font-size: 12pt; color: #0F766E;">كيف تكتبين مهارة رائعة؟ (دليل سريع للمعلمة)</h2>
+      </div>
+
+      <div class="grid-2x2" style="gap: 8px; margin-bottom: 8px;">
+        <div class="mini-box" style="background: #FFFFFF; border-color: #CCFBF1; padding: 7px 10px;">
+          <h4 style="color: #0F766E; font-size: 9.4pt;">١. هدف واحد واضح</h4>
+          <p style="font-size: 8.8pt;">ركّزي على قيمة أو عادة أو حرف واحد فقط في كل مهارة.</p>
+        </div>
+        <div class="mini-box" style="background: #FFFFFF; border-color: #CCFBF1; padding: 7px 10px;">
+          <h4 style="color: #0F766E; font-size: 9.4pt;">٢. متى تظهر في القصة؟</h4>
+          <p style="font-size: 8.8pt;">اذكري الموقف والفئة العمرية المناسبة (مثلاً: وقت الطعام لعمر ٤–٦ سنوات).</p>
+        </div>
+        <div class="mini-box" style="background: #FFFFFF; border-color: #CCFBF1; padding: 7px 10px;">
+          <h4 style="color: #0F766E; font-size: 9.4pt;">٣. مثال واضح وأسلوب دافئ</h4>
+          <p style="font-size: 8.8pt;">أضيفي عبارة أو مثالاً قصيراً واذكري الأسلوب المرغوب (لطيف وممتع دون وعظ مباشر).</p>
+        </div>
+        <div class="mini-box" style="background: #FFFFFF; border-color: #CCFBF1; padding: 7px 10px;">
+          <h4 style="color: #0F766E; font-size: 9.4pt;">٤. مختصر وبلا بيانات شخصية</h4>
+          <p style="font-size: 8.8pt;">جملتان إلى أربع جمل واضحة، ودون ذكر أسماء طلاب أو معلومات شخصية.</p>
+        </div>
+      </div>
+
+      <div class="ui-mock" style="padding: 8px 11px; border-color: #99F6E4; margin-bottom: 6px;">
+        <div style="font-size: 8.8pt; color: #1F2937; margin-bottom: 3px;">
+          <strong>أمثلة جاهزة للاستلهام:</strong>
+        </div>
+        <div style="font-size: 8.7pt; color: #374151; margin-bottom: 3px;">
+          • «علّمي الأطفال قول <strong>بسم الله</strong> قبل الطعام و<strong>الحمد لله</strong> بعده أثناء نزهة مدرسية لعمر ٤–٦ سنوات، بأسلوب قصصي مرح ولطيف دون وعظ مباشر.»
+        </div>
+        <div style="font-size: 8.7pt; color: #374151;">
+          • «أبرزي كلمات مألوفة تبدأ بحرف <strong>الباء</strong> مثل (باب، بطة، بيت) في حوارات قصيرة لعمر ٥ سنوات.»
+        </div>
+      </div>
+
+      <div style="font-size: 8.8pt; color: #115E59; display: flex; align-items: center; gap: 6px;">
+        <span>↔</span>
+        <span><strong>ملاحظة مريحة:</strong> يمكنكِ <strong>توسيع مربع كتابة المهارة</strong> بحرية لتتمكني من الكتابة والتعديل بمساحة مريحة وواضحة.</span>
+      </div>
+    </div>
+
+    <div class="section-card" style="padding: 13px 16px;">
+      <div class="section-header" style="margin-bottom: 8px; padding-bottom: 6px;">
+        <span class="step-badge teal">٤</span>
+        <h2 class="section-title">المكتبة، شارة القصص الصفية، والعرض بملء الشاشة مع القراءة الصوتية</h2>
+      </div>
+
+      <div class="two-col" style="margin-bottom: 10px;">
+        <div class="col-half mini-box">
+          <h4>تصفية القصص بشارة «صفّي (Classroom)»</h4>
+          <p>
+            تُحفظ كل قصة تنشئينها في وضع المعلم داخل المكتبة المحلية مع شارة <span class="classroom-badge">صفّي (Classroom)</span> لتصفيتها والوصول إليها فوراً بين باقي القصص.
+          </p>
+        </div>
+        <div class="col-half mini-box">
+          <h4>العرض بملء الشاشة والتنقل</h4>
+          <p>
+            افتحي القصة بملء الشاشة لعرضها على السبورة أو شاشة الصف بنص كبير ورسومات واضحة، وتنقّلي بين الصفحات عبر <strong>أزرار السابق/التالي</strong> أو <strong>أسهم لوحة المفاتيح</strong>.
+          </p>
+        </div>
+      </div>
+
+      <!-- محاكاة شاشة العرض -->
+      <div class="reader-frame">
+        <div class="reader-topbar">
+          <span><span class="classroom-badge">صفّي (Classroom)</span> &nbsp; قصة: رحلة بسم الله</span>
+          <span>✕ خروج إلى مكتبة الصف</span>
+        </div>
+        <div class="reader-body">
+          <div class="reader-illus">
+            <svg width="76" height="64" viewBox="0 0 80 68" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <rect x="6" y="10" width="68" height="48" rx="8" fill="#DCFCE7" stroke="#14532D" stroke-width="2"/>
+              <circle cx="26" cy="26" r="7" fill="#F59E0B"/>
+              <path d="M12 50L30 34L44 44L56 32L68 50H12Z" fill="#86EFAC" stroke="#166534" stroke-width="1.5"/>
+            </svg>
+          </div>
+          <div style="flex: 1;">
+            <div style="font-size: 11.5pt; font-weight: 700; color: #14532D; margin-bottom: 4px;">الصفحة ٣ من ١٠</div>
+            <p style="font-size: 10pt; color: #1F2937;">
+              جلس زيد مع أصدقائه حول مائدة الغداء، فتذكّر أن يقول: <strong>«بِسْمِ اللَّهِ»</strong> قبل أن يبدأ الأكل بيده اليمنى.
+            </p>
+          </div>
+        </div>
+        <div class="reader-controls">
+          <span class="rc-btn">→ الصفحة السابقة</span>
+          <span class="rc-btn play">▶ تشغيل القراءة الصوتية (TTS)</span>
+          <span class="rc-btn">الصفحة التالية ←</span>
+        </div>
+      </div>
+
+      <div class="callout callout-teal" style="margin-top: 12px;">
+        <span class="callout-icon">🔊</span>
+        <div>
+          <strong>القراءة الصوتية (TTS):</strong> استخدمي زر <strong>تشغيل / إيقاف مؤقت</strong> الواضح داخل شاشة العرض للاستماع إلى القصة أثناء الدرس أو في ركن القراءة الصامتة.
+        </div>
+      </div>
+
+      <div class="callout callout-green" style="margin-top: 10px;">
+        <span class="callout-icon">✓</span>
+        <div>
+          <strong>تعمل 100% دون إنترنت:</strong> جميع القصص المحفوظة في مكتبتك تبقى متاحة للقراءة، والعرض بملء الشاشة، والقراءة الصوتية، والتصدير إلى ملف <strong>PDF</strong> بشكل كامل حتى عند انقطاع الإنترنت داخل الصف.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== الصفحة 4 ==================== -->
+  <section class="page">
+    <div class="section-card">
+      <div class="section-header">
+        <span class="step-badge amber">٥</span>
+        <h2 class="section-title">الحد اليومي واستكشاف الأخطاء والتواصل</h2>
+      </div>
+
+      <!-- الحصة اليومية -->
+      <div class="quota-box">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <strong style="font-size: 10.8pt; color: #92400E;">الحصة اليومية: ١٠ قصص جديدة يومياً</strong>
+          <span class="chip" style="margin: 0;">تم استخدام ٧ من ١٠ اليوم</span>
+        </div>
+        <div class="quota-bar-bg">
+          <div class="quota-bar-fill"></div>
+        </div>
+        <ul class="steps-list" style="margin-top: 6px;">
+          <li><span class="step-num">١</span> تتجدد الحصة اليومية تلقائياً كل يوم حسب <strong>توقيت UTC</strong>.</li>
+          <li><span class="step-num">٢</span> الحصة <strong>مشتركة</strong> بين <strong>وضع المعلم</strong> و<strong>وضع الأطفال</strong> على نفس الجهاز.</li>
+          <li><span class="step-num">٣</span> <strong>إعادة المحاولة أو استئناف نفس القصة</strong> التي لم تكتمل <strong>لا يستهلك حصة إضافية</strong> من رصيدك.</li>
+        </ul>
+      </div>
+
+      <!-- حلول سريعة -->
+      <h3 style="font-size: 11pt; color: #14532D; margin: 10px 0 8px;">حلول سريعة للمشكلات الشائعة</h3>
+
+      <div class="faq-item">
+        <h4>ماذا لو انقطع الإنترنت أثناء الحصة؟</h4>
+        <p>لا تقلقي؛ جميع قصصك المحفوظة تُفتح وتُعرض بملء الشاشة وتُقرأ وتُصدَّر كملف PDF <strong>دون إنترنت 100%</strong>. الاتصال بالإنترنت مطلوب فقط عند إنشاء قصة جديدة.</p>
+      </div>
+
+      <div class="faq-item">
+        <h4>ماذا لو توقف الإنشاء أو أُغلق التطبيق في منتصف القصة؟</h4>
+        <p>يحفظ التطبيق كل صفحة مكتملة تلقائياً على جهازك؛ افتحي القصة واضغطي <strong>إعادة المحاولة / استئناف</strong> لإكمالها من حيث توقفت دون فقدان الصفحات السابقة أو استهلاك قصة إضافية.</p>
+      </div>
+
+      <div class="faq-item" style="margin-bottom: 0;">
+        <h4>ظهرت رسالة خطأ أثناء إنشاء القصة</h4>
+        <p>اضغطي على زر <strong>إعادة المحاولة</strong> الظاهر في الرسالة. إذا تكررت المشكلة، التقطي صورة للشاشة وتواصلي مع مشرف التطبيق.</p>
+      </div>
+
+      <!-- بطاقة التواصل -->
+      <div class="contact-card">
+        <h3>الدعم الفني وملاحظات المعلمين</h3>
+        <p style="font-size: 9.5pt; opacity: 0.95;">
+          للاستفسار، أو طلب تجديد/تعديل الحصة، أو مشاركة أفكار لمهارات وأذكار جديدة تحتاجينها في صفك:
+        </p>
+        <div class="contact-placeholder">
+          للتواصل مع المشرف: [البريد الإلكتروني أو رقم الواتساب]
+        </div>
+      </div>
+
+      <div class="footer-note">
+        نتمنى لكِ ولطلابكِ تجربة تعليمية ماتعة ومباركة مع كُتُب بُوشي (Bushi Books)
+      </div>
+    </div>
+  </section>
+
+</body>
+</html>
