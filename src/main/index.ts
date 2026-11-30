@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { ASSET_SCHEME } from '../shared/ipc';
 import { buildPdfHtml } from './pdf/template';
-import { builtInSkillsPath, createServices, registerIpc, starterBooksPath, type Services } from './ipc';
+import { builtInSkillsPath, createServices, registerIpc, startCloudAutoSync, starterBooksPath, type Services } from './ipc';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -15,6 +15,7 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null;
 let services: Services | null = null;
+let stopCloudAutoSync: (() => void) | null = null;
 
 function iconPath(): string {
   return app.isPackaged
@@ -146,6 +147,7 @@ if (!gotLock) {
       }
     }
     createWindow();
+    stopCloudAutoSync = startCloudAutoSync(services);
 
     if (app.isPackaged) {
       setTimeout(() => void services?.updater.check(), 4000);
@@ -154,6 +156,11 @@ if (!gotLock) {
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
+  });
+
+  app.on('will-quit', () => {
+    stopCloudAutoSync?.();
+    stopCloudAutoSync = null;
   });
 
   app.on('window-all-closed', () => {

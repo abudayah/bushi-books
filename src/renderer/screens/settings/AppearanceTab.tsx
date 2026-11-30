@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Check } from 'lucide-react';
 import { THEME_DEFINITIONS } from '../../../shared/themes';
 import type { AppTheme, UiLanguage } from '../../../shared/types';
 import { useI18n, type TranslationKey } from '../../i18n';
@@ -83,7 +84,11 @@ export function AppearanceTab() {
                     <span className="text-sm font-extrabold text-ink">
                       {t(`appearance.theme.${theme.id}` as TranslationKey)}
                     </span>
-                    {selected ? <span className="chip chip-gold text-[10px]">✓</span> : null}
+                    {selected ? (
+                      <span className="chip chip-gold text-[10px]">
+                        <Check className="h-3 w-3" aria-hidden="true" />
+                      </span>
+                    ) : null}
                   </div>
                   <p className="mt-0.5 text-xs font-semibold text-ink-muted">
                     {t(`appearance.theme.${theme.id}.desc` as TranslationKey)}
@@ -135,7 +140,11 @@ export function AppearanceTab() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-base font-extrabold text-ink">{t(option.labelKey)}</span>
-                    {selected ? <span className="chip chip-gold text-[10px]">✓</span> : null}
+                    {selected ? (
+                      <span className="chip chip-gold text-[10px]">
+                        <Check className="h-3 w-3" aria-hidden="true" />
+                      </span>
+                    ) : null}
                   </div>
                   <p className="mt-0.5 text-xs font-semibold text-ink-muted">{t(option.descKey)}</p>
                 </div>

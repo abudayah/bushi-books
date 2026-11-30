@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import type { CloudStatus } from '../../shared/types';
 import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
@@ -7,6 +8,8 @@ import { useApp } from '../state/AppContext';
 interface Props {
   onActivated: (status: CloudStatus) => void;
   onLocalDevBypass: () => void;
+  /** Escape hatch so a wrong Teacher Mode pick never traps the user on this screen. */
+  onSwitchToFamily?: () => void;
 }
 
 function getDefaultServerUrl(cloudStatus: CloudStatus | null): string {
@@ -27,7 +30,7 @@ function friendlyActivationError(raw: string, t: ReturnType<typeof useI18n>['t']
   return raw;
 }
 
-export function ActivationScreen({ onActivated, onLocalDevBypass }: Props) {
+export function ActivationScreen({ onActivated, onLocalDevBypass, onSwitchToFamily }: Props) {
   const { cloudStatus, refreshCloudStatus, setWorkspaceMode, setPreferences, notify } = useApp();
   const { t, lang } = useI18n();
 
@@ -186,6 +189,18 @@ export function ActivationScreen({ onActivated, onLocalDevBypass }: Props) {
             {busy ? t('activation.submitting') : t('activation.submit')}
           </button>
         </form>
+
+        {!cloudStatus?.revoked && onSwitchToFamily ? (
+          <button
+            type="button"
+            className="btn btn-ghost flex w-full items-center justify-center gap-2 py-2.5 text-sm"
+            onClick={onSwitchToFamily}
+            disabled={busy}
+          >
+            <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+            {t('activation.backToFamily')}
+          </button>
+        ) : null}
 
         <div className="border-t border-ink/15 pt-4 text-center">
           <button

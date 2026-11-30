@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Mic, Square } from 'lucide-react';
 import type { BookLanguage } from '../../shared/types';
 import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
@@ -219,7 +220,11 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
           disabled={disabled || status === 'transcribing'}
           aria-pressed={status === 'recording'}
         >
-          <span aria-hidden="true">{status === 'recording' ? '⏹️' : '🎙️'}</span>
+          {status === 'recording' ? (
+            <Square className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <Mic className="h-4 w-4" aria-hidden="true" />
+          )}
           {status === 'recording'
             ? t('voice.stopRecording')
             : status === 'transcribing'

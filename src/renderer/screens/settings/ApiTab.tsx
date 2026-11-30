@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Square, TriangleAlert, Volume2, X } from 'lucide-react';
 import {
   DEFAULT_GEMINI_STORY_MODEL,
   DEFAULT_TTS_SPEED,
@@ -403,8 +404,13 @@ export function ApiTab({ token, config }: Props) {
 
             {geminiResult ? (
               <div className="space-y-2 rounded-2xl border-2 border-ink bg-subtle p-3.5 text-sm font-semibold">
-                <p className={geminiResult.ok ? 'text-[#166534]' : 'text-[#BE123C]'}>
-                  {geminiResult.ok ? '✓' : '✕'} {geminiResult.message}
+                <p className={`flex items-center gap-1.5 ${geminiResult.ok ? 'text-[#166534]' : 'text-[#BE123C]'}`}>
+                  {geminiResult.ok ? (
+                    <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  )}
+                  {geminiResult.message}
                 </p>
                 {geminiResult.models.length > 0 ? (
                   <details>
@@ -559,10 +565,15 @@ export function ApiTab({ token, config }: Props) {
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              className="btn btn-gold"
+              className="btn btn-gold flex items-center gap-2"
               disabled={previewState === 'loading'}
               onClick={() => void previewVoice()}
             >
+              {previewState === 'playing' ? (
+                <Square className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Volume2 className="h-4 w-4" aria-hidden="true" />
+              )}
               {previewState === 'loading'
                 ? t('api.ttsPreviewingButton')
                 : previewState === 'playing'
@@ -570,8 +581,13 @@ export function ApiTab({ token, config }: Props) {
                   : t('api.ttsPreviewButton')}
             </button>
             {previewStatus ? (
-              <span className={`text-xs font-bold ${previewStatus.ok ? 'text-[#166534]' : 'text-[#BE123C]'}`}>
-                {previewStatus.ok ? '✓' : '✕'} {previewStatus.text}
+              <span className={`flex items-center gap-1.5 text-xs font-bold ${previewStatus.ok ? 'text-[#166534]' : 'text-[#BE123C]'}`}>
+                {previewStatus.ok ? (
+                  <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                )}
+                {previewStatus.text}
               </span>
             ) : null}
           </div>
@@ -670,12 +686,22 @@ export function ApiTab({ token, config }: Props) {
 
       {result ? (
         <div className="space-y-2 rounded-2xl border-2 border-ink bg-surface p-4 text-sm font-semibold">
-          <p className={result.ok ? 'text-[#166534]' : 'text-[#BE123C]'}>
-            {result.ok ? '✓' : '✕'} {result.message}
+          <p className={`flex items-center gap-1.5 ${result.ok ? 'text-[#166534]' : 'text-[#BE123C]'}`}>
+            {result.ok ? (
+              <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            {result.message}
           </p>
           {result.imageOk !== null ? (
-            <p className={result.imageOk ? 'text-[#166534]' : 'text-[#B45309]'}>
-              {result.imageOk ? '✓' : '!'} {result.imageMessage}
+            <p className={`flex items-center gap-1.5 ${result.imageOk ? 'text-[#166534]' : 'text-[#B45309]'}`}>
+              {result.imageOk ? (
+                <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+              {result.imageMessage}
             </p>
           ) : null}
           {result.models.length > 0 ? (

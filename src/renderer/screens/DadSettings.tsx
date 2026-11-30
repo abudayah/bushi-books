@@ -1,4 +1,19 @@
 import { useCallback, useState } from 'react';
+import {
+  ArrowLeft,
+  Cloud,
+  Download,
+  Home,
+  KeyRound,
+  Lock,
+  Palette,
+  RefreshCw,
+  School,
+  Shield,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react';
+import type { AppWorkspaceMode } from '../../shared/types';
 import { PinPad } from '../components/PinPad';
 import { PinSetupModal } from '../components/PinSetupModal';
 import { useI18n, type TranslationKey } from '../i18n';
@@ -13,27 +28,41 @@ import { UpdatesTab } from './settings/UpdatesTab';
 interface Props {
   onBack: () => void;
   onOpenActivation?: () => void;
+  onSwitchMode: (mode: AppWorkspaceMode) => void;
 }
 
 const TABS = [
-  { id: 'appearance', labelKey: 'settings.tab.appearance', icon: '🎨', dadOnly: false },
-  { id: 'api', labelKey: 'settings.tab.api', icon: '🔑', dadOnly: true },
-  { id: 'limits', labelKey: 'settings.tab.limits', icon: '🛡', dadOnly: true },
-  { id: 'updates', labelKey: 'settings.tab.updates', icon: '⬆', dadOnly: true },
-  { id: 'runtime', labelKey: 'settings.tab.runtime', icon: '🧰', dadOnly: true },
-] as const;
+  { id: 'appearance', labelKey: 'settings.tab.appearance', icon: Palette, dadOnly: false },
+  { id: 'api', labelKey: 'settings.tab.api', icon: KeyRound, dadOnly: true },
+  { id: 'limits', labelKey: 'settings.tab.limits', icon: Shield, dadOnly: true },
+  { id: 'updates', labelKey: 'settings.tab.updates', icon: Download, dadOnly: true },
+  { id: 'runtime', labelKey: 'settings.tab.runtime', icon: Wrench, dadOnly: true },
+] as const satisfies readonly { id: string; labelKey: TranslationKey; icon: LucideIcon; dadOnly: boolean }[];
 
 const MANAGED_TABS = [
-  { id: 'managed', labelKey: 'settings.managedTab', icon: '☁️' },
-  { id: 'appearance', labelKey: 'settings.tab.appearance', icon: '🎨' },
-] as const;
+  { id: 'managed', labelKey: 'settings.managedTab', icon: Cloud },
+  { id: 'appearance', labelKey: 'settings.tab.appearance', icon: Palette },
+] as const satisfies readonly { id: string; labelKey: TranslationKey; icon: LucideIcon }[];
 
 type TabId = (typeof TABS)[number]['id'] | 'managed';
 
-export function DadSettings({ onBack, onOpenActivation }: Props) {
+function formatSyncTime(iso: string, lang: 'en' | 'ar'): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString(lang === 'ar' ? 'ar-SA' : undefined, {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function DadSettings({ onBack, onOpenActivation, onSwitchMode }: Props) {
   const {
     config,
     cloudStatus,
+    cloudConfig,
+    workspaceMode,
     refreshConfig,
     refreshCloudStatus,
     setLocalDevBypass,
@@ -42,13 +71,12 @@ export function DadSettings({ onBack, onOpenActivation }: Props) {
     setDadToken: setToken,
     lockDad,
   } = useApp();
-  const { t, lang, isRtl } = useI18n();
+  const { t, lang } = useI18n();
   const isManaged = Boolean(cloudStatus?.activated);
   const [pinError, setPinError] = useState('');
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<TabId>(isManaged ? 'managed' : 'appearance');
   const [debugBusy, setDebugBusy] = useState(false);
-  const [syncBusy, setSyncBusy] = useState(false);
   const [deactivateBusy, setDeactivateBusy] = useState(false);
 
   const verify = useCallback(
@@ -93,19 +121,6 @@ export function DadSettings({ onBack, onOpenActivation }: Props) {
     notify(t('settings.lockedToast'), 'info');
   }, [lockDad, notify, t]);
 
-  const handleSyncConfig = useCallback(async () => {
-    setSyncBusy(true);
-    try {
-      await api.invoke('cloud:syncConfig');
-      await refreshCloudStatus();
-      notify(t('settings.managedSyncToast'), 'good');
-    } catch (error) {
-      notify(errorMessage(error), 'bad');
-    } finally {
-      setSyncBusy(false);
-    }
-  }, [refreshCloudStatus, notify, t]);
-
   const handleDeactivate = useCallback(async () => {
     setDeactivateBusy(true);
     try {
@@ -126,18 +141,52 @@ export function DadSettings({ onBack, onOpenActivation }: Props) {
   const activeManagedTab = tab === 'appearance' ? 'appearance' : 'managed';
   const activeTabMeta = TABS.find((item) => item.id === tab) ?? TABS[0];
   const needsPin = !isManaged && activeTabMeta.dadOnly && !token;
-  const backArrow = isRtl ? '→' : '←';
+  const lastSyncedAt = cloudConfig?.updatedAt ? formatSyncTime(cloudConfig.updatedAt, lang) : '';
+
+  const modeSwitcher = (
+    <section className="card space-y-3 p-5">
+      <div>
+        <h2 className="text-base font-extrabold text-ink">{t('settings.workspaceModeTitle')}</h2>
+        <p className="mt-0.5 text-xs font-semibold text-ink-muted">{t('settings.workspaceModeSubtitle')}</p>
+      </div>
+      <div role="group" aria-label={t('mode.switcherLabel')} className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          aria-pressed={workspaceMode === 'teacher'}
+          onClick={() => onSwitchMode('teacher')}
+          className={`btn flex items-center gap-2 ${workspaceMode === 'teacher' ? 'btn-primary' : 'btn-ghost'}`}
+        >
+          <School className="h-4 w-4" aria-hidden="true" />
+          {t('settings.modeTeacher')}
+        </button>
+        <button
+          type="button"
+          aria-pressed={workspaceMode === 'family'}
+          onClick={() => onSwitchMode('family')}
+          className={`btn flex items-center gap-2 ${workspaceMode === 'family' ? 'btn-primary' : 'btn-ghost'}`}
+        >
+          <Home className="h-4 w-4" aria-hidden="true" />
+          {t('settings.modeFamily')}
+        </button>
+        {workspaceMode === 'kids' ? (
+          <span className="chip chip-gold self-center text-xs font-extrabold">{t('settings.modeKidsActive')}</span>
+        ) : null}
+      </div>
+    </section>
+  );
 
   return (
     <div className="fade-in space-y-5">
       <div className="flex flex-wrap items-center gap-3">
-        <button className="btn btn-ghost" onClick={onBack}>
-          {backArrow} {t('settings.books')}
+        <button className="btn btn-ghost flex items-center gap-2" onClick={onBack}>
+          <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+          {t('settings.books')}
         </button>
         <h1 className="flex-1 text-xl font-extrabold text-ink">{t('settings.title')}</h1>
         {!isManaged && onOpenActivation ? (
-          <button type="button" className="btn btn-ghost text-xs" onClick={onOpenActivation}>
-            ☁️ {t('settings.activateCodeButton')}
+          <button type="button" className="btn btn-ghost flex items-center gap-2 text-xs" onClick={onOpenActivation}>
+            <Cloud className="h-4 w-4" aria-hidden="true" />
+            {t('settings.activateCodeButton')}
           </button>
         ) : null}
         {!isManaged && token ? (
@@ -155,12 +204,15 @@ export function DadSettings({ onBack, onOpenActivation }: Props) {
             >
               {t('settings.debugLabel', { state: config.debugMode ? t('common.on') : t('common.offUpper') })}
             </button>
-            <button className="btn btn-ghost" onClick={relock}>
+            <button className="btn btn-ghost flex items-center gap-2" onClick={relock}>
+              <Lock className="h-4 w-4" aria-hidden="true" />
               {t('settings.lock')}
             </button>
           </>
         ) : null}
       </div>
+
+      {modeSwitcher}
 
       {isManaged ? (
         <>
@@ -169,10 +221,10 @@ export function DadSettings({ onBack, onOpenActivation }: Props) {
               <button
                 key={option.id}
                 onClick={() => setTab(option.id)}
-                className={`btn ${activeManagedTab === option.id ? 'btn-primary' : 'btn-ghost'}`}
+                className={`btn flex items-center gap-2 ${activeManagedTab === option.id ? 'btn-primary' : 'btn-ghost'}`}
               >
-                <span>{option.icon}</span>
-                {t(option.labelKey as TranslationKey)}
+                <option.icon className="h-4 w-4" aria-hidden="true" />
+                {t(option.labelKey)}
               </button>
             ))}
           </div>
@@ -227,19 +279,17 @@ export function DadSettings({ onBack, onOpenActivation }: Props) {
                   ) : null}
                 </dl>
 
-                <div className="flex flex-wrap gap-3 border-t border-ink/15 pt-4">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={syncBusy || deactivateBusy}
-                    onClick={() => void handleSyncConfig()}
-                  >
-                    {syncBusy ? t('settings.managedSyncing') : t('settings.managedSync')}
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink/15 pt-4">
+                  <p className="flex items-center gap-2 text-xs font-bold text-ink-muted" role="status">
+                    <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {lastSyncedAt
+                      ? t('settings.autoSyncLast', { time: lastSyncedAt })
+                      : t('settings.autoSyncPending')}
+                  </p>
                   <button
                     type="button"
                     className="btn btn-danger"
-                    disabled={syncBusy || deactivateBusy}
+                    disabled={deactivateBusy}
                     onClick={() => void handleDeactivate()}
                   >
                     {deactivateBusy ? t('settings.managedDeactivating') : t('settings.managedDeactivate')}
@@ -257,11 +307,11 @@ export function DadSettings({ onBack, onOpenActivation }: Props) {
                 <button
                   key={option.id}
                   onClick={() => setTab(option.id)}
-                  className={`btn ${tab === option.id ? 'btn-primary' : 'btn-ghost'}`}
+                  className={`btn flex items-center gap-2 ${tab === option.id ? 'btn-primary' : 'btn-ghost'}`}
                 >
-                  <span>{option.icon}</span>
-                  {t(option.labelKey as TranslationKey)}
-                  {option.dadOnly && !token ? <span aria-hidden="true" className="text-xs opacity-75">🔒</span> : null}
+                  <option.icon className="h-4 w-4" aria-hidden="true" />
+                  {t(option.labelKey)}
+                  {option.dadOnly && !token ? <Lock className="h-3 w-3 opacity-75" aria-hidden="true" /> : null}
                 </button>
               ))}
             </div>

@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { BookOpen, Sparkle } from 'lucide-react';
 import {
   resolveIllustrationFrequency,
   resolvePageLayout,
@@ -143,8 +144,8 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
             draggable={false}
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center rounded-2xl border-2 border-ink bg-subtle text-6xl">
-            📖
+          <div className="flex h-full w-full items-center justify-center rounded-2xl border-2 border-ink bg-subtle">
+            <BookOpen className="h-16 w-16 text-ink-muted" aria-hidden="true" />
           </div>
         )}
       </div>
@@ -159,7 +160,11 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
         dir={rtl ? 'rtl' : 'ltr'}
         className={`book-title-page flex h-full w-full flex-col items-center justify-center gap-3 px-8 text-center ${paperClass}`}
       >
-        <span className={`text-lg tracking-[0.4em] ${dark ? 'text-night-line' : 'text-purple'}`}>✦ ✧ ✦</span>
+        <span className={`flex items-center gap-3 ${dark ? 'text-night-line' : 'text-purple'}`} aria-hidden="true">
+          <Sparkle className="h-4 w-4" />
+          <Sparkle className="h-3 w-3" />
+          <Sparkle className="h-4 w-4" />
+        </span>
         <h2
           dir="auto"
           className={`story-text font-bold leading-snug ${dark ? 'text-canvas' : 'text-ink'} ${rtl ? 'arabic' : ''}`}
@@ -233,7 +238,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
               </h3>
             ) : null}
             <div className="chapter-rule">
-              <span>✦</span>
+              <Sparkle className="h-3.5 w-3.5" aria-hidden="true" />
             </div>
             <PageCopy page={page} rtl={rtl} dark={dark} dropCap={page.index === 1 || layout === 'chapter-opener'} />
           </div>
@@ -312,7 +317,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
               </h3>
             ) : null}
             <div className="chapter-rule">
-              <span>✦</span>
+              <Sparkle className="h-3.5 w-3.5" aria-hidden="true" />
             </div>
             <PageCopy page={page} rtl={rtl} dark={dark} dropCap />
           </div>
@@ -334,7 +339,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
               </h3>
             ) : null}
             <div className="chapter-rule">
-              <span>✦</span>
+              <Sparkle className="h-3.5 w-3.5" aria-hidden="true" />
             </div>
             <PageCopy page={page} rtl={rtl} dark={dark} dropCap={false} />
           </div>
@@ -357,7 +362,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
             </h3>
           ) : null}
           <div className="chapter-rule">
-            <span>✦</span>
+            <Sparkle className="h-3.5 w-3.5" aria-hidden="true" />
           </div>
           <PageCopy page={page} rtl={rtl} dark={dark} dropCap={false} />
         </div>

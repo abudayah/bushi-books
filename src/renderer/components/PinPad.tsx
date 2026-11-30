@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Delete } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 interface Props {
@@ -60,10 +61,11 @@ export function PinPad({ busy, error, onSubmit }: Props) {
             key={key}
             type="button"
             disabled={busy}
+            aria-label={key === 'back' ? t('pin.backspace') : undefined}
             onClick={() => press(key)}
             className={`btn btn-ghost py-3.5 text-xl ${key === 'clear' || key === 'back' ? 'text-sm' : ''}`}
           >
-            {key === 'clear' ? t('common.clear') : key === 'back' ? '⌫' : key}
+            {key === 'clear' ? t('common.clear') : key === 'back' ? <Delete className="mx-auto h-5 w-5" aria-hidden="true" /> : key}
           </button>
         ))}
       </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import type { BookGenerationUsage, DiagnosticsReport, ModelKind, ProviderUsageBreakdown, RuntimeInfo, StoryProvider } from '../../../shared/types';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { api, errorMessage, formatDate } from '../../lib/api';
@@ -277,7 +278,7 @@ export function RuntimeTab({ token }: { token: string }) {
               <span className="flex flex-wrap items-center gap-1.5" dir="ltr">
                 {route.models.map((model, index) => (
                   <span key={model} className="flex items-center gap-1.5">
-                    {index > 0 ? <span className="text-xs font-bold text-ink-muted">→</span> : null}
+                    {index > 0 ? <ArrowRight className="h-3 w-3 text-ink-muted" aria-hidden="true" /> : null}
                     <span className={`chip ${index === 0 ? 'chip-gold' : ''}`}>{model}</span>
                   </span>
                 ))}

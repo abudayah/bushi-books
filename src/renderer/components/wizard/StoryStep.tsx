@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Sparkles } from 'lucide-react';
 import { MIN_PAGES } from '../../../shared/limits';
 import { GENRES, type BookLanguage, type Genre } from '../../../shared/types';
 import { useI18n, type TranslationKey } from '../../i18n';
@@ -90,7 +91,8 @@ export function StoryStep({
             {t('wizard.story.ideaLabel')}{' '}
             <span className="font-medium text-ink-muted">{t('common.optional')}</span>
           </label>
-          <button type="button" className="chip chip-gold cursor-pointer" onClick={surprise}>
+          <button type="button" className="chip chip-gold inline-flex cursor-pointer items-center gap-1" onClick={surprise}>
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
             {t('wizard.story.surpriseMe')}
           </button>
         </div>

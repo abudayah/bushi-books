@@ -88,11 +88,11 @@ export function createServices(
     os: process.platform,
     secretAdapter: loadSafeStorage(),
   });
-  kickCloudBackgroundSync(cloud);
   const send = (channel: string, payload: unknown) => {
     const win = window();
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
   };
+  kickCloudBackgroundSync(cloud, () => send(CLOUD_STATUS_EVENT, cloud.getStatus()));
   const generator = new BookGenerator({
     config,
     skills: (): Skill[] => loadSkills(skillsDir),
@@ -114,10 +114,56 @@ export function createServices(
 }
 
 /** Offline at startup must never crash the app: config refresh and event upload stay best-effort. */
-function kickCloudBackgroundSync(cloud: CloudClient): void {
+function kickCloudBackgroundSync(cloud: CloudClient, onSynced?: () => void): void {
   if (!cloud.isActivated()) return;
-  void cloud.syncConfig().catch(() => {});
+  void cloud.syncConfig().then(onSynced, onSynced);
   void cloud.flushEvents().catch(() => {});
+}
+
+export const CLOUD_STATUS_EVENT = 'cloud:statusChanged';
+const FOCUS_SYNC_THROTTLE_MS = 5 * 60_000;
+const BACKGROUND_SYNC_INTERVAL_MS = 15 * 60_000;
+export const CLOUD_CONFIG_STALE_MS = 15 * 60_000;
+
+export function isCloudConfigStale(cached: CachedCloudConfig | null, nowMs: number): boolean {
+  if (!cached) return true;
+  const updated = Date.parse(cached.updatedAt);
+  return !Number.isFinite(updated) || nowMs - updated > CLOUD_CONFIG_STALE_MS;
+}
+
+/** Non-blocking pre-generation refresh so quota, models, and verified references stay current. */
+function refreshCloudConfigIfStale(cloud: CloudClient): void {
+  if (!cloud.isActivated()) return;
+  if (!isCloudConfigStale(cloud.getCachedConfig(), Date.now())) return;
+  void cloud.syncConfig().catch(() => {});
+}
+
+/**
+ * Automatic ETag config sync: throttled on window focus (5 min) plus a 15-min background timer.
+ * Returns a cleanup function; the timer is unref'd so it never keeps the process alive.
+ */
+export function startCloudAutoSync(services: Services): () => void {
+  const { cloud } = services;
+  let lastAttemptAt = 0;
+  const pushStatus = () => {
+    const win = services.window();
+    if (win && !win.isDestroyed()) win.webContents.send(CLOUD_STATUS_EVENT, cloud.getStatus());
+  };
+  const sync = (throttled: boolean) => {
+    if (!cloud.isActivated()) return;
+    const now = Date.now();
+    if (throttled && now - lastAttemptAt < FOCUS_SYNC_THROTTLE_MS) return;
+    lastAttemptAt = now;
+    void cloud.syncConfig().then(pushStatus, pushStatus);
+  };
+  const onFocus = () => sync(true);
+  app.on('browser-window-focus', onFocus);
+  const timer = setInterval(() => sync(false), BACKGROUND_SYNC_INTERVAL_MS);
+  timer.unref();
+  return () => {
+    app.removeListener('browser-window-focus', onFocus);
+    clearInterval(timer);
+  };
 }
 
 /** Loaded lazily so non-Electron environments (Vitest) never touch the electron module. */
@@ -502,8 +548,14 @@ export function registerIpc(services: Services): void {
     });
   });
 
-  handle('generate:start', (req) => generator.start(req));
-  handle('generate:retry', (req) => generator.retry(req.bookId));
+  handle('generate:start', (req) => {
+    refreshCloudConfigIfStale(services.cloud);
+    return generator.start(req);
+  });
+  handle('generate:retry', (req) => {
+    refreshCloudConfigIfStale(services.cloud);
+    return generator.retry(req.bookId);
+  });
   handle('generate:cancel', (req) => ({ ok: generator.cancel(req.jobId), message: 'Stopping…' }));
   handle('usage:today', () => state.usage(config.load().limits.dailyBookLimit));
 
@@ -573,6 +625,8 @@ export function registerIpc(services: Services): void {
       ...(typeof req.label === 'string' && req.label.trim() ? { label: req.label.trim() } : {}),
     });
     kickCloudBackgroundSync(cloud);
+    const win = services.window();
+    if (win && !win.isDestroyed()) win.webContents.send(CLOUD_STATUS_EVENT, status);
     return status;
   });
   handle('cloud:deactivate', () => {

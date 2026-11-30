@@ -3,6 +3,7 @@ import { MAX_AGE, MIN_AGE } from '../../shared/limits';
 import { AVATARS } from '../../shared/types';
 import { useI18n } from '../i18n';
 import { formatNumber } from '../lib/api';
+import { AvatarIcon } from './AvatarIcon';
 
 const MAX_READER_NAME = 30;
 
@@ -90,12 +91,13 @@ export function ProfileForm({ initial, submitLabel, busy, onSubmit }: Props) {
             <button
               key={option}
               type="button"
+              aria-pressed={avatar === option}
               onClick={() => setAvatar(option)}
-              className={`rounded-2xl border-2 border-ink py-2 text-2xl transition ${
+              className={`rounded-2xl border-2 border-ink py-2 transition ${
                 avatar === option ? 'bg-gold shadow-ink-sm' : 'bg-subtle hover:bg-surface'
               }`}
             >
-              {option}
+              <AvatarIcon avatar={option} className="mx-auto h-7 w-7 text-ink" />
             </button>
           ))}
         </div>

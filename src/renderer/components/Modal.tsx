@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { X } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 interface ModalProps {
@@ -37,7 +38,7 @@ export function Modal({ open, title, subtitle, onClose, children, wide, widthCla
             {subtitle ? <p className="mt-1 text-sm text-ink-muted">{subtitle}</p> : null}
           </div>
           <button className="btn btn-ghost px-3 py-1 text-sm" onClick={onClose} aria-label={t('common.close')}>
-            ✕
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
         {children}

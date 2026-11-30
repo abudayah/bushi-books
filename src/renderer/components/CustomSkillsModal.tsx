@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Minus, Plus } from 'lucide-react';
 import { normalizeCompiledSkill } from '../../shared/customSkills';
 import {
   AGE_BANDS,
@@ -286,7 +287,7 @@ export function CustomSkillsModal({ open, skills, onClose, onChanged }: Props) {
           >
             <span className="text-sm font-extrabold text-ink">{t('skills.helpTitle')}</span>
             <span aria-hidden="true" className="text-ink-muted">
-              {showHelp ? '−' : '＋'}
+              {showHelp ? <Minus className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
             </span>
           </button>
           {showHelp ? (

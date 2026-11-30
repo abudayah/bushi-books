@@ -1,7 +1,11 @@
 import { assetUrl, type BushiApi } from '../../shared/ipc';
-import type { BookImage, BookSummary } from '../../shared/types';
+import type { BookImage, BookSummary, CloudStatus } from '../../shared/types';
 
-export const api: BushiApi = window.bushi;
+export type RendererApi = BushiApi & {
+  onCloudStatus(listener: (status: CloudStatus) => void): () => void;
+};
+
+export const api: RendererApi = window.bushi;
 
 export function imageUrl(bookId: string, image: BookImage | null | undefined): string | null {
   if (!image?.file) return null;

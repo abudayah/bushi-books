@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { ArrowLeft, BookOpen, Sparkles } from 'lucide-react';
 import type { DebugLogEntry, GenerationPhase, GenerationProgress, RouteTask } from '../../shared/types';
 import { useI18n, type TranslationKey } from '../i18n';
 import { imageUrl } from '../lib/api';
@@ -15,13 +16,12 @@ interface Props {
 
 export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, onRetry }: Props) {
   const { config } = useApp();
-  const { t, isRtl } = useI18n();
+  const { t } = useI18n();
   const finished = progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error';
   const book = progress.book;
   const cover = book ? imageUrl(book.id, book.cover) : null;
   const lastPage = book?.pages.filter((page) => page.image.file).slice(-1)[0];
   const preview = book && lastPage ? imageUrl(book.id, lastPage.image) : cover;
-  const backArrow = isRtl ? '→' : '←';
 
   return (
     <div className="fade-in mx-auto flex max-w-3xl flex-col items-center gap-6 py-6 text-center">
@@ -32,7 +32,9 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, 
           className={`h-28 w-28 rounded-3xl border-2 border-ink shadow-ink-md ${finished ? '' : 'bounce-soft'}`}
         />
         {!finished ? (
-          <span className="sparkle-float absolute -end-3 -top-3 text-2xl">✨</span>
+          <span className="sparkle-float absolute -end-3 -top-3 text-gold-dark">
+            <Sparkles className="h-7 w-7" aria-hidden="true" />
+          </span>
         ) : null}
       </div>
 
@@ -100,15 +102,17 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, 
               </button>
             ) : null}
             {book && book.pages.length > 0 ? (
-              <button className="btn btn-gold" onClick={() => onOpen(book.id)}>
+              <button className="btn btn-gold flex items-center gap-2" onClick={() => onOpen(book.id)}>
+                <BookOpen className="h-4 w-4" aria-hidden="true" />
                 {t('progress.readBook')}
               </button>
             ) : null}
           </>
         ) : (
           <>
-            <button className="btn btn-ghost" onClick={onBack}>
-              {backArrow} {t('progress.backToShelf')}
+            <button className="btn btn-ghost flex items-center gap-2" onClick={onBack}>
+              <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+              {t('progress.backToShelf')}
             </button>
             <button className="btn btn-danger" onClick={onCancel}>
               {t('progress.stopKeep')}

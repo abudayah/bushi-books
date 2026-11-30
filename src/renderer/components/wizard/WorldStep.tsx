@@ -1,4 +1,24 @@
 import {
+  Building2,
+  Castle,
+  Compass,
+  Fish,
+  Gem,
+  Gift,
+  Heart,
+  LifeBuoy,
+  Map,
+  Mountain,
+  Rainbow,
+  Rocket,
+  Search,
+  Sparkles,
+  Sun,
+  TreePine,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
+import {
   STORY_PLOTS,
   STORY_SETTINGS,
   type BookLanguage,
@@ -8,28 +28,28 @@ import {
 import { useI18n, type TranslationKey } from '../../i18n';
 import { VoiceInput } from '../VoiceInput';
 
-const SETTING_ICONS: Record<StorySetting, string> = {
-  'enchanted-forest': '🌲',
-  'underwater-kingdom': '🐠',
-  'outer-space': '🚀',
-  'dinosaur-island': '🦕',
-  'magical-school': '🏰',
-  'desert-adventure': '🐪',
-  'futuristic-city': '🌆',
-  custom: '🌈',
-  'bushi-decides': '✨',
+const SETTING_ICONS: Record<StorySetting, LucideIcon> = {
+  'enchanted-forest': TreePine,
+  'underwater-kingdom': Fish,
+  'outer-space': Rocket,
+  'dinosaur-island': Mountain,
+  'magical-school': Castle,
+  'desert-adventure': Sun,
+  'futuristic-city': Building2,
+  custom: Rainbow,
+  'bushi-decides': Sparkles,
 };
 
-const PLOT_ICONS: Record<StoryPlot, string> = {
-  'exciting-adventure': '🗺️',
-  'solving-mystery': '🔍',
-  'hidden-treasure': '💎',
-  'rescuing-someone': '🛟',
-  'making-friend': '💛',
-  'magical-power': '⚡',
-  'going-on-journey': '🧭',
-  'surprise-adventure': '🎁',
-  'bushi-decides': '✨',
+const PLOT_ICONS: Record<StoryPlot, LucideIcon> = {
+  'exciting-adventure': Map,
+  'solving-mystery': Search,
+  'hidden-treasure': Gem,
+  'rescuing-someone': LifeBuoy,
+  'making-friend': Heart,
+  'magical-power': Zap,
+  'going-on-journey': Compass,
+  'surprise-adventure': Gift,
+  'bushi-decides': Sparkles,
 };
 
 interface Props {
@@ -65,7 +85,9 @@ export function WorldStep({
       <section className="space-y-2.5">
         <label className="block text-sm font-extrabold text-ink">{t('wizard.world.settingLabel')}</label>
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {STORY_SETTINGS.map((option) => (
+          {STORY_SETTINGS.map((option) => {
+            const Icon = SETTING_ICONS[option];
+            return (
             <button
               key={option}
               type="button"
@@ -75,9 +97,7 @@ export function WorldStep({
                 setting === option ? 'tile-selected' : ''
               }`}
             >
-              <span className="text-2xl leading-none" aria-hidden="true">
-                {SETTING_ICONS[option]}
-              </span>
+              <Icon className="h-6 w-6 text-purple-dark" aria-hidden="true" />
               <span className="text-xs font-extrabold leading-snug text-ink">
                 {t(`wizard.setting.${option}` as TranslationKey)}
               </span>
@@ -85,7 +105,8 @@ export function WorldStep({
                 {t(`wizard.setting.${option}.desc` as TranslationKey)}
               </span>
             </button>
-          ))}
+            );
+          })}
         </div>
 
         {setting === 'custom' ? (
@@ -118,7 +139,9 @@ export function WorldStep({
       <section className="space-y-2.5">
         <label className="block text-sm font-extrabold text-ink">{t('wizard.world.plotLabel')}</label>
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {STORY_PLOTS.map((option) => (
+          {STORY_PLOTS.map((option) => {
+            const Icon = PLOT_ICONS[option];
+            return (
             <button
               key={option}
               type="button"
@@ -128,9 +151,7 @@ export function WorldStep({
                 plot === option ? 'tile-selected' : ''
               }`}
             >
-              <span className="text-2xl leading-none" aria-hidden="true">
-                {PLOT_ICONS[option]}
-              </span>
+              <Icon className="h-6 w-6 text-purple-dark" aria-hidden="true" />
               <span className="text-xs font-extrabold leading-snug text-ink">
                 {t(`wizard.plot.${option}` as TranslationKey)}
               </span>
@@ -138,7 +159,8 @@ export function WorldStep({
                 {t(`wizard.plot.${option}.desc` as TranslationKey)}
               </span>
             </button>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>

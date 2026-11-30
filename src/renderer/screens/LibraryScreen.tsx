@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { FileText, Lock, School, Search, Star, Trash2 } from 'lucide-react';
 import { formatShort } from '../../shared/limits';
 import type { BookSummary } from '../../shared/types';
 import { BookCover } from '../components/BookCover';
@@ -134,7 +135,9 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
-              <span className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-lg text-ink-muted">⌕</span>
+              <span className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-ink-muted">
+                <Search className="h-4 w-4" aria-hidden="true" />
+              </span>
             </div>
           ) : null}
           {showClassroomFilter ? (
@@ -142,11 +145,12 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
               type="button"
               aria-pressed={libraryClassroomOnly}
               onClick={() => setLibraryClassroomOnly(!libraryClassroomOnly)}
-              className={`rounded-full border-2 border-ink px-4 py-1.5 text-sm font-bold transition ${
+              className={`flex items-center gap-1.5 rounded-full border-2 border-ink px-4 py-1.5 text-sm font-bold transition ${
                 libraryClassroomOnly ? 'bg-gold text-ink shadow-ink-sm' : 'bg-subtle text-ink-muted hover:text-ink'
               }`}
             >
-              🏫 {t('library.classroomFilter')}
+              <School className="h-4 w-4" aria-hidden="true" />
+              {t('library.classroomFilter')}
             </button>
           ) : null}
           {showScope ? (
@@ -203,8 +207,9 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
                     {unfinished || classroom ? (
                       <div className="mb-1.5 flex flex-wrap justify-center gap-1">
                         {classroom ? (
-                          <span className="chip bg-purple/15 text-[10px] font-extrabold text-purple-dark">
-                            🏫 {t('library.classroomBadge')}
+                          <span className="chip inline-flex items-center gap-1 bg-purple/15 text-[10px] font-extrabold text-purple-dark">
+                            <School className="h-3 w-3" aria-hidden="true" />
+                            {t('library.classroomBadge')}
                           </span>
                         ) : null}
                         {unfinished ? (
@@ -223,7 +228,7 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
                     <p className="mt-0.5 text-[11px] font-semibold text-ink-muted">
                       {t('library.byAuthor', { author: book.author })} ·{' '}
                       {t('library.ageShort', { age: formatNumber(book.age, lang) })} ·{' '}
-                      <span aria-hidden="true">📄</span> {pageLabel} · {formatShort(book.format, lang)} · {langLabel}
+                      <FileText className="inline h-3 w-3" aria-hidden="true" /> {pageLabel} · {formatShort(book.format, lang)} · {langLabel}
                     </p>
                     <p className="mt-0.5 text-[10px] font-medium text-ink-muted/80">
                       {book.bundled ? `${t('library.starter')} · ` : ''}
@@ -258,11 +263,11 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
                         aria-pressed={book.favorite}
                         onClick={() => void toggleFavorite(book)}
                       >
-                        {book.favorite ? '★' : '☆'}
+                        <Star className={`h-3.5 w-3.5 ${book.favorite ? 'fill-current' : ''}`} aria-hidden="true" />
                       </button>
                       {!book.bundled ? (
                         <button
-                          className="btn btn-danger px-2 py-1 text-[11px]"
+                          className="btn btn-danger flex items-center gap-1 px-2 py-1 text-[11px]"
                           title={isOwner ? t('common.delete') : t('library.deleteOwnerOnlyAria')}
                           aria-label={isOwner ? t('common.delete') : t('library.deleteOwnerOnlyAria')}
                           onClick={() => {
@@ -270,7 +275,8 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
                             setPendingDelete(book);
                           }}
                         >
-                          {isOwner ? '🗑' : '🔒 🗑'}
+                          {!isOwner ? <Lock className="h-3 w-3" aria-hidden="true" /> : null}
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       ) : null}
                     </div>

@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  FileText,
+  LoaderCircle,
+  Moon,
+  Sparkles,
+  Square,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { formatSheetLocation, keyTurnDelta, navDelta, readerNav, type SheetRef } from '../../shared/readerNav';
 import type { Book } from '../../shared/types';
 import { BookSheet, type ReaderTheme, type Sheet } from '../components/BookSheet';
@@ -177,54 +189,64 @@ export function FullScreenReader({
           A+
         </button>
         <button
-          className={`${chrome} px-3 py-1 text-sm`}
+          className={`${chrome} flex items-center gap-1.5 px-3 py-1 text-sm`}
           onClick={toggleBookmark}
           title={t('reader.bookmarkTooltip')}
           aria-label={t('reader.bookmarkTooltip')}
           aria-pressed={bookmarked}
         >
-          {bookmarked ? `🔖 ${t('reader.saved')}` : `🔖 ${t('reader.bookmark')}`}
+          <Bookmark className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} aria-hidden="true" />
+          {bookmarked ? t('reader.saved') : t('reader.bookmark')}
         </button>
         <button
-          className={`${chrome} px-3 py-1 text-sm`}
+          className={`${chrome} flex items-center gap-1.5 px-3 py-1 text-sm`}
           disabled={readAloudDisabled}
           onClick={toggleReadAloud}
           title={readAloudHint}
           aria-label={readAloudHint}
         >
+          {readAloud.status === 'loading' ? (
+            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : readAloud.status === 'playing' ? (
+            <Square className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <Volume2 className="h-4 w-4" aria-hidden="true" />
+          )}
           {readAloud.status === 'loading'
-            ? `⏳ ${t('reader.loadingAloud')}`
+            ? t('reader.loadingAloud')
             : readAloud.status === 'playing'
-              ? `⏹ ${t('reader.stopAloud')}`
-              : `🔊 ${t('reader.readAloud')}`}
+              ? t('reader.stopAloud')
+              : t('reader.readAloud')}
         </button>
         <button
-          className={`${chrome} px-3 py-1 text-sm`}
+          className={`${chrome} flex items-center gap-1.5 px-3 py-1 text-sm`}
           title={t('reader.themeToggleTooltip')}
           aria-label={t('reader.themeToggleTooltip')}
           onClick={() => onTheme(cozy ? 'paper' : 'cozy')}
         >
-          {cozy ? `📄 ${t('reader.cream')}` : `🌙 ${t('reader.night')}`}
+          {cozy ? <FileText className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
+          {cozy ? t('reader.cream') : t('reader.night')}
         </button>
         <button
-          className={`${chrome} px-3 py-1 text-sm`}
+          className={`${chrome} flex items-center gap-1.5 px-3 py-1 text-sm`}
           title={t('reader.exitTooltip')}
           aria-label={t('reader.exitTooltip')}
           onClick={handleClose}
         >
-          ✕ {t('reader.exitEsc')}
+          <X className="h-4 w-4" aria-hidden="true" />
+          {t('reader.exitEsc')}
         </button>
       </div>
 
-      {/* Physical stage stays dir="ltr" so ← sits on the left and → sits on the right */}
+      {/* Physical stage stays dir="ltr" so the left arrow sits on the left and the right arrow on the right */}
       <div className="flex min-h-0 flex-1 items-stretch gap-2 px-4 pb-4" dir="ltr">
         <button
-          className={`w-16 shrink-0 rounded-2xl text-2xl font-bold opacity-80 transition hover:opacity-100 disabled:opacity-15 ${arrow}`}
+          className={`flex w-16 shrink-0 items-center justify-center rounded-2xl opacity-80 transition hover:opacity-100 disabled:opacity-15 ${arrow}`}
           disabled={nav.left.disabled}
           onClick={() => step(navDelta(nav.left.action))}
           aria-label={t('reader.turnLeft')}
         >
-          ←
+          <ArrowLeft className="h-7 w-7" aria-hidden="true" />
         </button>
 
         <div
@@ -246,10 +268,11 @@ export function FullScreenReader({
             <div className="flex items-center gap-2">
               <span className="flex-1 text-sm font-bold">“{selectedWord}”</span>
               <button
-                className={`${chrome} px-3 py-1 text-xs`}
+                className={`${chrome} flex items-center gap-1.5 px-3 py-1 text-xs`}
                 disabled={explainingWord}
                 onClick={() => void explainSelection()}
               >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 {explainingWord ? t('reader.thinking') : t('reader.explain')}
               </button>
               <button
@@ -260,7 +283,7 @@ export function FullScreenReader({
                 }}
                 aria-label={t('reader.closeVocab')}
               >
-                ✕
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
             {wordExplanation ? (
@@ -270,12 +293,12 @@ export function FullScreenReader({
         ) : null}
 
         <button
-          className={`w-16 shrink-0 rounded-2xl text-2xl font-bold opacity-80 transition hover:opacity-100 disabled:opacity-15 ${arrow}`}
+          className={`flex w-16 shrink-0 items-center justify-center rounded-2xl opacity-80 transition hover:opacity-100 disabled:opacity-15 ${arrow}`}
           disabled={nav.right.disabled}
           onClick={() => step(navDelta(nav.right.action))}
           aria-label={t('reader.turnRight')}
         >
-          →
+          <ArrowRight className="h-7 w-7" aria-hidden="true" />
         </button>
       </div>
 

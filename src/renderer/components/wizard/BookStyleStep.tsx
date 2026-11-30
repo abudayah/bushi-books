@@ -1,4 +1,16 @@
 import {
+  Book,
+  BookOpen,
+  Gift,
+  Images,
+  Library,
+  MessageSquare,
+  Palette,
+  Sparkles,
+  Sunrise,
+  type LucideIcon,
+} from 'lucide-react';
+import {
   BOOK_LAYOUT_CHOICES,
   COMIC_PANEL_COUNTS,
   ILLUSTRATION_FREQUENCIES,
@@ -8,19 +20,19 @@ import {
 } from '../../../shared/types';
 import { useI18n, type TranslationKey } from '../../i18n';
 
-const FREQ_ICONS: Record<IllustrationFrequency, string> = {
-  'every-page': '🎨',
-  'every-2-3-pages': '🖼️',
-  'cover-only': '📕',
-  'bushi-decides': '✨',
+const FREQ_ICONS: Record<IllustrationFrequency, LucideIcon> = {
+  'every-page': Palette,
+  'every-2-3-pages': Images,
+  'cover-only': Book,
+  'bushi-decides': Sparkles,
 };
 
-const LAYOUT_ICONS: Record<PageLayoutChoice, string> = {
-  'picture-book': '🌅',
-  'text-and-picture': '📖',
-  'comic-book': '💬',
-  'chapter-book': '📚',
-  'surprise-me': '🎁',
+const LAYOUT_ICONS: Record<PageLayoutChoice, LucideIcon> = {
+  'picture-book': Sunrise,
+  'text-and-picture': BookOpen,
+  'comic-book': MessageSquare,
+  'chapter-book': Library,
+  'surprise-me': Gift,
 };
 
 function PanelDiagram({ count }: { count: ComicPanelCount }) {
@@ -73,7 +85,9 @@ export function BookStyleStep({
           <p className="text-xs font-semibold text-ink-muted">{t('wizard.book.freqHint')}</p>
         </div>
         <div className="grid grid-cols-2 gap-2.5">
-          {ILLUSTRATION_FREQUENCIES.map((option) => (
+          {ILLUSTRATION_FREQUENCIES.map((option) => {
+            const Icon = FREQ_ICONS[option];
+            return (
             <button
               key={option}
               type="button"
@@ -83,9 +97,7 @@ export function BookStyleStep({
                 illustrationFrequency === option ? 'tile-selected' : ''
               }`}
             >
-              <span className="text-2xl leading-none" aria-hidden="true">
-                {FREQ_ICONS[option]}
-              </span>
+              <Icon className="h-6 w-6 text-purple-dark" aria-hidden="true" />
               <span className="text-sm font-extrabold text-ink">
                 {t(`wizard.freq.${option}` as TranslationKey)}
               </span>
@@ -93,14 +105,17 @@ export function BookStyleStep({
                 {t(`wizard.freq.${option}.desc` as TranslationKey)}
               </span>
             </button>
-          ))}
+            );
+          })}
         </div>
       </section>
 
       <section className="space-y-2.5">
         <label className="block text-sm font-extrabold text-ink">{t('wizard.book.layoutLabel')}</label>
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {BOOK_LAYOUT_CHOICES.map((option) => (
+          {BOOK_LAYOUT_CHOICES.map((option) => {
+            const Icon = LAYOUT_ICONS[option];
+            return (
             <button
               key={option}
               type="button"
@@ -110,9 +125,7 @@ export function BookStyleStep({
                 pageLayout === option ? 'tile-selected' : ''
               }`}
             >
-              <span className="text-2xl leading-none" aria-hidden="true">
-                {LAYOUT_ICONS[option]}
-              </span>
+              <Icon className="h-6 w-6 text-purple-dark" aria-hidden="true" />
               <span className="text-sm font-extrabold text-ink">
                 {t(`wizard.layout.${option}` as TranslationKey)}
               </span>
@@ -120,7 +133,8 @@ export function BookStyleStep({
                 {t(`wizard.layout.${option}.desc` as TranslationKey)}
               </span>
             </button>
-          ))}
+            );
+          })}
         </div>
       </section>
 

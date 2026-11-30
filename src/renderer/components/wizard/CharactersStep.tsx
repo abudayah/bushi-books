@@ -1,4 +1,20 @@
 import { useState } from 'react';
+import {
+  Bot,
+  Cat,
+  Handshake,
+  Home,
+  PawPrint,
+  Pencil,
+  Plus,
+  Sparkles,
+  Star,
+  Trash2,
+  User,
+  VenetianMask,
+  Wand2,
+  type LucideIcon,
+} from 'lucide-react';
 import { inventBushiCharacter } from '../../../shared/creative';
 import {
   CHARACTER_ROLES,
@@ -14,20 +30,20 @@ import { useI18n, type TranslationKey } from '../../i18n';
 import { Modal } from '../Modal';
 import { VoiceInput } from '../VoiceInput';
 
-const ROLE_ICONS: Record<CharacterRole, string> = {
-  main: '🌟',
-  friend: '🤝',
-  family: '🏡',
-  pet: '🐾',
-  villain: '🦹',
+const ROLE_ICONS: Record<CharacterRole, LucideIcon> = {
+  main: Star,
+  friend: Handshake,
+  family: Home,
+  pet: PawPrint,
+  villain: VenetianMask,
 };
 
-const TYPE_ICONS: Record<CharacterType, string> = {
-  human: '🧒',
-  animal: '🦊',
-  robot: '🤖',
-  fantasy: '🐉',
-  custom: '✨',
+const TYPE_ICONS: Record<CharacterType, LucideIcon> = {
+  human: User,
+  animal: Cat,
+  robot: Bot,
+  fantasy: Wand2,
+  custom: Sparkles,
 };
 
 interface DraftState {
@@ -143,10 +159,12 @@ export function CharactersStep({ characters, storyLanguage, hasApiKey, onChange 
       </div>
 
       <div className="flex flex-wrap gap-2.5">
-        <button type="button" className="btn btn-primary" disabled={!canAddMore} onClick={openNew}>
+        <button type="button" className="btn btn-primary flex items-center gap-2" disabled={!canAddMore} onClick={openNew}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
           {t('wizard.chars.addButton')}
         </button>
-        <button type="button" className="btn btn-gold" disabled={!canAddMore} onClick={invent}>
+        <button type="button" className="btn btn-gold flex items-center gap-2" disabled={!canAddMore} onClick={invent}>
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
           {t('wizard.chars.inventButton')}
         </button>
       </div>
@@ -157,13 +175,21 @@ export function CharactersStep({ characters, storyLanguage, hasApiKey, onChange 
 
       {characters.length === 0 ? (
         <div className="rounded-2xl border-2 border-dashed border-ink/35 bg-subtle/60 px-6 py-8 text-center">
-          <p className="text-3xl" aria-hidden="true">🦸 🦊 🤖 🐉</p>
+          <p className="flex items-center justify-center gap-3 text-purple-dark" aria-hidden="true">
+            <Star className="h-7 w-7" />
+            <Cat className="h-7 w-7" />
+            <Bot className="h-7 w-7" />
+            <Wand2 className="h-7 w-7" />
+          </p>
           <p className="mt-2 text-base font-extrabold text-ink">{t('wizard.chars.emptyTitle')}</p>
           <p className="mt-1 text-sm text-ink-muted">{t('wizard.chars.emptyBody')}</p>
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
-          {characters.map((character) => (
+          {characters.map((character) => {
+            const TypeIcon = TYPE_ICONS[character.type];
+            const RoleIcon = ROLE_ICONS[character.role];
+            return (
             <div
               key={character.id}
               className="flex flex-col justify-between gap-3 rounded-2xl border-2 border-ink bg-surface p-4 shadow-ink-sm"
@@ -171,14 +197,15 @@ export function CharactersStep({ characters, storyLanguage, hasApiKey, onChange 
               <div className="space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border-2 border-ink bg-subtle text-2xl">
-                      {TYPE_ICONS[character.type]}
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border-2 border-ink bg-subtle">
+                      <TypeIcon className="h-6 w-6 text-purple-dark" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
                       <h3 className="truncate text-base font-extrabold text-ink">{character.name}</h3>
                       <div className="mt-0.5 flex flex-wrap gap-1">
-                        <span className="chip chip-gold text-[10px]">
-                          {ROLE_ICONS[character.role]} {t(`wizard.chars.role.${character.role}` as TranslationKey)}
+                        <span className="chip chip-gold inline-flex items-center gap-1 text-[10px]">
+                          <RoleIcon className="h-3 w-3" aria-hidden="true" />
+                          {t(`wizard.chars.role.${character.role}` as TranslationKey)}
                         </span>
                         <span className="chip text-[10px]">
                           {character.type === 'custom' && character.customType
@@ -210,21 +237,24 @@ export function CharactersStep({ characters, storyLanguage, hasApiKey, onChange 
               <div className="flex justify-end gap-2 border-t border-subtle pt-2">
                 <button
                   type="button"
-                  className="btn btn-ghost px-3 py-1 text-xs"
+                  className="btn btn-ghost flex items-center gap-1.5 px-3 py-1 text-xs"
                   onClick={() => openEdit(character)}
                 >
-                  ✎ {t('common.edit')}
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t('common.edit')}
                 </button>
                 <button
                   type="button"
-                  className="btn btn-danger px-3 py-1 text-xs"
+                  className="btn btn-danger flex items-center gap-1.5 px-3 py-1 text-xs"
                   onClick={() => remove(character.id)}
                 >
-                  🗑 {t('common.remove')}
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t('common.remove')}
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -250,7 +280,9 @@ export function CharactersStep({ characters, storyLanguage, hasApiKey, onChange 
           <div>
             <label className="mb-1.5 block text-sm font-bold text-ink">{t('wizard.chars.roleLabel')}</label>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-              {CHARACTER_ROLES.map((role) => (
+              {CHARACTER_ROLES.map((role) => {
+                const RoleIcon = ROLE_ICONS[role];
+                return (
                 <button
                   key={role}
                   type="button"
@@ -259,19 +291,22 @@ export function CharactersStep({ characters, storyLanguage, hasApiKey, onChange 
                     draft.role === role ? 'tile-selected' : ''
                   }`}
                 >
-                  <span className="text-lg">{ROLE_ICONS[role]}</span>
+                  <RoleIcon className="h-5 w-5 text-purple-dark" aria-hidden="true" />
                   <span className="text-[11px] font-extrabold">
                     {t(`wizard.chars.role.${role}` as TranslationKey)}
                   </span>
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
 
           <div>
             <label className="mb-1.5 block text-sm font-bold text-ink">{t('wizard.chars.typeLabel')}</label>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-              {CHARACTER_TYPES.map((type) => (
+              {CHARACTER_TYPES.map((type) => {
+                const TypeIcon = TYPE_ICONS[type];
+                return (
                 <button
                   key={type}
                   type="button"
@@ -280,12 +315,13 @@ export function CharactersStep({ characters, storyLanguage, hasApiKey, onChange 
                     draft.type === type ? 'tile-selected' : ''
                   }`}
                 >
-                  <span className="text-lg">{TYPE_ICONS[type]}</span>
+                  <TypeIcon className="h-5 w-5 text-purple-dark" aria-hidden="true" />
                   <span className="text-[11px] font-extrabold">
                     {t(`wizard.chars.type.${type}` as TranslationKey)}
                   </span>
                 </button>
-              ))}
+                );
+              })}
             </div>
             {draft.type === 'custom' ? (
               <input

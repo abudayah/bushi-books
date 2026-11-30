@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { BookOpen } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 interface Props {
@@ -56,7 +57,9 @@ export function BookCover({ src, thumbSrc, title, className, onOpen, children }:
             />
           </>
         ) : (
-          <span className="absolute inset-0 flex items-center justify-center bg-subtle text-5xl">📖</span>
+          <span className="absolute inset-0 flex items-center justify-center bg-subtle">
+            <BookOpen className="h-14 w-14 text-ink-muted" aria-hidden="true" />
+          </span>
         )}
         <span className="hardcover-spine" aria-hidden="true" />
         <span className="hardcover-crease" aria-hidden="true" />

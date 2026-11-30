@@ -1,3 +1,4 @@
+import { Earth, NotebookPen, Palette, Users } from 'lucide-react';
 import type {
   BookLanguage,
   ComicPanelCount,
@@ -56,8 +57,9 @@ export function ReviewStep({
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-2xl border-2 border-ink bg-subtle/50 p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-ink-muted">
-              📝 {t('wizard.review.storySection')}
+            <span className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-ink-muted">
+              <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('wizard.review.storySection')}
             </span>
             <button type="button" className="text-xs font-bold text-purple-dark hover:underline" onClick={() => onJump(0)}>
               {t('common.edit')}
@@ -79,8 +81,9 @@ export function ReviewStep({
 
         <div className="rounded-2xl border-2 border-ink bg-subtle/50 p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-ink-muted">
-              🦸 {t('wizard.review.charsSection')}
+            <span className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-ink-muted">
+              <Users className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('wizard.review.charsSection')}
             </span>
             <button type="button" className="text-xs font-bold text-purple-dark hover:underline" onClick={() => onJump(1)}>
               {t('common.edit')}
@@ -101,8 +104,9 @@ export function ReviewStep({
 
         <div className="rounded-2xl border-2 border-ink bg-subtle/50 p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-ink-muted">
-              🌍 {t('wizard.review.worldSection')}
+            <span className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-ink-muted">
+              <Earth className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('wizard.review.worldSection')}
             </span>
             <button type="button" className="text-xs font-bold text-purple-dark hover:underline" onClick={() => onJump(2)}>
               {t('common.edit')}
@@ -120,8 +124,9 @@ export function ReviewStep({
 
         <div className="rounded-2xl border-2 border-ink bg-subtle/50 p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-ink-muted">
-              🎨 {t('wizard.review.bookSection')}
+            <span className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-ink-muted">
+              <Palette className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('wizard.review.bookSection')}
             </span>
             <button type="button" className="text-xs font-bold text-purple-dark hover:underline" onClick={() => onJump(3)}>
               {t('common.edit')}

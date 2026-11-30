@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  Download,
+  FileText,
+  LoaderCircle,
+  Maximize,
+  Moon,
+  Palette,
+  Square,
+  Volume2,
+} from 'lucide-react';
+import {
   formatSpreadLocation,
   keyTurnDelta,
   navDelta,
@@ -26,7 +39,7 @@ const FLIP_MS = 680;
 
 export function ReaderScreen({ bookId, onBack }: Props) {
   const { config, notify } = useApp();
-  const { t, lang, isRtl: uiRtl } = useI18n();
+  const { t, lang } = useI18n();
   const [book, setBook] = useState<Book | null>(null);
   const [spread, setSpread] = useState(0);
   const [flip, setFlip] = useState<FlipDir | null>(null);
@@ -229,7 +242,6 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   const rightAction = () => go(navDelta(nav.right.action) > 0 ? 'next' : 'prev');
   const leftDisabled = nav.left.disabled;
   const rightDisabled = nav.right.disabled;
-  const backArrow = uiRtl ? '→' : '←';
   const readAloudDisabled = spreadPages.length === 0 && readAloud.status === 'idle';
   const readAloudHint = readAloudDisabled ? t('reader.readAloudDisabledNoPage') : t('reader.readAloudTooltip');
 
@@ -237,13 +249,14 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     <div className="fade-in flex h-full flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <button
-          className="btn btn-ghost"
+          className="btn btn-ghost flex items-center gap-2"
           onClick={() => {
             readAloud.stop();
             onBack();
           }}
         >
-          {backArrow} {t('reader.bookshelf')}
+          <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+          {t('reader.bookshelf')}
         </button>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-extrabold text-ink" dir="auto">
@@ -262,30 +275,38 @@ export function ReaderScreen({ bookId, onBack }: Props) {
               disabled={busy}
               onClick={() => void regenerate(null)}
             >
-              {busy ? '…' : '🎨'}
+              {busy ? '…' : <Palette className="h-4 w-4" aria-hidden="true" />}
             </button>
           ) : null}
           <button
-            className={`btn px-3 py-1.5 text-sm ${readAloud.status !== 'idle' ? 'btn-gold' : 'btn-ghost'}`}
+            className={`btn flex items-center gap-1.5 px-3 py-1.5 text-sm ${readAloud.status !== 'idle' ? 'btn-gold' : 'btn-ghost'}`}
             disabled={readAloudDisabled}
             onClick={() => readAloud.togglePages(book.pages, spreadPages[0]?.index)}
             title={readAloudHint}
             aria-label={readAloudHint}
           >
+            {readAloud.status === 'loading' ? (
+              <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : readAloud.status === 'playing' ? (
+              <Square className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Volume2 className="h-4 w-4" aria-hidden="true" />
+            )}
             {readAloud.status === 'loading'
-              ? `⏳ ${t('reader.loadingAloud')}`
+              ? t('reader.loadingAloud')
               : readAloud.status === 'playing'
-                ? `⏹ ${t('reader.stopAloud')}`
-                : `🔊 ${t('reader.readAloud')}`}
+                ? t('reader.stopAloud')
+                : t('reader.readAloud')}
           </button>
           <button
-            className={`btn px-3 py-1.5 text-sm ${bookmarkedSpread === spread ? 'btn-gold' : 'btn-ghost'}`}
+            className={`btn flex items-center gap-1.5 px-3 py-1.5 text-sm ${bookmarkedSpread === spread ? 'btn-gold' : 'btn-ghost'}`}
             onClick={toggleBookmark}
             title={t('reader.bookmarkTooltip')}
             aria-label={t('reader.bookmarkTooltip')}
             aria-pressed={bookmarkedSpread === spread}
           >
-            {bookmarkedSpread === spread ? `🔖 ${t('reader.saved')}` : '🔖'}
+            <Bookmark className={`h-4 w-4 ${bookmarkedSpread === spread ? 'fill-current' : ''}`} aria-hidden="true" />
+            {bookmarkedSpread === spread ? t('reader.saved') : null}
           </button>
           <button
             className="btn btn-ghost px-3 py-1.5 text-sm"
@@ -304,29 +325,36 @@ export function ReaderScreen({ bookId, onBack }: Props) {
             A+
           </button>
           <button
-            className="btn btn-ghost px-3 py-1.5 text-sm"
+            className="btn btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-sm"
             title={t('reader.themeToggleTooltip')}
             aria-label={t('reader.themeToggleTooltip')}
             onClick={() => setTheme((value) => (value === 'paper' ? 'cozy' : 'paper'))}
           >
-            {theme === 'paper' ? `🌙 ${t('reader.night')}` : `📄 ${t('reader.cream')}`}
+            {theme === 'paper' ? (
+              <Moon className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <FileText className="h-4 w-4" aria-hidden="true" />
+            )}
+            {theme === 'paper' ? t('reader.night') : t('reader.cream')}
           </button>
           <button
-            className="btn btn-ghost px-3 py-1.5 text-sm"
+            className="btn btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-sm"
             title={t('reader.fullscreenTooltip')}
             aria-label={t('reader.fullscreenTooltip')}
             onClick={() => setFullscreen(true)}
           >
-            ⛶ {t('reader.fullscreen')}
+            <Maximize className="h-4 w-4" aria-hidden="true" />
+            {t('reader.fullscreen')}
           </button>
           <button
-            className="btn btn-gold px-3 py-1.5 text-sm"
+            className="btn btn-gold flex items-center gap-1.5 px-3 py-1.5 text-sm"
             title={t('library.downloadPdf')}
             aria-label={t('library.downloadPdf')}
             disabled={exporting}
             onClick={() => void exportPdf()}
           >
-            {exporting ? t('reader.savingPdf') : `⬇ ${t('library.pdf')}`}
+            <Download className="h-4 w-4" aria-hidden="true" />
+            {exporting ? t('reader.savingPdf') : t('library.pdf')}
           </button>
         </div>
       </div>
@@ -363,15 +391,15 @@ export function ReaderScreen({ bookId, onBack }: Props) {
         </div>
       </div>
 
-      {/* Physical page-turn bar stays dir="ltr" so ← is always on the physical left and → on the physical right */}
+      {/* Physical page-turn bar stays dir="ltr" so the left arrow is always on the physical left */}
       <div className="flex items-center justify-center gap-4" dir="ltr">
         <button
-          className="btn btn-ghost px-5 text-lg"
+          className="btn btn-ghost px-5 py-2"
           disabled={leftDisabled}
           onClick={leftAction}
           aria-label={t('reader.turnLeft')}
         >
-          ←
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </button>
         <div className="flex gap-1.5" dir={rtl ? 'rtl' : 'ltr'}>
           {Array.from({ length: totalSpreads }, (_, index) => (
@@ -384,12 +412,12 @@ export function ReaderScreen({ bookId, onBack }: Props) {
           ))}
         </div>
         <button
-          className="btn btn-ghost px-5 text-lg"
+          className="btn btn-ghost px-5 py-2"
           disabled={rightDisabled}
           onClick={rightAction}
           aria-label={t('reader.turnRight')}
         >
-          →
+          <ArrowRight className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
 

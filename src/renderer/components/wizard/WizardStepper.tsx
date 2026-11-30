@@ -1,19 +1,20 @@
+import { Earth, NotebookPen, Palette, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { useI18n, type TranslationKey } from '../../i18n';
 
 export type WizardStepIndex = 0 | 1 | 2 | 3 | 4;
 
 interface StepDef {
   index: WizardStepIndex;
-  icon: string;
+  icon: LucideIcon;
   labelKey: TranslationKey;
 }
 
 export const WIZARD_STEPS: readonly StepDef[] = [
-  { index: 0, icon: '📝', labelKey: 'wizard.step.story' },
-  { index: 1, icon: '🦸', labelKey: 'wizard.step.characters' },
-  { index: 2, icon: '🌍', labelKey: 'wizard.step.world' },
-  { index: 3, icon: '🎨', labelKey: 'wizard.step.book' },
-  { index: 4, icon: '✨', labelKey: 'wizard.step.create' },
+  { index: 0, icon: NotebookPen, labelKey: 'wizard.step.story' },
+  { index: 1, icon: Users, labelKey: 'wizard.step.characters' },
+  { index: 2, icon: Earth, labelKey: 'wizard.step.world' },
+  { index: 3, icon: Palette, labelKey: 'wizard.step.book' },
+  { index: 4, icon: Sparkles, labelKey: 'wizard.step.create' },
 ] as const;
 
 interface Props {
@@ -39,9 +40,7 @@ export function WizardStepper({ step, onSelect, characterCount }: Props) {
               active ? 'tile-selected' : visited ? 'bg-surface' : ''
             }`}
           >
-            <span className="text-lg leading-none" aria-hidden="true">
-              {item.icon}
-            </span>
+            <item.icon className="h-5 w-5 text-purple-dark" aria-hidden="true" />
             <span className="line-clamp-1 text-[11px] font-extrabold leading-tight sm:text-xs">
               {t(item.labelKey)}
               {item.index === 1 && characterCount > 0 ? ` (${characterCount})` : ''}

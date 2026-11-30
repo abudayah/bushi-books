@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Library } from 'lucide-react';
 import { ProfileForm, type ProfileDraft } from '../components/ProfileForm';
 import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
@@ -31,8 +32,9 @@ export function WelcomeScreen() {
         className="sparkle-float h-32 w-32 rounded-[2rem] border-2 border-ink shadow-ink-md"
       />
       <div>
-        <h1 className="text-3xl font-extrabold text-ink">
-          {t('welcome.greetingPrefix')} <span className="text-purple-dark">{t('app.brandSecond')}</span> 📚
+        <h1 className="flex items-center justify-center gap-2 text-3xl font-extrabold text-ink">
+          {t('welcome.greetingPrefix')} <span className="text-purple-dark">{t('app.brandSecond')}</span>
+          <Library className="h-7 w-7 text-purple-dark" aria-hidden="true" />
         </h1>
         <p className="mt-2 text-ink-muted">{t('welcome.subtitle')}</p>
       </div>

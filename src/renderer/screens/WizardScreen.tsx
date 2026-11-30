@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, BookOpen, HandHeart, Sparkles, Zap } from 'lucide-react';
 import { resolveBookFormat } from '../../shared/creative';
 import { HARD_MAX_PAGES } from '../../shared/limits';
 import {
@@ -33,7 +34,7 @@ interface Props {
 
 export function WizardScreen({ onStarted, onCancel }: Props) {
   const { activeProfile, config, usage, notify, refreshUsage, workspaceMode } = useApp();
-  const { t, isRtl } = useI18n();
+  const { t } = useI18n();
   const maxPages = Math.min(HARD_MAX_PAGES, config?.limits.maxPages ?? HARD_MAX_PAGES);
 
   const [step, setStep] = useState<WizardStepIndex>(0);
@@ -157,9 +158,6 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
     if (step < 4) setStep((step + 1) as WizardStepIndex);
   };
 
-  const backArrow = isRtl ? '→' : '←';
-  const nextArrow = isRtl ? '←' : '→';
-
   return (
     <div className="fade-in mx-auto max-w-3xl space-y-4">
       {!hasStoryKey ? (
@@ -273,7 +271,10 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
                 className={`tile flex flex-col items-start gap-1 p-3 text-start ${includeAdhkar ? 'tile-selected' : ''}`}
                 onClick={() => setIncludeAdhkar((value) => !value)}
               >
-                <span className="text-sm font-extrabold text-ink">🤲 {t('wizard.sunnah.adhkar')}</span>
+                <span className="flex items-center gap-1.5 text-sm font-extrabold text-ink">
+                  <HandHeart className="h-4 w-4 shrink-0 text-purple-dark" aria-hidden="true" />
+                  {t('wizard.sunnah.adhkar')}
+                </span>
                 <span className="text-xs font-semibold text-ink-muted">{t('wizard.sunnah.adhkarHint')}</span>
               </button>
               <button
@@ -282,7 +283,10 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
                 className={`tile flex flex-col items-start gap-1 p-3 text-start ${includeHadith ? 'tile-selected' : ''}`}
                 onClick={() => setIncludeHadith((value) => !value)}
               >
-                <span className="text-sm font-extrabold text-ink">📖 {t('wizard.sunnah.hadith')}</span>
+                <span className="flex items-center gap-1.5 text-sm font-extrabold text-ink">
+                  <BookOpen className="h-4 w-4 shrink-0 text-purple-dark" aria-hidden="true" />
+                  {t('wizard.sunnah.hadith')}
+                </span>
                 <span className="text-xs font-semibold text-ink-muted">{t('wizard.sunnah.hadithHint')}</span>
               </button>
             </div>
@@ -357,30 +361,34 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
             <span className="font-extrabold text-ink">{activeProfile?.name ?? '—'}</span>
           </p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn btn-ghost" onClick={prevStep} disabled={busy}>
-              {backArrow} {t('common.back')}
+            <button type="button" className="btn btn-ghost flex items-center gap-2" onClick={prevStep} disabled={busy}>
+              <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+              {t('common.back')}
             </button>
             {step < 4 ? (
               <>
                 <button
                   type="button"
-                  className="btn btn-ghost"
+                  className="btn btn-ghost flex items-center gap-2"
                   disabled={busy || limitReached}
                   onClick={() => void start()}
                 >
+                  <Zap className="h-4 w-4" aria-hidden="true" />
                   {t('wizard.quickCreate')}
                 </button>
-                <button type="button" className="btn btn-primary" onClick={nextStep} disabled={busy}>
-                  {t('common.next')} {nextArrow}
+                <button type="button" className="btn btn-primary flex items-center gap-2" onClick={nextStep} disabled={busy}>
+                  {t('common.next')}
+                  <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
                 </button>
               </>
             ) : (
               <button
                 type="button"
-                className="btn btn-gold"
+                className="btn btn-gold flex items-center gap-2"
                 disabled={busy || limitReached}
                 onClick={() => void start()}
               >
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
                 {busy ? t('wizard.starting') : t('wizard.createBook')}
               </button>
             )}
