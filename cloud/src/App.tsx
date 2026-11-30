@@ -155,7 +155,12 @@ function AdminDashboard({
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {summary && config && (
-          <PilotOverview summary={summary} config={config} refreshedAt={lastRefreshedAt} />
+          <PilotOverview
+            summary={summary}
+            config={config}
+            refreshedAt={lastRefreshedAt}
+            apiStatus={error ? 'error' : loading ? 'checking' : 'connected'}
+          />
         )}
         {error && (
           <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
@@ -212,10 +217,12 @@ function PilotOverview({
   summary,
   config,
   refreshedAt,
+  apiStatus,
 }: {
   summary: AdminSummaryResponse;
   config: ServerConfig;
   refreshedAt: string | null;
+  apiStatus: 'connected' | 'checking' | 'error';
 }) {
   const metrics = [
     {
@@ -254,9 +261,30 @@ function PilotOverview({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
-          <span className="inline-flex items-center gap-1.5 text-emerald-700">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
-            Admin API reachable
+          <span
+            className={`inline-flex items-center gap-1.5 ${
+              apiStatus === 'connected'
+                ? 'text-emerald-700'
+                : apiStatus === 'error'
+                  ? 'text-red-700'
+                  : 'text-slate-500'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                apiStatus === 'connected'
+                  ? 'bg-emerald-500'
+                  : apiStatus === 'error'
+                    ? 'bg-red-500'
+                    : 'bg-slate-400'
+              }`}
+              aria-hidden="true"
+            />
+            {apiStatus === 'connected'
+              ? 'Admin API reachable'
+              : apiStatus === 'error'
+                ? 'Admin API unavailable'
+                : 'Checking admin API…'}
           </span>
           <span>Config v{config.version}</span>
           <span>Refreshed {refreshedAt ? formatDateTime(refreshedAt) : '—'}</span>
@@ -497,7 +525,7 @@ function InstallationsTab({
                             role="progressbar"
                             aria-label="Today's book quota"
                             aria-valuemin={0}
-                            aria-valuemax={inst.todayQuota.books.limit}
+                            aria-valuemax={Math.max(1, inst.todayQuota.books.limit)}
                             aria-valuenow={Math.min(inst.todayQuota.books.used, inst.todayQuota.books.limit)}
                             className="h-1.5 overflow-hidden rounded-full bg-slate-100"
                           >
@@ -515,7 +543,7 @@ function InstallationsTab({
                             role="progressbar"
                             aria-label="Today's extra operation quota"
                             aria-valuemin={0}
-                            aria-valuemax={inst.todayQuota.secondary.limit}
+                            aria-valuemax={Math.max(1, inst.todayQuota.secondary.limit)}
                             aria-valuenow={Math.min(inst.todayQuota.secondary.used, inst.todayQuota.secondary.limit)}
                             className="h-1.5 overflow-hidden rounded-full bg-slate-100"
                           >
