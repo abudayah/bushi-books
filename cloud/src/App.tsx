@@ -1806,7 +1806,19 @@ function RoutingTab({
               <label className="text-xs font-medium text-slate-700">{label}</label>
               <select
                 value={provider}
-                onChange={(e) => setDraft((prev) => ({ ...prev, [providerKey]: e.target.value as 'alibaba' | 'gemini' }))}
+                onChange={(e) => {
+                  const nextProvider = e.target.value as 'alibaba' | 'gemini';
+                  setDraft((prev) => {
+                    const compatible = prev.allowedModels.filter((model) =>
+                      nextProvider === 'gemini' ? model.startsWith('gemini-') : !model.startsWith('gemini-'),
+                    );
+                    return {
+                      ...prev,
+                      [providerKey]: nextProvider,
+                      [modelKey]: compatible.includes(prev[modelKey]) ? prev[modelKey] : (compatible[0] ?? prev[modelKey]),
+                    };
+                  });
+                }}
                 className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
               >
                 <option value="gemini">Google Gemini</option>
