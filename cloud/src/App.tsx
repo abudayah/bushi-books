@@ -1873,7 +1873,7 @@ function RoutingTab({
         {ROUTING_TASKS.map(({ providerKey, modelKey, slot, label }) => {
           const provider = draft[providerKey];
           const current = draft[modelKey];
-          const options = modelOptions(provider, current);
+          const options = modelOptions(provider, slot, current);
           const backups = backupsFor(slot);
           return (
             <div key={modelKey} className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
