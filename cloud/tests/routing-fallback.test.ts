@@ -178,7 +178,7 @@ describe('routing.fallbacks admin validation', () => {
 
     const wrongProviderPrefix = await put({ story: [{ provider: 'gemini', model: 'qwen3.8-flash' }] });
     expect(wrongProviderPrefix.statusCode).toBe(400);
-    expect(parse<{ error: { message: string } }>(wrongProviderPrefix).error.message).toMatch(/Gemini model/);
+    expect(parse<{ error: { message: string } }>(wrongProviderPrefix).error.message).toMatch(/not compatible/);
 
     const unknownSlot = await put({ video: [{ provider: 'alibaba', model: 'qwen3.8-flash' }] });
     expect(unknownSlot.statusCode).toBe(400);
