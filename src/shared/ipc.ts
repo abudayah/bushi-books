@@ -165,6 +165,17 @@ export interface IpcMap {
   'cloud:getCachedConfig': { req: void; res: CloudCachedConfigSummary | null };
   'cloud:compileSkill': { req: { rawText: string }; res: CloudSkillCompileResult };
   'cloud:enqueueEvent': { req: CloudEventPayload; res: void };
+  'feedback:submit': {
+    req: {
+      type: 'suggestion' | 'issue';
+      message: string;
+      screen: string;
+      bookId?: string;
+      bookTitle?: string;
+      language: UiLanguage;
+    };
+    res: { queued: boolean; message: string };
+  };
 }
 
 export type IpcChannel = keyof IpcMap;

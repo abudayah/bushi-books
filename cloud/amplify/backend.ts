@@ -70,6 +70,7 @@ const clientRoutes: Array<{ path: string; methods: HttpMethod[] }> = [
   { path: '/generate', methods: [HttpMethod.POST] },
   { path: '/skills/compile', methods: [HttpMethod.POST] },
   { path: '/events', methods: [HttpMethod.POST] },
+  { path: '/feedback', methods: [HttpMethod.POST] },
 ];
 
 for (const route of clientRoutes) {

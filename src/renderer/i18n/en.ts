@@ -649,6 +649,20 @@ export const en = {
   'wizard.tashkeel.full': 'Full',
   'wizard.tashkeel.light': 'Light',
   'wizard.sunnah.skillsLabel': 'Custom skills',
+  // In-app feedback
+  'feedback.button': 'Send feedback',
+  'feedback.title': 'How can we improve Bushi?',
+  'feedback.subtitle': 'A quick note helps us make Bushi better.',
+  'feedback.suggestion': 'I have a suggestion',
+  'feedback.issue': 'Something isn't working',
+  'feedback.placeholder': 'Tell us what happened or what you'd like to see…',
+  'feedback.screenshot': 'Current app screenshot will be included when available.',
+  'feedback.cancel': 'Cancel',
+  'feedback.submit': 'Send feedback',
+  'feedback.sending': 'Sending…',
+  'feedback.success': 'Thanks! Your feedback was sent.',
+  'feedback.close': 'Close feedback',
+
 } as const;
 
 export type TranslationKey = keyof typeof en;

@@ -195,6 +195,23 @@ export interface TelemetryEventInput {
   payload?: Record<string, unknown>;
 }
 
+export interface FeedbackRecord {
+  feedbackId: string;
+  installationId: string;
+  type: 'suggestion' | 'issue';
+  message: string;
+  screen: string;
+  bookId?: string;
+  bookTitle?: string;
+  language: 'en' | 'ar';
+  appVersion?: string;
+  os?: string;
+  theme?: string;
+  colorMode?: string;
+  screenshot?: string;
+  createdAt: string;
+}
+
 export interface StoredTelemetryEvent extends TelemetryEventInput {
   installationId: string;
   /** Server-derived entitlement owner; never taken from the client payload. */

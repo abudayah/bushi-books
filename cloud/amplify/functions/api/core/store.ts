@@ -16,6 +16,7 @@ import type {
   InstallationRecord,
   ServerConfig,
   StoredTelemetryEvent,
+  FeedbackRecord,
   TeacherSkillLogRecord,
   UsageLogRecord,
 } from './types';
@@ -75,6 +76,8 @@ export interface BushiStore {
   listUsageLogs(limit?: number): Promise<UsageLogRecord[]>;
   putTelemetryEvents(events: StoredTelemetryEvent[]): Promise<{ inserted: number; duplicates: number }>;
   listTelemetryEvents(limit?: number): Promise<StoredTelemetryEvent[]>;
+  putFeedback(record: FeedbackRecord): Promise<void>;
+  listFeedback(limit?: number): Promise<FeedbackRecord[]>;
   putTeacherSkillLog(record: TeacherSkillLogRecord): Promise<void>;
   listTeacherSkillLogs(limit?: number): Promise<TeacherSkillLogRecord[]>;
 }
@@ -443,6 +446,33 @@ export class DynamoBushiStore implements BushiStore {
       .slice(0, limit);
   }
 
+  async putFeedback(record: FeedbackRecord): Promise<void> {
+    await this.doc.send(
+      new PutCommand({
+        TableName: this.tableName,
+        Item: {
+          pk: 'FEEDBACK',
+          sk: `${record.createdAt}#${record.feedbackId}`,
+          entityType: 'FEEDBACK',
+          ...record,
+        },
+      }),
+    );
+  }
+
+  async listFeedback(limit = 100): Promise<FeedbackRecord[]> {
+    const res = await this.doc.send(
+      new QueryCommand({
+        TableName: this.tableName,
+        KeyConditionExpression: 'pk = :pk',
+        ExpressionAttributeValues: { ':pk': 'FEEDBACK' },
+        ScanIndexForward: false,
+        Limit: limit,
+      }),
+    );
+    return (res.Items ?? []) as FeedbackRecord[];
+  }
+
   async putTeacherSkillLog(record: TeacherSkillLogRecord): Promise<void> {
     await this.doc.send(
       new PutCommand({
@@ -483,6 +513,7 @@ export class InMemoryBushiStore implements BushiStore {
   private usage: UsageLogRecord[] = [];
   private events = new Map<string, StoredTelemetryEvent>();
   private skillLogs: TeacherSkillLogRecord[] = [];
+  private feedback: FeedbackRecord[] = [];
 
   constructor(initialConfig?: ServerConfig) {
     this.config = normalizeServerConfig(initialConfig ?? defaultServerConfig());
@@ -669,6 +700,16 @@ export class InMemoryBushiStore implements BushiStore {
     return [...this.events.values()]
       .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))
       .slice(0, limit);
+  }
+
+  private feedback: FeedbackRecord[] = [];
+
+  async putFeedback(record: FeedbackRecord): Promise<void> {
+    this.feedback.unshift({ ...record });
+  }
+
+  async listFeedback(limit = 100): Promise<FeedbackRecord[]> {
+    return this.feedback.slice(0, limit);
   }
 
   async putTeacherSkillLog(record: TeacherSkillLogRecord): Promise<void> {
