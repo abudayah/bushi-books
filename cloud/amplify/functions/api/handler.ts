@@ -1096,17 +1096,19 @@ async function handleAdminUpdateInstallation(event: ApiEvent, store: BushiStore,
 function validateRouting(value: unknown): string | null {
   if (!isRecord(value)) return 'routing must be an object.';
   const modelFields = ['outlineModel', 'storyModel', 'coverModel', 'pageImageModel', 'ttsModel', 'sttModel', 'skillCompileModel'];
-  for (const field of ['alibabaBaseUrl', ...modelFields]) {
+  for (const field of ['alibabaBaseUrl', 'geminiBaseUrl', ...modelFields]) {
     if (!isNonEmptyString(value[field])) return `routing.${field} must be a non-empty string.`;
   }
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL((value.alibabaBaseUrl as string).trim());
-  } catch {
-    return 'routing.alibabaBaseUrl must be a valid https:// URL.';
-  }
-  if (parsedUrl.protocol !== 'https:') {
-    return 'routing.alibabaBaseUrl must use the https:// protocol.';
+  for (const field of ['alibabaBaseUrl', 'geminiBaseUrl']) {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL((value[field] as string).trim());
+    } catch {
+      return `routing.${field} must be a valid https:// URL.`;
+    }
+    if (parsedUrl.protocol !== 'https:') {
+      return `routing.${field} must use the https:// protocol.`;
+    }
   }
   if (!Array.isArray(value.allowedModels) || value.allowedModels.length === 0 || !value.allowedModels.every(isNonEmptyString)) {
     return 'routing.allowedModels must be a non-empty array of strings.';
