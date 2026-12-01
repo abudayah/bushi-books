@@ -276,6 +276,7 @@ function assertDeveloperMode(services: Services): void {
 
 export function registerIpc(services: Services): void {
   const { config, profiles, library, customSkills, state, diagnostics, session, generator, updater } = services;
+  void flushPendingFeedback(services);
 
   const handle = <K extends IpcChannel>(
     channel: K,
