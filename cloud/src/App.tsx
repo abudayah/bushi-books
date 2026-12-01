@@ -1894,8 +1894,8 @@ function RoutingTab({
                   }}
                   className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
                 >
-                  <option value="gemini">Google Gemini</option>
-                  <option value="alibaba">Alibaba</option>
+                  <option value="gemini" disabled={modelsForSlot('gemini', slot, draft.allowedModels).length === 0}>Google Gemini</option>
+                  <option value="alibaba" disabled={modelsForSlot('alibaba', slot, draft.allowedModels).length === 0}>Alibaba</option>
                 </select>
                 <select
                   value={current}
@@ -1919,8 +1919,8 @@ function RoutingTab({
                       }}
                       className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
                     >
-                      <option value="gemini">Google Gemini</option>
-                      <option value="alibaba">Alibaba</option>
+                      <option value="gemini" disabled={modelsForSlot('gemini', slot, draft.allowedModels).length === 0}>Google Gemini</option>
+                      <option value="alibaba" disabled={modelsForSlot('alibaba', slot, draft.allowedModels).length === 0}>Alibaba</option>
                     </select>
                     <select
                       value={backup.model}
