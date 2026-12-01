@@ -1810,8 +1810,20 @@ function RoutingTab({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {ROUTING_MODEL_FIELDS.map(({ key, label }) => {
           const current = draft[key];
+          const isGeminiRoute =
+            key === 'outlineModel' ||
+            key === 'storyModel' ||
+            key === 'ttsModel' ||
+            key === 'sttModel' ||
+            key === 'skillCompileModel';
           const options = Array.from(
-            new Set([current, ...draft.allowedModels].filter(Boolean)),
+            new Set(
+              [current, ...draft.allowedModels]
+                .filter(Boolean)
+                .filter((model) =>
+                  isGeminiRoute ? model.toLowerCase().startsWith('gemini-') : !model.toLowerCase().startsWith('gemini-'),
+                ),
+            ),
           );
           return (
             <div key={key}>
