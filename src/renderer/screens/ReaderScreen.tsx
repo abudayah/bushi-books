@@ -152,13 +152,18 @@ export function ReaderScreen({ bookId, onBack }: Props) {
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       const delta = keyTurnDelta(event.key, rtl);
-      if (delta !== null) go(delta > 0 ? 'next' : 'prev');
-      else if (event.key.toLowerCase() === 'f') setFullscreen(true);
-      else if (event.key === 'Escape') onBack();
+      if (delta !== null) {
+        readAloud.stop();
+        go(delta > 0 ? 'next' : 'prev');
+      } else if (event.key.toLowerCase() === 'f') setFullscreen(true);
+      else if (event.key === 'Escape') {
+        readAloud.stop();
+        onBack();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go, rtl, fullscreen, onBack]);
+  }, [go, rtl, fullscreen, onBack, readAloud]);
 
   const exportPdf = async () => {
     setExporting(true);
