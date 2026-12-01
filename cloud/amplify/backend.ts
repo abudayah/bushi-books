@@ -42,8 +42,6 @@ const table = new Table(dataStack, 'BushiBooksTable', {
 const lambdaFn = backend.apiFunction.resources.lambda;
 table.grantReadWriteData(lambdaFn);
 backend.apiFunction.addEnvironment('TABLE_NAME', table.tableName);
-backend.apiFunction.addEnvironment('GEMINI_API_KEY', process.env.GEMINI_API_KEY ?? '');
-backend.apiFunction.addEnvironment('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta');
 
 const apiStack = backend.createStack('bushi-books-api-stack');
 
