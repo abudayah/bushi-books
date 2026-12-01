@@ -115,6 +115,18 @@ describe('release version verification', () => {
   });
 });
 
+describe('release workflow', () => {
+  it('finds existing draft releases through gh release view before creating one', () => {
+    const workflow = readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8');
+
+    expect(workflow).toContain('if release_json="$(gh release view "$RELEASE_TAG"');
+    expect(workflow).toContain('--json isDraft');
+    expect(workflow).toContain('gh release upload "$RELEASE_TAG"');
+    expect(workflow).toContain('--draft=false');
+    expect(workflow).not.toMatch(/gh api[^\n]*\/releases\/tags\//);
+  });
+});
+
 describe('release checksum generation', () => {
   it('writes deterministic SHA-256 checksums for every installer only', () => {
     const root = makeTempDir();
