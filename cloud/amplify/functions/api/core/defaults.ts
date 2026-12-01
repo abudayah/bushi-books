@@ -25,10 +25,10 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
   }
   const maxPages = Number(raw.policy?.maxPages);
   const defaults = defaultServerConfig();
-  const routing = { ...raw.routing };
-  // Older unified configs routed every task through Alibaba. Preserve explicit image
-  // choices, but restore the intended Gemini writing/voice defaults for legacy routes.
-  if (!routing.geminiBaseUrl) routing.geminiBaseUrl = defaults.routing.geminiBaseUrl;
+  const routing = { ...defaults.routing, ...raw.routing };
+  // Older unified configs stored Alibaba text/audio models without provider fields.
+  // Keep explicitly selected Alibaba routes, but move legacy Gemini routes to the
+  // current Gemini defaults so the saved configuration remains provider-compatible.
   const legacyAlibabaTextModels = new Set([
     'qwen4-max',
     'qwen3.8-max',
@@ -39,13 +39,19 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
     'qwen-audio-3.0-tts-plus',
     'qwen-audio-3.0-asr-flash',
   ]);
-  if (legacyAlibabaTextModels.has(routing.outlineModel)) routing.outlineModel = defaults.routing.outlineModel;
-  if (legacyAlibabaTextModels.has(routing.storyModel)) routing.storyModel = defaults.routing.storyModel;
-  if (legacyAlibabaTextModels.has(routing.ttsModel)) routing.ttsModel = defaults.routing.ttsModel;
-  if (legacyAlibabaTextModels.has(routing.sttModel)) routing.sttModel = defaults.routing.sttModel;
-  if (legacyAlibabaTextModels.has(routing.skillCompileModel)) routing.skillCompileModel = defaults.routing.skillCompileModel;
+  const legacyRoutes = [
+    ['outlineProvider', 'outlineModel'],
+    ['storyProvider', 'storyModel'],
+    ['ttsProvider', 'ttsModel'],
+    ['sttProvider', 'sttModel'],
+    ['skillCompileProvider', 'skillCompileModel'],
+  ] as const;
+  for (const [providerKey, modelKey] of legacyRoutes) {
+    if (routing[providerKey] === 'gemini' && legacyAlibabaTextModels.has(routing[modelKey])) {
+      routing[modelKey] = defaults.routing[modelKey];
+    }
+  }
   routing.allowedModels = [...new Set([...(routing.allowedModels ?? []), ...defaults.routing.allowedModels])];
-  if (!routing.sttModel) routing.sttModel = defaults.routing.sttModel;
   return {
     ...raw,
     routing,
@@ -846,22 +852,35 @@ export function defaultServerConfig(alibabaBaseUrl?: string): ServerConfig {
     routing: {
       alibabaBaseUrl: alibabaBaseUrl || 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
       geminiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-      // Gemini owns the writing/voice pipeline. Alibaba remains the image provider.
+      outlineProvider: 'gemini',
       outlineModel: 'gemini-3.8-flash',
+      storyProvider: 'gemini',
       storyModel: 'gemini-3.8-flash',
+      coverProvider: 'alibaba',
       coverModel: 'wan2.7-image-pro',
+      pageImageProvider: 'alibaba',
       pageImageModel: 'wan2.7-image',
-      ttsModel: 'gemini-3.8-flash-tts',
+      ttsProvider: 'gemini',
+      ttsModel: 'gemini-2.5-flash-preview-tts',
+      sttProvider: 'gemini',
       sttModel: 'gemini-3.8-flash',
+      skillCompileProvider: 'gemini',
       skillCompileModel: 'gemini-3.8-flash',
       allowedModels: [
-        'gemini-3.8-flash',
-        'gemini-2.5-pro',
-        'gemini-2.5-flash',
-        'gemini-3.8-flash-tts',
+        'qwen4-max',
+        'qwen3.8-max',
+        'qwen3.8-flash',
+        'qwen3.7-plus',
+        'qwen3.7-max',
+        'qwen3.6-flash',
+        'auto',
         'wan2.7-image-pro',
         'wan2.7-image',
         'qwen-image-3.0-pro',
+        'qwen-audio-3.0-tts-plus',
+        'qwen-audio-3.0-asr-flash',
+        'gemini-3.8-flash',
+        'gemini-2.5-flash-preview-tts',
       ],
     },
     capabilities: { ...DEFAULT_AI_CAPABILITIES },

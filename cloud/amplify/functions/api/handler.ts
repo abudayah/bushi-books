@@ -10,7 +10,7 @@ import {
   utcDateKey,
 } from './core/crypto';
 import { defaultServerConfig } from './core/defaults';
-import { AlibabaProviderClient, resolveModelForTask } from './core/provider';
+import { AlibabaProviderClient, GeminiProviderClient, RoutedProviderClient, resolveModelForTask } from './core/provider';
 import type { ProviderClient, ProviderGenerateRequest } from './core/provider';
 import { compileCustomSkill } from './core/skillsCompiler';
 import { DynamoBushiStore } from './core/store';
@@ -1096,36 +1096,61 @@ async function handleAdminUpdateInstallation(event: ApiEvent, store: BushiStore,
 function validateRouting(value: unknown): string | null {
   if (!isRecord(value)) return 'routing must be an object.';
   const modelFields = ['outlineModel', 'storyModel', 'coverModel', 'pageImageModel', 'ttsModel', 'sttModel', 'skillCompileModel'];
+  const providerFields = ['outlineProvider', 'storyProvider', 'coverProvider', 'pageImageProvider', 'ttsProvider', 'sttProvider', 'skillCompileProvider'];
   for (const field of ['alibabaBaseUrl', 'geminiBaseUrl', ...modelFields]) {
     if (!isNonEmptyString(value[field])) return `routing.${field} must be a non-empty string.`;
   }
-  for (const field of ['alibabaBaseUrl', 'geminiBaseUrl']) {
-    let parsedUrl: URL;
-    try {
-      parsedUrl = new URL((value[field] as string).trim());
-    } catch {
-      return `routing.${field} must be a valid https:// URL.`;
-    }
-    if (parsedUrl.protocol !== 'https:') {
-      return `routing.${field} must use the https:// protocol.`;
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL((value.alibabaBaseUrl as string).trim());
+  } catch {
+    return 'routing.alibabaBaseUrl must be a valid https:// URL.';
+  }
+  if (parsedUrl.protocol !== 'https:') {
+    return 'routing.alibabaBaseUrl must use the https:// protocol.';
+  }
+  let geminiUrl: URL;
+  try {
+    geminiUrl = new URL((value.geminiBaseUrl as string).trim());
+  } catch {
+    return 'routing.geminiBaseUrl must be a valid https:// URL.';
+  }
+  if (geminiUrl.protocol !== 'https:') {
+    return 'routing.geminiBaseUrl must use the https:// protocol.';
+  }
+  for (const field of providerFields) {
+    if (value[field] !== 'alibaba' && value[field] !== 'gemini') {
+      return `routing.${field} must be alibaba or gemini.`;
     }
   }
   if (!Array.isArray(value.allowedModels) || value.allowedModels.length === 0 || !value.allowedModels.every(isNonEmptyString)) {
     return 'routing.allowedModels must be a non-empty array of strings.';
   }
   const allowed = new Set(value.allowedModels as string[]);
-  const geminiFields = ['outlineModel', 'storyModel', 'ttsModel', 'sttModel', 'skillCompileModel'];
-  const alibabaImageFields = ['coverModel', 'pageImageModel'];
   for (const field of modelFields) {
     const model = value[field] as string;
     if (!allowed.has(model)) {
       return `routing.${field} ("${model}") must be included in routing.allowedModels.`;
     }
-    if (geminiFields.includes(field) && !model.toLowerCase().startsWith('gemini-')) {
-      return `routing.${field} must use a Gemini model because this task is served by Google AI Studio.`;
+  }
+  const providerModelFields = [
+    ['outlineProvider', 'outlineModel'],
+    ['storyProvider', 'storyModel'],
+    ['coverProvider', 'coverModel'],
+    ['pageImageProvider', 'pageImageModel'],
+    ['ttsProvider', 'ttsModel'],
+    ['sttProvider', 'sttModel'],
+    ['skillCompileProvider', 'skillCompileModel'],
+  ] as const;
+  for (const [providerField, modelField] of providerModelFields) {
+    const provider = value[providerField];
+    const model = value[modelField] as string;
+    const isGeminiModel = model.toLowerCase().startsWith('gemini-');
+    if (provider === 'gemini' && !isGeminiModel) {
+      return `routing.${modelField} must use a Gemini model when ${providerField} is gemini.`;
     }
-    if (alibabaImageFields.includes(field) && model.toLowerCase().startsWith('gemini-')) {
-      return `routing.${field} must use an Alibaba image model.`;
+    if (provider === 'alibaba' && isGeminiModel) {
+      return `routing.${modelField} must use an Alibaba model when ${providerField} is alibaba.`;
     }
   }
   return null;
@@ -1356,12 +1381,11 @@ let runtimeHandler: ((event: ApiEvent) => Promise<ApiResult>) | null = null;
 function getRuntimeHandler(): (event: ApiEvent) => Promise<ApiResult> {
   if (!runtimeHandler) {
     const tableName = process.env.TABLE_NAME ?? 'bushi-books';
-    const defaults = defaultServerConfig();
-    const alibabaBaseUrl = process.env.ALIBABA_BASE_URL || defaults.routing.alibabaBaseUrl;
+    const alibabaBaseUrl = process.env.ALIBABA_BASE_URL || defaultServerConfig().routing.alibabaBaseUrl;
     const store = new DynamoBushiStore(tableName, alibabaBaseUrl);
-    const provider = new HybridProviderClient(
-      process.env.ALIBABA_API_KEY ?? '',
-      process.env.GEMINI_API_KEY ?? '',
+    const provider = new RoutedProviderClient(
+      new AlibabaProviderClient(process.env.ALIBABA_API_KEY ?? ''),
+      new GeminiProviderClient(process.env.GEMINI_API_KEY ?? ''),
     );
     runtimeHandler = createHandler({ store, provider });
   }

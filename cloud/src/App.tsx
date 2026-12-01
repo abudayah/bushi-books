@@ -1704,17 +1704,18 @@ function UsageTab({
 /* Tab 3: Models & Routing                                                    */
 /* -------------------------------------------------------------------------- */
 
-const ROUTING_MODEL_FIELDS: Array<{
-  key: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels'>;
+const ROUTING_TASKS: Array<{
+  providerKey: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels' | `${string}Model`>;
+  modelKey: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels' | `${string}Provider`>;
   label: string;
 }> = [
-  { key: 'outlineModel', label: 'Outline Model · Gemini' },
-  { key: 'storyModel', label: 'Story Model · Gemini' },
-  { key: 'coverModel', label: 'Cover Image Model · Alibaba' },
-  { key: 'pageImageModel', label: 'Page Image Model · Alibaba' },
-  { key: 'ttsModel', label: 'TTS Model · Gemini' },
-  { key: 'sttModel', label: 'Voice Transcription (STT) Model · Gemini' },
-  { key: 'skillCompileModel', label: 'Skill Compile Model · Gemini' },
+  { providerKey: 'outlineProvider', modelKey: 'outlineModel', label: 'Outline / Story Bible' },
+  { providerKey: 'storyProvider', modelKey: 'storyModel', label: 'Story Writing' },
+  { providerKey: 'coverProvider', modelKey: 'coverModel', label: 'Cover Image' },
+  { providerKey: 'pageImageProvider', modelKey: 'pageImageModel', label: 'Page Illustrations' },
+  { providerKey: 'ttsProvider', modelKey: 'ttsModel', label: 'Read Aloud (TTS)' },
+  { providerKey: 'sttProvider', modelKey: 'sttModel', label: 'Tell Bushi (STT)' },
+  { providerKey: 'skillCompileProvider', modelKey: 'skillCompileModel', label: 'Skill Compile / Explain' },
 ];
 
 function RoutingTab({
@@ -1760,88 +1761,75 @@ function RoutingTab({
         <p className="text-xs text-slate-500">
           Config version {config.version} · Last updated {formatDateTime(config.updatedAt)}
         </p>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <div className="rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900">
-            <strong>Google Gemini:</strong> writing, Story Bible, skills, STT and TTS
-          </div>
-          <div className="rounded-md border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-900">
-            <strong>Alibaba:</strong> cover and page illustrations
-          </div>
-        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <label className="block text-xs font-medium text-slate-700">
-            Gemini / Google AI Studio Base URL
-          </label>
-          <input
-            type="url"
-            required
-            value={draft.geminiBaseUrl}
-            onChange={(e) =>
-              setDraft((prev) => ({ ...prev, geminiBaseUrl: e.target.value }))
-            }
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-          />
-          <p className="mt-1 text-[11px] text-slate-500">
-            Story, outline, Story Bible, skills, voice transcription and read-aloud use Gemini.
-          </p>
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-700">
-            Alibaba / DashScope Base URL
-          </label>
+          <label className="block text-xs font-medium text-slate-700">Alibaba Base URL</label>
           <input
             type="url"
             required
             value={draft.alibabaBaseUrl}
-            onChange={(e) =>
-              setDraft((prev) => ({ ...prev, alibabaBaseUrl: e.target.value }))
-            }
+            onChange={(e) => setDraft((prev) => ({ ...prev, alibabaBaseUrl: e.target.value }))}
             className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           />
-          <p className="mt-1 text-[11px] text-slate-500">
-            Cover and page image generation remain on Alibaba.
-          </p>
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-700">Google Gemini Base URL</label>
+          <input
+            type="url"
+            required
+            value={draft.geminiBaseUrl}
+            onChange={(e) => setDraft((prev) => ({ ...prev, geminiBaseUrl: e.target.value }))}
+            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+          />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {ROUTING_MODEL_FIELDS.map(({ key, label }) => {
-          const current = draft[key];
-          const isGeminiRoute =
-            key === 'outlineModel' ||
-            key === 'storyModel' ||
-            key === 'ttsModel' ||
-            key === 'sttModel' ||
-            key === 'skillCompileModel';
+      <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+        <strong>Provider keys:</strong> API keys stay server-side in Amplify secrets. This page controls routing and models, but never stores provider secrets in DynamoDB or sends them to the Electron client.
+      </div>
+
+      <div className="space-y-3">
+        {ROUTING_TASKS.map(({ providerKey, modelKey, label }) => {
+          const provider = draft[providerKey];
+          const current = draft[modelKey];
           const options = Array.from(
             new Set(
               [current, ...draft.allowedModels]
                 .filter(Boolean)
-                .filter((model) =>
-                  isGeminiRoute ? model.toLowerCase().startsWith('gemini-') : !model.toLowerCase().startsWith('gemini-'),
-                ),
+                .filter((model) => provider === 'gemini' ? model.startsWith('gemini-') : !model.startsWith('gemini-')),
             ),
           );
           return (
-            <div key={key}>
-              <label className="block text-xs font-medium text-slate-700">
-                {label}
-              </label>
+            <div key={modelKey} className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 sm:grid-cols-[180px_140px_1fr] sm:items-center">
+              <label className="text-xs font-medium text-slate-700">{label}</label>
+              <select
+                value={provider}
+                onChange={(e) => {
+                  const nextProvider = e.target.value as 'alibaba' | 'gemini';
+                  setDraft((prev) => {
+                    const compatible = prev.allowedModels.filter((model) =>
+                      nextProvider === 'gemini' ? model.startsWith('gemini-') : !model.startsWith('gemini-'),
+                    );
+                    return {
+                      ...prev,
+                      [providerKey]: nextProvider,
+                      [modelKey]: compatible.includes(prev[modelKey]) ? prev[modelKey] : (compatible[0] ?? prev[modelKey]),
+                    };
+                  });
+                }}
+                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="gemini">Google Gemini</option>
+                <option value="alibaba">Alibaba</option>
+              </select>
               <select
                 value={current}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, [key]: e.target.value }))
-                }
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                onChange={(e) => setDraft((prev) => ({ ...prev, [modelKey]: e.target.value }))}
+                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                {options.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
+                {options.map((model) => <option key={model} value={model}>{model}</option>)}
               </select>
             </div>
           );

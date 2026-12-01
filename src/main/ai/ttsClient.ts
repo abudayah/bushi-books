@@ -303,7 +303,7 @@ async function synthesizeCloudSpeech(
     task: 'tts',
     ...(bookId ? { bookId } : {}),
     text,
-    ...(alibabaVoice ? { voice: alibabaVoice } : {}),
+    voice,
   });
   const audio = extractCloudAudio(result);
   if (!audio) throw new Error('The cloud read-aloud voice returned no audio.');

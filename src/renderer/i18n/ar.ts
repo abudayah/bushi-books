@@ -651,4 +651,17 @@ export const ar: Record<TranslationKey, string> = {
   'wizard.tashkeel.full': 'كامل',
   'wizard.tashkeel.light': 'خفيف',
   'wizard.sunnah.skillsLabel': 'مهارات مخصّصة',
+  // In-app feedback
+  'feedback.button': 'أرسل ملاحظة',
+  'feedback.title': 'كيف يمكننا تحسين بوشي؟',
+  'feedback.subtitle': 'ملاحظة قصيرة تساعدنا على جعل بوشي أفضل.',
+  'feedback.suggestion': 'لديّ اقتراح',
+  'feedback.issue': 'شيء لا يعمل',
+  'feedback.placeholder': 'أخبرنا بما حدث أو بما تودّ رؤيته…',
+  'feedback.screenshot': 'سيُرفَق لقطة شاشة التطبيق الحالية عند توفرها.',
+  'feedback.cancel': 'إلغاء',
+  'feedback.submit': 'إرسال الملاحظة',
+  'feedback.sending': 'جارٍ الإرسال…',
+  'feedback.success': 'شكراً! تم إرسال ملاحظتك.',
+  'feedback.close': 'إغلاق الملاحظة',
 };

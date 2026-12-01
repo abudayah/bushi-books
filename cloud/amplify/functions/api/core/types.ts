@@ -2,6 +2,7 @@ export type InstallationMode = 'teacher' | 'family';
 export type SkillScope = 'outline' | 'story' | 'cover';
 export type AgeBand = 'toddler' | 'early' | 'middle' | 'older';
 export type BookLanguage = 'ar' | 'en';
+export type AiProvider = 'alibaba' | 'gemini';
 
 export type AiTaskType =
   | 'outline'
@@ -103,16 +104,21 @@ export interface VerifiedReferenceEntry {
 }
 
 export interface ModelRoutingConfig {
-  /** Alibaba/DashScope endpoint used for image generation. */
   alibabaBaseUrl: string;
-  /** Google AI Studio Gemini endpoint used for story, outline, skills, STT and TTS. */
   geminiBaseUrl: string;
+  outlineProvider: AiProvider;
+  storyProvider: AiProvider;
   outlineModel: string;
   storyModel: string;
+  coverProvider: AiProvider;
   coverModel: string;
+  pageImageProvider: AiProvider;
   pageImageModel: string;
+  ttsProvider: AiProvider;
   ttsModel: string;
+  sttProvider: AiProvider;
   sttModel: string;
+  skillCompileProvider: AiProvider;
   skillCompileModel: string;
   allowedModels: string[];
 }
