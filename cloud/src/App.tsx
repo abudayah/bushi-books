@@ -1794,7 +1794,13 @@ function RoutingTab({
         {ROUTING_TASKS.map(({ providerKey, modelKey, label }) => {
           const provider = draft[providerKey];
           const current = draft[modelKey];
-          const options = Array.from(new Set([current, ...draft.allowedModels].filter(Boolean)));
+          const options = Array.from(
+            new Set(
+              [current, ...draft.allowedModels]
+                .filter(Boolean)
+                .filter((model) => provider === 'gemini' ? model.startsWith('gemini-') : !model.startsWith('gemini-')),
+            ),
+          );
           return (
             <div key={modelKey} className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 sm:grid-cols-[180px_140px_1fr] sm:items-center">
               <label className="text-xs font-medium text-slate-700">{label}</label>
