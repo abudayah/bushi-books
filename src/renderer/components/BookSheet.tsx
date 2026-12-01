@@ -16,12 +16,9 @@ export function buildSheets(book: Book): Sheet[] {
   return [{ kind: 'cover' }, { kind: 'title' }, ...book.pages.map((page) => ({ kind: 'page' as const, page }))];
 }
 
-export type ReaderTheme = 'paper' | 'cozy';
-
 interface Props {
   book: Book;
   sheet: Sheet | null;
-  theme: ReaderTheme;
   fontScale: number;
 }
 
@@ -68,10 +65,10 @@ function Illustration({
   );
 }
 
-function ComicDeck({ panels, rtl, dark }: { panels: Panel[]; rtl: boolean; dark: boolean }) {
+function ComicDeck({ panels, rtl }: { panels: Panel[]; rtl: boolean }) {
   const deckGrid = panels.length === 2 || panels.length === 4 ? 'comic-deck-two' : '';
   return (
-    <div className={`comic-deck ${deckGrid} ${dark ? 'comic-deck-cozy' : ''}`} dir={rtl ? 'rtl' : 'ltr'}>
+    <div className={`comic-deck ${deckGrid}`} dir={rtl ? 'rtl' : 'ltr'}>
       {panels.map((panel, index) => (
         <div key={index} className="comic-card">
           <div className="comic-card-head">
@@ -102,16 +99,14 @@ function ComicDeck({ panels, rtl, dark }: { panels: Panel[]; rtl: boolean; dark:
 function PageCopy({
   page,
   rtl,
-  dark,
   dropCap,
 }: {
   page: BookPage;
   rtl: boolean;
-  dark: boolean;
   dropCap: boolean;
 }) {
   if (page.panels.length > 0) {
-    return <ComicDeck panels={page.panels} rtl={rtl} dark={dark} />;
+    return <ComicDeck panels={page.panels} rtl={rtl} />;
   }
   const paragraphs = splitParagraphs(page.text);
   return (
@@ -123,11 +118,10 @@ function PageCopy({
   );
 }
 
-export function BookSheet({ book, sheet, theme, fontScale }: Props) {
+export function BookSheet({ book, sheet, fontScale }: Props) {
   const { t } = useI18n();
   const rtl = book.language === 'ar';
-  const dark = theme === 'cozy';
-  const paperClass = dark ? 'paper-cozy' : 'paper';
+  const paperClass = 'paper';
 
   if (!sheet) return <div className={`h-full w-full ${paperClass}`} />;
 
@@ -160,20 +154,20 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
         dir={rtl ? 'rtl' : 'ltr'}
         className={`book-title-page flex h-full w-full flex-col items-center justify-center gap-3 px-8 text-center ${paperClass}`}
       >
-        <span className={`flex items-center gap-3 ${dark ? 'text-night-line' : 'text-purple'}`} aria-hidden="true">
+        <span className={`flex items-center gap-3 text-purple`} aria-hidden="true">
           <Sparkle className="h-4 w-4" />
           <Sparkle className="h-3 w-3" />
           <Sparkle className="h-4 w-4" />
         </span>
         <h2
           dir="auto"
-          className={`story-text font-bold leading-snug ${dark ? 'text-canvas' : 'text-ink'} ${rtl ? 'arabic' : ''}`}
+          className={`story-text font-bold leading-snug text-ink ${rtl ? 'arabic' : ''}`}
           style={{ fontSize: `clamp(1.5rem, 4vw, ${2.05 * fontScale}rem)` }}
         >
           <bdi>{book.title}</bdi>
         </h2>
         <p
-          className={`font-bold ${dark ? 'text-night-line' : 'text-purple-dark'}`}
+          className={`font-bold text-purple-dark`}
           style={{ fontSize: `${1 * fontScale}rem` }}
         >
           {rtl ? (
@@ -187,7 +181,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
           )}
         </p>
         <div className="my-2 h-0.5 w-24 bg-gold" />
-        <p className={`text-xs font-semibold ${dark ? 'text-night-line' : 'text-ink-muted'}`}>
+        <p className={`text-xs font-semibold text-ink-muted`}>
           {genreLabel(book.genre, book.language)} · {formatLabel(book.format, book.language)} ·{' '}
           {formatPageCount(book.pageCount, book.language)} ·{' '}
           {rtl ? `العمر ${formatNumber(book.age, 'ar')}` : `Ages ${formatNumber(book.age, 'en')}`}
@@ -210,7 +204,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
   const pendingLabel = t('reader.illustrationPending');
   const scaleStyle = { '--page-scale': fontScale } as CSSProperties;
   const footer = (
-    <div className={`reading-footer ${dark ? 'text-night-line' : 'text-ink-muted'}`} dir={rtl ? 'rtl' : 'ltr'}>
+    <div className={`reading-footer text-ink-muted`} dir={rtl ? 'rtl' : 'ltr'}>
       <span>
         <bdi>{book.title}</bdi>
       </span>
@@ -226,13 +220,13 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
         <div className="text-only-page">
           <div className="text-only-body">
             {page.index === 1 || layout === 'chapter-opener' ? (
-              <div className={`reading-kicker text-center ${dark ? 'text-night-line' : 'text-purple-dark'}`}>
+              <div className={`reading-kicker text-center text-purple-dark`}>
                 {rtl ? `الفصل ${chapterNum}` : `Chapter ${chapterNum}`}
               </div>
             ) : null}
             {page.title ? (
               <h3
-                className={`story-text reading-heading text-center ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic' : ''}`}
+                className={`story-text reading-heading text-center text-purple-dark ${rtl ? 'arabic' : ''}`}
               >
                 <bdi>{page.title}</bdi>
               </h3>
@@ -240,7 +234,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
             <div className="chapter-rule">
               <Sparkle className="h-3.5 w-3.5" aria-hidden="true" />
             </div>
-            <PageCopy page={page} rtl={rtl} dark={dark} dropCap={page.index === 1 || layout === 'chapter-opener'} />
+            <PageCopy page={page} rtl={rtl} dropCap={page.index === 1 || layout === 'chapter-opener'} />
           </div>
         </div>
         {footer}
@@ -253,7 +247,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
       <div className={`sheet-host reading-page layout-comic-strip ${paperClass}`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={scaleStyle}>
         <div className="comic-strip-inner">
           {page.title ? (
-            <h3 className={`story-text comic-title ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic text-right' : ''}`}>
+            <h3 className={`story-text comic-title text-purple-dark ${rtl ? 'arabic text-right' : ''}`}>
               <bdi>{page.title}</bdi>
             </h3>
           ) : null}
@@ -262,10 +256,10 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
           ) : null}
           <div className="comic-body-area">
             {page.panels.length > 0 ? (
-              <ComicDeck panels={page.panels} rtl={rtl} dark={dark} />
+              <ComicDeck panels={page.panels} rtl={rtl} />
             ) : (
               <div className="comic-fallback-copy">
-                <PageCopy page={page} rtl={rtl} dark={dark} dropCap={false} />
+                <PageCopy page={page} rtl={rtl} dropCap={false} />
               </div>
             )}
           </div>
@@ -285,7 +279,7 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
           </div>
           <div className="picture-book-copy">
             {page.title ? (
-              <h3 className={`story-text page-title font-bold ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic' : ''}`}>
+              <h3 className={`story-text page-title font-bold text-purple-dark ${rtl ? 'arabic' : ''}`}>
                 <bdi>{page.title}</bdi>
               </h3>
             ) : null}
@@ -308,18 +302,18 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
         <div className="chapter-opener-inner">
           <Illustration book={book} page={page} pendingLabel={pendingLabel} className="chapter-art-frame" />
           <div className="chapter-copy">
-            <div className={`reading-kicker ${dark ? 'text-night-line' : 'text-purple-dark'}`}>
+            <div className={`reading-kicker text-purple-dark`}>
               {rtl ? `الفصل ${chapterNum}` : `Chapter ${chapterNum}`}
             </div>
             {page.title ? (
-              <h3 className={`story-text reading-heading ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic' : ''}`}>
+              <h3 className={`story-text reading-heading text-purple-dark ${rtl ? 'arabic' : ''}`}>
                 <bdi>{page.title}</bdi>
               </h3>
             ) : null}
             <div className="chapter-rule">
               <Sparkle className="h-3.5 w-3.5" aria-hidden="true" />
             </div>
-            <PageCopy page={page} rtl={rtl} dark={dark} dropCap />
+            <PageCopy page={page} rtl={rtl} dropCap />
           </div>
         </div>
         {footer}
@@ -334,14 +328,14 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
           <Illustration book={book} page={page} pendingLabel={pendingLabel} className="banner-art-frame" />
           <div className="banner-copy">
             {page.title ? (
-              <h3 className={`story-text reading-heading ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic' : ''}`}>
+              <h3 className={`story-text reading-heading text-purple-dark ${rtl ? 'arabic' : ''}`}>
                 <bdi>{page.title}</bdi>
               </h3>
             ) : null}
             <div className="chapter-rule">
               <Sparkle className="h-3.5 w-3.5" aria-hidden="true" />
             </div>
-            <PageCopy page={page} rtl={rtl} dark={dark} dropCap={false} />
+            <PageCopy page={page} rtl={rtl} dropCap={false} />
           </div>
         </div>
         {footer}
@@ -357,14 +351,14 @@ export function BookSheet({ book, sheet, theme, fontScale }: Props) {
         <Illustration book={book} page={page} pendingLabel={pendingLabel} className="split-art-frame" />
         <div className="split-copy" lang={book.language} dir={rtl ? 'rtl' : 'ltr'}>
           {page.title ? (
-            <h3 className={`story-text reading-heading ${dark ? 'text-night-line' : 'text-purple-dark'} ${rtl ? 'arabic' : ''}`}>
+            <h3 className={`story-text reading-heading text-purple-dark ${rtl ? 'arabic' : ''}`}>
               <bdi>{page.title}</bdi>
             </h3>
           ) : null}
           <div className="chapter-rule">
             <Sparkle className="h-3.5 w-3.5" aria-hidden="true" />
           </div>
-          <PageCopy page={page} rtl={rtl} dark={dark} dropCap={false} />
+          <PageCopy page={page} rtl={rtl} dropCap={false} />
         </div>
       </div>
       {footer}

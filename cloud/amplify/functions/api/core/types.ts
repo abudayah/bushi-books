@@ -9,6 +9,7 @@ export type AiTaskType =
   | 'cover'
   | 'page_image'
   | 'tts'
+  | 'stt'
   | 'skill_compile'
   | 'explain';
 
@@ -18,10 +19,35 @@ export interface ActivationCodeRecord {
   label: string;
   mode: InstallationMode;
   dailyBookLimit: number;
+  /** Entitlement owner shared by every device that redeems this code. */
+  activationGroupId?: string;
+  /** Blocks new registrations without affecting already-activated devices. */
+  redemptionsPaused?: boolean;
+  redemptionCount?: number;
+  lastRedeemedAt?: string;
+  rotatedAt?: string;
   createdAt: string;
+  /** Legacy single-use fields, retained for pilot history. */
   redeemedAt?: string;
   installationId?: string;
   revoked?: boolean;
+}
+
+/** Stable entitlement owner: one code group, many installations, one shared allowance. */
+export interface ActivationGroupRecord {
+  activationGroupId: string;
+  label: string;
+  revoked: boolean;
+  redemptionsPaused: boolean;
+  dailyBookLimit: number;
+  dailySecondaryLimit: number;
+  developerModeEnabled: boolean;
+  /** Optional per-activation overrides of the global capability defaults. */
+  capabilities?: Partial<AiCapabilities>;
+  createdAt: string;
+  updatedAt: string;
+  /** True for groups synthesised from a pre-unification pilot installation. */
+  legacy?: boolean;
 }
 
 export interface InstallationRecord {
@@ -29,10 +55,15 @@ export interface InstallationRecord {
   tokenHash: string;
   label: string;
   displayName?: string;
+  /** Adult/organizer contact collected at activation; owner-visible PII, absent on pilot installations. */
+  email?: string;
   mode: InstallationMode;
+  activationGroupId?: string;
   dailyBookLimit: number;
   dailySecondaryLimit: number; // image regens, TTS, skill compiles
   revoked: boolean;
+  /** Admin-controlled entitlement; absent means fall back to the group. */
+  developerModeEnabled?: boolean;
   createdAt: string;
   lastActiveAt?: string;
   appVersion?: string;
@@ -77,8 +108,24 @@ export interface ModelRoutingConfig {
   coverModel: string;
   pageImageModel: string;
   ttsModel: string;
+  sttModel: string;
   skillCompileModel: string;
   allowedModels: string[];
+}
+
+/** Server-owned entitlements returned with the versioned config; clients never infer these. */
+export interface AiCapabilities {
+  canGenerateStories: boolean;
+  canTranscribeVoice: boolean;
+  canGenerateImages: boolean;
+  canRegenerateImages: boolean;
+  canUseReadAloud: boolean;
+  canPreviewVoices: boolean;
+  developerModeEnabled: boolean;
+}
+
+export interface SafetyPolicy {
+  maxPages: number;
 }
 
 export interface ServerConfig {
@@ -87,6 +134,8 @@ export interface ServerConfig {
   routing: ModelRoutingConfig;
   builtinSkills: BuiltinSkillConfig[];
   verifiedReferences: VerifiedReferenceEntry[];
+  capabilities: AiCapabilities;
+  policy: SafetyPolicy;
   features: {
     allowCustomSkills: boolean;
     maxActiveCustomSkillsPerBook: number;
@@ -140,7 +189,6 @@ export interface TelemetryEventInput {
   eventId: string;
   type: string;
   timestamp: string;
-  mode?: 'teacher' | 'family' | 'kids';
   appVersion?: string;
   os?: string;
   payload?: Record<string, unknown>;
@@ -148,5 +196,7 @@ export interface TelemetryEventInput {
 
 export interface StoredTelemetryEvent extends TelemetryEventInput {
   installationId: string;
+  /** Server-derived entitlement owner; never taken from the client payload. */
+  activationGroupId: string;
   receivedAt: string;
 }

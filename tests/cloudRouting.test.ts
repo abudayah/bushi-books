@@ -50,6 +50,15 @@ vi.mock('electron', () => ({
 
 const CLOUD_BASE = 'https://cloud.example.com';
 const TOKEN = 'bb_inst_secret_token';
+const SERVER_CAPABILITIES = {
+  canGenerateStories: true,
+  canTranscribeVoice: true,
+  canGenerateImages: true,
+  canRegenerateImages: true,
+  canUseReadAloud: true,
+  canPreviewVoices: true,
+  developerModeEnabled: false,
+};
 
 const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
 const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
@@ -139,11 +148,12 @@ async function activatedCloud(responses: CloudHttpResponse[]) {
   const { fetchImpl, calls } = fakeFetch([activationResponse(), ...responses]);
   const cloud = new CloudClient({
     userDataDir: root,
+    apiBaseUrl: CLOUD_BASE,
     fetch: fetchImpl,
     secretAdapter: fakeAdapter(),
     autoFlush: false,
   });
-  await cloud.activate({ apiBaseUrl: CLOUD_BASE, code: 'BUSHI-TEST-CODE' });
+  await cloud.activate({ code: 'BUSHI-TEST-CODE', displayName: 'Room 3B', email: 'owner@example.com' });
   return { cloud, calls };
 }
 
@@ -810,6 +820,8 @@ describe('cloud-activated generator completes a book with no local keys', () => 
 
 describe('renderer-safe cloud IPC surface', () => {
   function setupServices() {
+    // The API base URL is deployment configuration, never an activation-form field.
+    process.env.BUSHI_CLOUD_URL = CLOUD_BASE;
     const services = createServices(root, fileURLToPath(new URL('../skills', import.meta.url)), () => null);
     registerIpc(services);
     return services;
@@ -827,10 +839,18 @@ describe('renderer-safe cloud IPC surface', () => {
           token: TOKEN,
           mode: 'teacher',
           label: 'Room 3B',
+          displayName: 'Room 3B',
+        email: 'owner@example.com',
+          capabilities: SERVER_CAPABILITIES,
           quota: quota(1, 10),
         });
       }
-      if (url.endsWith('/config')) return jsonResponse({ config: { version: 4, ttsEnabled: true }, quota: quota(1, 10) });
+      if (url.endsWith('/config')) {
+        return jsonResponse({
+          config: { version: 4, ttsEnabled: true, capabilities: SERVER_CAPABILITIES },
+          quota: quota(1, 10),
+        });
+      }
       if (url.endsWith('/events')) return jsonResponse({ ok: true });
       if (url.endsWith('/generate')) {
         return jsonResponse({ content: 'A lantern is a small lamp you can carry.', quota: quota(1, 10) });
@@ -851,13 +871,13 @@ describe('renderer-safe cloud IPC surface', () => {
     expect(statusBefore).toMatchObject({ activated: false, mode: null, revoked: false });
 
     const status = (await ipcHandlers.get('cloud:activate')!(null, {
-      apiBaseUrl: CLOUD_BASE,
       code: 'BUSHI-TEST-CODE',
-      label: 'Room 3B',
+      displayName: 'Room 3B',
+        email: 'owner@example.com',
     })) as Record<string, unknown>;
     expect(status.activated).toBe(true);
-    expect(status.mode).toBe('teacher');
-    expect(status.label).toBe('Room 3B');
+    expect(status.accessState).toBe('activated');
+    expect(status.displayName).toBe('Room 3B');
     expect(JSON.stringify(status)).not.toContain(TOKEN);
 
     const cached = (await ipcHandlers.get('cloud:getCachedConfig')!(null, undefined)) as {
@@ -882,15 +902,15 @@ describe('renderer-safe cloud IPC surface', () => {
 
     await ipcHandlers.get('cloud:enqueueEvent')!(null, {
       type: 'book_completed',
-      mode: 'kids',
       payload: { pageCount: 4 },
     });
     await new Promise((resolve) => setTimeout(resolve, 20)); // let the auto-flush reach the server
     const uploaded = calls.find((call) => call.url.endsWith('/events'));
     expect(uploaded?.body).toBeDefined();
-    const events = (uploaded?.body as { events: { type: string; mode?: string }[] }).events;
+    const events = (uploaded?.body as { events: { type: string; mode?: string; installationId?: string }[] }).events;
     expect(events[0].type).toBe('book_completed');
-    expect(events[0].mode).toBe('teacher'); // 'kids' workspace maps to the installation mode
+    expect(events[0].installationId).toBe('inst_1');
+    expect(events[0].mode).toBeUndefined();
 
     const after = (await ipcHandlers.get('cloud:deactivate')!(null, undefined)) as Record<string, unknown>;
     expect(after.activated).toBe(false);
@@ -909,7 +929,7 @@ describe('renderer-safe cloud IPC surface', () => {
   it('reader:explainWord routes through the cloud explain task with no local API key', async () => {
     setupServices();
     const calls = mockCloudServer();
-    await ipcHandlers.get('cloud:activate')!(null, { apiBaseUrl: CLOUD_BASE, code: 'BUSHI-TEST-CODE' });
+    await ipcHandlers.get('cloud:activate')!(null, { code: 'BUSHI-TEST-CODE', displayName: 'Room 3B', email: 'owner@example.com' });
 
     const result = (await ipcHandlers.get('reader:explainWord')!(null, {
       word: 'lantern',
@@ -922,11 +942,12 @@ describe('renderer-safe cloud IPC surface', () => {
     expect(generate?.body).toMatchObject({ task: 'explain', maxTokens: 120, temperature: 0.2 });
   });
 
-  it('reader:explainWord still requires a local key when cloud is not activated', async () => {
-    setupServices();
+  it('reader:explainWord is rejected without activation, even when a local key exists', async () => {
+    const services = setupServices();
     mockCloudServer();
+    services.config.update({ api: { apiKey: 'sk-local-dad-key', geminiApiKey: 'AIzaSy-local-key' } });
     await expect(
       ipcHandlers.get('reader:explainWord')!(null, { word: 'lantern', context: '', language: 'en' }),
-    ).rejects.toThrow(/Dad needs to add/);
+    ).rejects.toThrow('bushi-access:activation-required');
   });
 });

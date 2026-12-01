@@ -1,4 +1,4 @@
-import { APP_THEMES, UI_LANGUAGES, type AppTheme, type UiLanguage } from './types';
+import { APP_THEMES, COLOR_MODES, UI_LANGUAGES, type AppTheme, type ColorMode, type ResolvedColorMode, type UiLanguage } from './types';
 
 export interface ThemeMeta {
   id: AppTheme;
@@ -6,7 +6,14 @@ export interface ThemeMeta {
   swatches: readonly [string, string, string, string, string];
 }
 
+/** Minimalist default; the five accent themes remain available per reader. */
+export const DEFAULT_THEME: AppTheme = 'monochrome';
+
 export const THEME_DEFINITIONS: readonly ThemeMeta[] = [
+  {
+    id: 'monochrome',
+    swatches: ['#FAFAFA', '#EFEFEF', '#18181B', '#A1A1AA', '#09090B'],
+  },
   {
     id: 'classic',
     swatches: ['#FAF5FF', '#F1E8FF', '#8B5CF6', '#FFD147', '#2D1B4E'],
@@ -30,7 +37,17 @@ export const THEME_DEFINITIONS: readonly ThemeMeta[] = [
 ] as const;
 
 export function normalizeTheme(input: unknown): AppTheme {
-  return APP_THEMES.includes(input as AppTheme) ? (input as AppTheme) : 'classic';
+  return APP_THEMES.includes(input as AppTheme) ? (input as AppTheme) : DEFAULT_THEME;
+}
+
+export function normalizeColorMode(input: unknown): ColorMode {
+  return COLOR_MODES.includes(input as ColorMode) ? (input as ColorMode) : 'system';
+}
+
+export function resolveColorMode(mode: ColorMode, systemDark: boolean): ResolvedColorMode {
+  if (mode === 'light') return 'light';
+  if (mode === 'dark') return 'dark';
+  return systemDark ? 'dark' : 'light';
 }
 
 export function normalizeUiLanguage(input: unknown): UiLanguage {

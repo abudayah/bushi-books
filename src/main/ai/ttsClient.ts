@@ -435,13 +435,16 @@ export async function synthesizeBookPageTts(
     text: string;
     language: BookLanguage;
     signal?: AbortSignal;
+    /** Local reading preferences; provider configuration is never the source of these. */
+    voice?: string;
+    speed?: TtsSpeed;
   },
   cloud?: CloudGenerateBridge | null,
 ): Promise<TtsSynthesizeResult> {
   const cloudActive = cloud?.isActivated() === true;
-  const voice = (api.ttsVoice ?? DEFAULT_TTS_VOICE).trim() || DEFAULT_TTS_VOICE;
+  const voice = (req.voice ?? api.ttsVoice ?? DEFAULT_TTS_VOICE).trim() || DEFAULT_TTS_VOICE;
   const tone: TtsTone = api.ttsTone ?? DEFAULT_TTS_TONE;
-  const speed: TtsSpeed = api.ttsSpeed ?? DEFAULT_TTS_SPEED;
+  const speed: TtsSpeed = req.speed ?? api.ttsSpeed ?? DEFAULT_TTS_SPEED;
   const customDirection = (api.ttsCustomDirection ?? '').trim();
   const text = cleanSpeechText(req.text);
 
@@ -459,7 +462,7 @@ export async function synthesizeBookPageTts(
   }
 
   const geminiKey = (api.geminiApiKey ?? '').trim();
-  if (api.ttsProvider === 'system' || (!cloudActive && !geminiKey)) {
+  if (!cloudActive && (api.ttsProvider === 'system' || !geminiKey)) {
     return {
       ok: false,
       audioUrl: null,
@@ -468,9 +471,7 @@ export async function synthesizeBookPageTts(
       voice,
       cached: false,
       fallbackToSystem: true,
-      message: !cloudActive && !geminiKey
-        ? 'No Gemini API key configured; using system voice.'
-        : 'System voice selected.',
+      message: !geminiKey ? 'No read-aloud voice configured; using system voice.' : 'System voice selected.',
     };
   }
 

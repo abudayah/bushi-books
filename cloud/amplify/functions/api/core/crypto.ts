@@ -60,6 +60,8 @@ export function nextUtcResetIso(date = new Date()): string {
 const SECRET_PATTERNS = [
   /sk-[a-zA-Z0-9_-]{12,}/g,
   /bb_inst_[a-zA-Z0-9_-]{12,}/g,
+  // Before the code pattern so a code-shaped local part is scrubbed as one email.
+  /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
   /BUSHI-[A-Z0-9]{4}-[A-Z0-9]{4}/gi,
   /Bearer\s+[a-zA-Z0-9._-]{12,}/gi,
   /AIza[0-9A-Za-z_-]{20,}/g,
@@ -79,7 +81,7 @@ export function redactObject(value: unknown): unknown {
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (/api.?key|secret|token|authorization|password|storytext|prompt/i.test(k)) {
+      if (/api.?key|secret|token|authorization|password|storytext|prompt|email/i.test(k)) {
         out[k] = '[REDACTED]';
       } else {
         out[k] = redactObject(v);

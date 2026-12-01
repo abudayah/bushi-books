@@ -15,7 +15,7 @@ interface Props {
 }
 
 export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, onRetry }: Props) {
-  const { config } = useApp();
+  const { capabilities } = useApp();
   const { t } = useI18n();
   const finished = progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error';
   const book = progress.book;
@@ -121,7 +121,7 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, 
         )}
       </div>
 
-      {config?.debugMode ? <DebugPanel progress={progress} /> : null}
+      {capabilities.developerModeEnabled ? <DebugPanel progress={progress} /> : null}
     </div>
   );
 }
@@ -177,11 +177,11 @@ function DebugPanel({ progress }: { progress: GenerationProgress }) {
   };
 
   return (
-    <div className="w-full rounded-lg border border-slate-300 bg-slate-50 p-3 text-start font-sans text-slate-800">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">{t('progress.debugOutput')}</span>
+    <div className="w-full rounded-lg border border-ink/25 bg-subtle p-3 text-start font-sans text-ink">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/20 pb-2">
+        <span className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{t('progress.debugOutput')}</span>
         <button
-          className="rounded border border-slate-300 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+          className="rounded border border-ink/25 bg-surface px-2.5 py-0.5 text-xs font-medium text-ink-muted hover:bg-subtle disabled:opacity-40"
           onClick={copyLog}
           disabled={entries.length === 0}
         >
@@ -201,7 +201,7 @@ function DebugPanel({ progress }: { progress: GenerationProgress }) {
                   ? 'border-amber-400 bg-amber-50 text-amber-900'
                   : model
                     ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                    : 'border-slate-200 bg-white text-slate-500'
+                    : 'border-ink/20 bg-surface text-ink-muted'
               }`}
             >
               <span className="font-semibold">{t(labelKey)}:</span>
@@ -213,11 +213,11 @@ function DebugPanel({ progress }: { progress: GenerationProgress }) {
 
       {progress.usage &&
       (progress.usage.inputTokens > 0 || progress.usage.outputTokens > 0 || progress.usage.imageCount > 0) ? (
-        <div className="mt-2 flex flex-wrap gap-2 font-mono text-[11px] text-slate-700">
-          <span className="rounded border border-slate-200 bg-white px-2 py-0.5">
+        <div className="mt-2 flex flex-wrap gap-2 font-mono text-[11px] text-ink-muted">
+          <span className="rounded border border-ink/20 bg-surface px-2 py-0.5">
             {t('usage.in', { count: progress.usage.inputTokens.toLocaleString() })}
           </span>
-          <span className="rounded border border-slate-200 bg-white px-2 py-0.5">
+          <span className="rounded border border-ink/20 bg-surface px-2 py-0.5">
             {t('usage.out', { count: progress.usage.outputTokens.toLocaleString() })}
           </span>
           {progress.usage.cachedTokens > 0 ? (
@@ -226,11 +226,11 @@ function DebugPanel({ progress }: { progress: GenerationProgress }) {
             </span>
           ) : null}
           {progress.usage.thinkingTokens ? (
-            <span className="rounded border border-slate-200 bg-white px-2 py-0.5">
+            <span className="rounded border border-ink/20 bg-surface px-2 py-0.5">
               {t('usage.thinking', { count: progress.usage.thinkingTokens.toLocaleString() })}
             </span>
           ) : null}
-          <span className="rounded border border-slate-200 bg-white px-2 py-0.5">
+          <span className="rounded border border-ink/20 bg-surface px-2 py-0.5">
             {t('usage.images', { count: progress.usage.imageCount })}
           </span>
         </div>
@@ -239,33 +239,33 @@ function DebugPanel({ progress }: { progress: GenerationProgress }) {
       <div
         ref={scrollRef}
         dir="ltr"
-        className="mt-2 max-h-72 space-y-1.5 overflow-y-auto rounded border border-slate-200 bg-white p-2.5 text-left font-mono text-[11px] text-slate-800"
+        className="mt-2 max-h-72 space-y-1.5 overflow-y-auto rounded border border-ink/20 bg-surface p-2.5 text-left font-mono text-[11px] text-ink"
       >
         {entries.length === 0 ? (
-          <p className="text-slate-400">{t('progress.waitingDebug')}</p>
+          <p className="text-ink-muted">{t('progress.waitingDebug')}</p>
         ) : (
           entries.map((entry) => (
-            <div key={entry.id} className="border-b border-slate-100 pb-1.5 last:border-b-0 last:pb-0">
+            <div key={entry.id} className="border-b border-ink/15 pb-1.5 last:border-b-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-slate-400">{logTime(entry.at)}</span>
-                <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-700">
+                <span className="text-ink-muted">{logTime(entry.at)}</span>
+                <span className="rounded border border-ink/20 bg-subtle px-1.5 py-0.5 text-[10px] text-ink-muted">
                   {entry.phase}
                 </span>
                 <span className={`rounded border px-1.5 py-0.5 text-[10px] ${STATUS_STYLE[entry.status]}`}>
                   {entry.status}
                 </span>
                 {entry.model ? (
-                  <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-700">
+                  <span className="rounded border border-ink/20 bg-subtle px-1.5 py-0.5 text-[10px] text-ink-muted">
                     {entry.model}
                   </span>
                 ) : null}
-                {entry.durationMs !== undefined ? <span className="text-slate-500">{entry.durationMs}ms</span> : null}
-                <span className="font-semibold text-slate-800">{entry.title}</span>
+                {entry.durationMs !== undefined ? <span className="text-ink-muted">{entry.durationMs}ms</span> : null}
+                <span className="font-semibold text-ink">{entry.title}</span>
               </div>
               {entry.detail ? (
                 <details className="mt-1">
-                  <summary className="cursor-pointer text-[10px] text-slate-500">{t('progress.detail')}</summary>
-                  <pre className="mt-1 whitespace-pre-wrap break-words rounded bg-slate-50 p-1.5 text-[10px] leading-relaxed text-slate-700">
+                  <summary className="cursor-pointer text-[10px] text-ink-muted">{t('progress.detail')}</summary>
+                  <pre className="mt-1 whitespace-pre-wrap break-words rounded bg-subtle p-1.5 text-[10px] leading-relaxed text-ink-muted">
                     {entry.detail}
                   </pre>
                 </details>

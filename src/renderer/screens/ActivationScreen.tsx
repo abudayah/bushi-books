@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft } from 'lucide-react';
+import { MAX_DISPLAY_NAME_LENGTH, normalizeDisplayName } from '../../shared/access';
+import { isValidEmail, MAX_EMAIL_LENGTH, normalizeEmail } from '../../shared/email';
 import type { CloudStatus } from '../../shared/types';
 import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
@@ -7,72 +9,66 @@ import { useApp } from '../state/AppContext';
 
 interface Props {
   onActivated: (status: CloudStatus) => void;
-  onLocalDevBypass: () => void;
-  /** Escape hatch so a wrong Teacher Mode pick never traps the user on this screen. */
-  onSwitchToFamily?: () => void;
-}
-
-function getDefaultServerUrl(cloudStatus: CloudStatus | null): string {
-  if (cloudStatus?.apiBaseUrl) return cloudStatus.apiBaseUrl;
-  const envUrl = import.meta.env?.VITE_BUSHI_CLOUD_URL;
-  return typeof envUrl === 'string' ? envUrl.trim() : '';
+  onCancel: () => void;
 }
 
 function friendlyActivationError(raw: string, t: ReturnType<typeof useI18n>['t']): string {
   const lower = raw.toLowerCase();
+  if (lower.includes('not set up for activation')) return t('activation.errorNotConfigured');
+  if (lower.includes('not accepting new devices') || lower.includes('paused')) return t('activation.errorPaused');
   if (lower.includes('revoked')) return t('activation.errorRevoked');
-  if (lower.includes('invalid') || lower.includes('used') || lower.includes('not found') || lower.includes('404') || lower.includes('409')) {
-    return t('activation.errorInvalidCode');
-  }
-  if (lower.includes('fetch') || lower.includes('network') || lower.includes('econnrefused') || lower.includes('enotfound') || lower.includes('offline') || lower.includes('timeout')) {
+  if (
+    lower.includes('fetch') ||
+    lower.includes('network') ||
+    lower.includes('econnrefused') ||
+    lower.includes('enotfound') ||
+    lower.includes('offline') ||
+    lower.includes('timeout') ||
+    lower.includes('could not reach')
+  ) {
     return t('activation.errorOffline');
   }
-  return raw;
+  return t('activation.errorInvalidCode');
 }
 
-export function ActivationScreen({ onActivated, onLocalDevBypass, onSwitchToFamily }: Props) {
-  const { cloudStatus, refreshCloudStatus, setWorkspaceMode, setPreferences, notify } = useApp();
+export function ActivationScreen({ onActivated, onCancel }: Props) {
+  const { cloudStatus, refreshCloudStatus, refreshCloudConfig, setPreferences, notify } = useApp();
   const { t, lang } = useI18n();
 
-  const initialServerUrl = getDefaultServerUrl(cloudStatus);
   const [code, setCode] = useState('');
-  const [label, setLabel] = useState(cloudStatus?.label ?? '');
-  const [apiBaseUrl, setApiBaseUrl] = useState(initialServerUrl);
-  const [showServerUrl, setShowServerUrl] = useState(initialServerUrl.length === 0);
+  const [displayName, setDisplayName] = useState(cloudStatus?.displayName ?? '');
+  const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const trimmedCode = code.trim().toUpperCase();
-    const trimmedUrl = apiBaseUrl.trim().replace(/\/+$/, '');
-    const trimmedLabel = label.trim();
+    const trimmedName = normalizeDisplayName(displayName);
+    const trimmedEmail = normalizeEmail(email);
 
+    if (!trimmedName) {
+      setError(t('activation.errorDisplayNameRequired'));
+      return;
+    }
     if (!trimmedCode) {
       setError(t('activation.errorCodeRequired'));
       return;
     }
-    if (!trimmedUrl) {
-      setShowServerUrl(true);
-      setError(t('activation.errorServerRequired'));
+    if (!trimmedEmail) {
+      setError(t('activation.errorEmailRequired'));
       return;
     }
-    if (!/^https?:\/\//i.test(trimmedUrl)) {
-      setShowServerUrl(true);
-      setError(t('activation.errorServerInvalid'));
+    if (!isValidEmail(trimmedEmail)) {
+      setError(t('activation.errorEmailInvalid'));
       return;
     }
 
     setBusy(true);
     setError('');
     try {
-      const status = await api.invoke('cloud:activate', {
-        apiBaseUrl: trimmedUrl,
-        code: trimmedCode,
-        ...(trimmedLabel ? { label: trimmedLabel } : {}),
-      });
-      await refreshCloudStatus();
-      setWorkspaceMode(status.mode === 'teacher' ? 'teacher' : 'family');
+      const status = await api.invoke('cloud:activate', { code: trimmedCode, displayName: trimmedName, email: trimmedEmail });
+      await Promise.all([refreshCloudStatus(), refreshCloudConfig()]);
       notify(t('activation.successToast'), 'good');
       onActivated(status);
     } catch (err) {
@@ -107,16 +103,52 @@ export function ActivationScreen({ onActivated, onLocalDevBypass, onSwitchToFami
         </div>
 
         {cloudStatus?.revoked ? (
-          <div
-            role="alert"
-            className="rounded-xl border-2 border-ink bg-gold/30 px-4 py-3 text-sm text-ink"
-          >
+          <div role="alert" className="rounded-xl border-2 border-ink bg-gold/30 px-4 py-3 text-sm text-ink">
             <p className="font-extrabold">{t('activation.revokedTitle')}</p>
             <p className="mt-0.5 font-semibold text-ink-muted">{t('activation.revokedBody')}</p>
           </div>
         ) : null}
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="activation-display-name" className="block text-sm font-extrabold text-ink">
+              {t('activation.displayNameLabel')}
+            </label>
+            <input
+              id="activation-display-name"
+              type="text"
+              className="field"
+              autoComplete="off"
+              maxLength={MAX_DISPLAY_NAME_LENGTH}
+              placeholder={t('activation.displayNamePlaceholder')}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              disabled={busy}
+              required
+            />
+            <p className="text-xs font-semibold text-ink-muted">{t('activation.displayNameHint')}</p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="activation-email" className="block text-sm font-extrabold text-ink">
+              {t('activation.emailLabel')}
+            </label>
+            <input
+              id="activation-email"
+              type="email"
+              dir="ltr"
+              autoComplete="email"
+              maxLength={MAX_EMAIL_LENGTH}
+              className="field"
+              placeholder={t('activation.emailPlaceholder')}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              disabled={busy}
+              required
+            />
+            <p className="text-xs font-semibold text-ink-muted">{t('activation.emailHint')}</p>
+          </div>
+
           <div className="space-y-1.5">
             <label htmlFor="activation-code" className="block text-sm font-extrabold text-ink">
               {t('activation.codeLabel')}
@@ -132,55 +164,12 @@ export function ActivationScreen({ onActivated, onLocalDevBypass, onSwitchToFami
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               disabled={busy}
+              required
             />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="activation-label" className="block text-sm font-extrabold text-ink">
-              {t('activation.labelLabel')}{' '}
-              <span className="font-semibold text-ink-muted">{t('common.optional')}</span>
-            </label>
-            <input
-              id="activation-label"
-              type="text"
-              className="field"
-              placeholder={t('activation.labelPlaceholder')}
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              disabled={busy}
-            />
-          </div>
-
-          <div>
-            <button
-              type="button"
-              className="text-xs font-bold text-purple-dark underline decoration-dotted underline-offset-4 hover:text-purple"
-              onClick={() => setShowServerUrl((v) => !v)}
-              aria-expanded={showServerUrl}
-            >
-              {t('activation.serverToggle')}
-            </button>
-            {showServerUrl ? (
-              <div className="mt-2 space-y-1.5">
-                <label htmlFor="activation-server-url" className="block text-xs font-extrabold text-ink-muted">
-                  {t('activation.serverLabel')}
-                </label>
-                <input
-                  id="activation-server-url"
-                  type="url"
-                  dir="ltr"
-                  className="field font-mono text-sm"
-                  placeholder={t('activation.serverPlaceholder')}
-                  value={apiBaseUrl}
-                  onChange={(e) => setApiBaseUrl(e.target.value)}
-                  disabled={busy}
-                />
-              </div>
-            ) : null}
           </div>
 
           {error ? (
-            <p role="alert" className="rounded-xl border-2 border-ink bg-red-100 px-3.5 py-2 text-sm font-bold text-red-900">
+            <p role="alert" className="rounded-xl border-2 border-ink bg-[var(--danger-bg)] px-3.5 py-2 text-sm font-bold text-[var(--danger-text)]">
               {error}
             </p>
           ) : null}
@@ -190,28 +179,15 @@ export function ActivationScreen({ onActivated, onLocalDevBypass, onSwitchToFami
           </button>
         </form>
 
-        {!cloudStatus?.revoked && onSwitchToFamily ? (
-          <button
-            type="button"
-            className="btn btn-ghost flex w-full items-center justify-center gap-2 py-2.5 text-sm"
-            onClick={onSwitchToFamily}
-            disabled={busy}
-          >
-            <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
-            {t('activation.backToFamily')}
-          </button>
-        ) : null}
-
-        <div className="border-t border-ink/15 pt-4 text-center">
-          <button
-            type="button"
-            className="text-xs font-bold text-ink-muted underline decoration-dotted underline-offset-4 hover:text-ink"
-            onClick={onLocalDevBypass}
-            disabled={busy}
-          >
-            {t('activation.localDevLink')}
-          </button>
-        </div>
+        <button
+          type="button"
+          className="btn btn-ghost flex w-full items-center justify-center gap-2 py-2.5 text-sm"
+          onClick={onCancel}
+          disabled={busy}
+        >
+          <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+          {t('activation.backToReading')}
+        </button>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import type { BookGenerationUsage, DiagnosticsReport, ModelKind, ProviderUsageBreakdown, RuntimeInfo, StoryProvider } from '../../../shared/types';
 import { useI18n, type TranslationKey } from '../../i18n';
@@ -60,25 +60,28 @@ function cacheRatio(entry: Pick<BookGenerationUsage, 'inputTokens' | 'cachedToke
   return Math.min(100, Math.round((entry.cachedTokens / entry.inputTokens) * 100));
 }
 
-export function RuntimeTab({ token }: { token: string }) {
-  const { config, refreshConfig, notify } = useApp();
+export function RuntimeTab() {
+  const { config, notify, dadToken, setDadToken } = useApp();
   const { t } = useI18n();
   const [info, setInfo] = useState<RuntimeInfo | null>(null);
-  const [busy, setBusy] = useState(false);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsReport | null>(null);
   const [diagnosticsBusy, setDiagnosticsBusy] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
-  const debugOn = config?.debugMode === true;
+  const [pin, setPin] = useState('');
+  const [pinError, setPinError] = useState('');
 
-  const loadDiagnostics = () =>
-    api
-      .invoke('diagnostics:report', { token })
-      .then(setDiagnostics)
-      .catch((error) => notify(errorMessage(error), 'bad'));
+  const loadDiagnostics = useCallback(
+    () =>
+      api
+        .invoke('diagnostics:report')
+        .then(setDiagnostics)
+        .catch((error) => notify(errorMessage(error), 'bad')),
+    [notify],
+  );
 
   useEffect(() => {
     void loadDiagnostics();
-  }, [token]);
+  }, [loadDiagnostics]);
 
   useEffect(() => {
     void api
@@ -87,23 +90,25 @@ export function RuntimeTab({ token }: { token: string }) {
       .catch((error) => notify(errorMessage(error), 'bad'));
   }, [notify]);
 
-  const toggleDebug = async () => {
-    setBusy(true);
+  const unlock = async () => {
+    setPinError('');
     try {
-      await api.invoke('config:update', { token, patch: { debugMode: !debugOn } });
-      await refreshConfig();
-      notify(debugOn ? t('settings.debugOffToast') : t('settings.debugOnToast'), 'good');
+      const result = await api.invoke('pin:verify', { pin });
+      if (result.ok && result.token) {
+        setDadToken(result.token);
+        setPin('');
+      } else {
+        setPinError(result.message);
+      }
     } catch (error) {
-      notify(errorMessage(error), 'bad');
-    } finally {
-      setBusy(false);
+      setPinError(errorMessage(error));
     }
   };
 
   const exportDiagnostics = async () => {
     setDiagnosticsBusy(true);
     try {
-      const result = await api.invoke('diagnostics:export', { token });
+      const result = await api.invoke('diagnostics:export', {});
       if (result.ok) notify(t('runtime.diagnosticsSaved'), 'good');
       else if (!result.cancelled) notify(result.message, 'bad');
     } catch (error) {
@@ -116,7 +121,7 @@ export function RuntimeTab({ token }: { token: string }) {
   const copyDiagnostics = async () => {
     setDiagnosticsBusy(true);
     try {
-      const report = await api.invoke('diagnostics:report', { token });
+      const report = await api.invoke('diagnostics:report');
       setDiagnostics(report);
       await navigator.clipboard.writeText(report.text || t('runtime.diagnosticsEmpty'));
       notify(t('runtime.diagnosticsCopied'), 'good');
@@ -130,7 +135,7 @@ export function RuntimeTab({ token }: { token: string }) {
   const clearDiagnostics = async () => {
     setDiagnosticsBusy(true);
     try {
-      await api.invoke('diagnostics:clear', { token });
+      await api.invoke('diagnostics:clear');
       await loadDiagnostics();
       notify(t('runtime.diagnosticsCleared'), 'good');
     } catch (error) {
@@ -143,7 +148,7 @@ export function RuntimeTab({ token }: { token: string }) {
   const exportBackup = async () => {
     setBackupBusy(true);
     try {
-      const result = await api.invoke('library:exportBackup', { token });
+      const result = await api.invoke('library:exportBackup', { token: dadToken ?? '' });
       if (result.ok) notify(result.message, 'good');
       else if (!result.cancelled) notify(result.message, 'bad');
     } catch (error) {
@@ -156,7 +161,7 @@ export function RuntimeTab({ token }: { token: string }) {
   const importBackup = async () => {
     setBackupBusy(true);
     try {
-      const result = await api.invoke('library:importBackup', { token });
+      const result = await api.invoke('library:importBackup', { token: dadToken ?? '' });
       if (result.ok) notify(result.message, 'good');
       else if (!result.cancelled) notify(result.message, 'bad');
     } catch (error) {
@@ -168,38 +173,14 @@ export function RuntimeTab({ token }: { token: string }) {
 
   if (!info) return <div className="h-40 animate-pulse rounded-2xl bg-subtle" />;
 
-  const activeProviderLabel =
-    config?.api.storyProvider === 'gemini'
-      ? t('api.provider.gemini.label')
-      : t('api.provider.alibaba.label');
+  const activeProviderLabel = config?.api.storyProvider === 'gemini' ? 'Gemini' : 'Alibaba';
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-300 bg-slate-50 px-4 py-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-slate-800">{t('runtime.debugTitle')}</p>
-          <p className="mt-0.5 text-xs text-slate-600">{t('runtime.debugSubtitle')}</p>
-        </div>
-        <button
-          role="switch"
-          aria-checked={debugOn}
-          aria-label={t('runtime.debugAria')}
-          className={`rounded-md border px-3.5 py-1.5 text-xs font-semibold transition ${
-            debugOn
-              ? 'border-slate-800 bg-slate-800 text-white'
-              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-          }`}
-          disabled={busy}
-          onClick={() => void toggleDebug()}
-        >
-          {debugOn ? t('common.on') : t('common.offUpper')}
-        </button>
-      </section>
-
-      <section className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-3">
-        <p className="text-sm font-semibold text-slate-800">{t('runtime.diagnosticsTitle')}</p>
-        <p className="mt-0.5 text-xs text-slate-600">{t('runtime.diagnosticsSubtitle')}</p>
-        <p className="mt-2 text-xs font-semibold text-slate-700" role="status" aria-live="polite">
+      <section className="rounded-lg border border-ink/25 bg-subtle px-4 py-3">
+        <p className="text-sm font-semibold text-ink">{t('runtime.diagnosticsTitle')}</p>
+        <p className="mt-0.5 text-xs text-ink-muted">{t('runtime.diagnosticsSubtitle')}</p>
+        <p className="mt-2 text-xs font-semibold text-ink-muted" role="status" aria-live="polite">
           {diagnostics === null
             ? t('runtime.diagnosticsLoading')
             : diagnostics.count === 0
@@ -237,27 +218,48 @@ export function RuntimeTab({ token }: { token: string }) {
         </div>
       </section>
 
-      <section className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-3">
-        <p className="text-sm font-semibold text-slate-800">{t('runtime.backupTitle')}</p>
-        <p className="mt-0.5 text-xs text-slate-600">{t('runtime.backupSubtitle')}</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="btn btn-ghost px-3 py-1.5 text-xs"
-            disabled={backupBusy}
-            onClick={() => void exportBackup()}
-          >
-            {backupBusy ? t('runtime.backupBusy') : t('runtime.backupExport')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost px-3 py-1.5 text-xs"
-            disabled={backupBusy}
-            onClick={() => void importBackup()}
-          >
-            {t('runtime.backupImport')}
-          </button>
-        </div>
+      <section className="rounded-lg border border-ink/25 bg-subtle px-4 py-3">
+        <p className="text-sm font-semibold text-ink">{t('runtime.backupTitle')}</p>
+        <p className="mt-0.5 text-xs text-ink-muted">{t('runtime.backupSubtitle')}</p>
+        {config?.hasPin && !dadToken ? (
+          <div className="mt-3 max-w-xs space-y-2">
+            <p className="text-xs font-semibold text-ink-muted">{t('settings.pinPrompt')}</p>
+            <div className="flex gap-2">
+              <input
+                className="field"
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                aria-label={t('settings.pinPrompt')}
+                value={pin}
+                onChange={(event) => setPin(event.target.value)}
+              />
+              <button type="button" className="btn btn-ghost px-3 py-1.5 text-xs" onClick={() => void unlock()}>
+                {t('settings.unlock')}
+              </button>
+            </div>
+            {pinError ? <p className="text-xs font-bold text-red-700">{pinError}</p> : null}
+          </div>
+        ) : (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn btn-ghost px-3 py-1.5 text-xs"
+              disabled={backupBusy}
+              onClick={() => void exportBackup()}
+            >
+              {backupBusy ? t('runtime.backupBusy') : t('runtime.backupExport')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost px-3 py-1.5 text-xs"
+              disabled={backupBusy}
+              onClick={() => void importBackup()}
+            >
+              {t('runtime.backupImport')}
+            </button>
+          </div>
+        )}
       </section>
 
       <section>

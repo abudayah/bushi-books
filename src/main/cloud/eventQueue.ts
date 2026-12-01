@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { readJsonFile, writeJsonFileAtomic, type CloudMode } from './configCache';
+import { readJsonFile, writeJsonFileAtomic } from './configCache';
 
 export const MAX_QUEUED_EVENTS = 500;
 export const MAX_EVENTS_PER_BATCH = 200;
@@ -9,7 +9,8 @@ export interface CloudEventInput {
   eventId?: string;
   type: string;
   timestamp?: string;
-  mode?: CloudMode;
+  installationId?: string;
+  activationGroupId?: string;
   appVersion?: string;
   os?: string;
   payload?: Record<string, unknown>;
@@ -19,7 +20,8 @@ export interface CloudEvent {
   eventId: string;
   type: string;
   timestamp: string;
-  mode?: CloudMode;
+  installationId?: string;
+  activationGroupId?: string;
   appVersion?: string;
   os?: string;
   payload?: Record<string, unknown>;
@@ -79,6 +81,21 @@ const BLOCKED_PAYLOAD_KEYS = new Set([
   'imagedata',
   'imagebase64',
   'dataurl',
+  'transcript',
+  'transcription',
+  'recording',
+  'childname',
+  'studentname',
+  'profilename',
+  'profile',
+  'profiles',
+  'age',
+  'dob',
+  'birthdate',
+  'pdf',
+  'bookfile',
+  'illustration',
+  'illustrations',
 ]);
 
 export function redactString(value: string): string {
@@ -235,7 +252,8 @@ export class CloudEventQueue {
       type: redactString(typeof input.type === 'string' && input.type.trim() ? input.type.trim() : 'unknown').slice(0, 80),
       timestamp,
     };
-    if (input.mode === 'teacher' || input.mode === 'family') event.mode = input.mode;
+    if (typeof input.installationId === 'string' && input.installationId) event.installationId = redactString(input.installationId).slice(0, 80);
+    if (typeof input.activationGroupId === 'string' && input.activationGroupId) event.activationGroupId = redactString(input.activationGroupId).slice(0, 80);
     if (typeof input.appVersion === 'string' && input.appVersion) event.appVersion = redactString(input.appVersion).slice(0, 40);
     if (typeof input.os === 'string' && input.os) event.os = redactString(input.os).slice(0, 40);
     const payload = redactPayload(input.payload);
@@ -248,10 +266,16 @@ export class CloudEventQueue {
     this.loaded = true;
     const stored = readJsonFile<Partial<PersistedQueue>>(this.file);
     if (!stored || !Array.isArray(stored.events)) return;
-    this.events = stored.events.filter(
-      (event): event is CloudEvent =>
-        Boolean(event) && typeof event.eventId === 'string' && typeof event.type === 'string',
-    );
+    this.events = stored.events
+      .filter(
+        (event): event is CloudEvent =>
+          Boolean(event) && typeof event.eventId === 'string' && typeof event.type === 'string',
+      )
+      // Queues written before the unified access model may still carry a workspace mode.
+      .map((event) => {
+        const { mode: _mode, ...rest } = event as CloudEvent & { mode?: string };
+        return rest;
+      });
     this.ids = new Set(this.events.map((event) => event.eventId));
     this.failures = typeof stored.failures === 'number' && stored.failures > 0 ? Math.floor(stored.failures) : 0;
     this.nextAttemptAt = typeof stored.nextAttemptAt === 'number' ? stored.nextAttemptAt : 0;

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Settings, Sparkles, TriangleAlert } from 'lucide-react';
-import type { AppWorkspaceMode, GenerationProgress, UpdateStatus } from '../shared/types';
-import { PinSetupModal } from './components/PinSetupModal';
+import { Moon, Settings, Sparkles, Sun, MonitorCog, TriangleAlert } from 'lucide-react';
+import type { AiOperation } from '../shared/access';
+import type { GenerationProgress, UpdateStatus } from '../shared/types';
+import { AccessPrompt } from './components/AccessPrompt';
 import { ProfileSwitcher } from './components/ProfileSwitcher';
 import { Toasts } from './components/Toasts';
 import { useI18n } from './i18n';
@@ -9,53 +10,28 @@ import { api, errorMessage } from './lib/api';
 import { ActivationScreen } from './screens/ActivationScreen';
 import { DadSettings } from './screens/DadSettings';
 import { LibraryScreen } from './screens/LibraryScreen';
-import { ModeSelectScreen } from './screens/ModeSelectScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
 import { ReaderScreen } from './screens/ReaderScreen';
-import { TeacherHomeScreen } from './screens/TeacherHomeScreen';
-import { WelcomeScreen } from './screens/WelcomeScreen';
 import { WizardScreen } from './screens/WizardScreen';
 import { useApp } from './state/AppContext';
 
-type View = 'library' | 'wizard' | 'progress' | 'reader' | 'settings' | 'teacher-home' | 'activation';
+type View = 'library' | 'wizard' | 'progress' | 'reader' | 'settings' | 'activation';
 
 export function App() {
-  const {
-    ready,
-    profiles,
-    config,
-    info,
-    cloudStatus,
-    workspaceMode,
-    modeChosen,
-    setWorkspaceMode,
-    localDevBypass,
-    setLocalDevBypass,
-    setLibraryClassroomOnly,
-    refreshConfig,
-    notify,
-  } = useApp();
+  const { ready, capabilities, colorMode, resolvedColorMode, setPreferences, aiPrompt, requestAi, reportAiError, dismissAiPrompt, notify } = useApp();
   const { t } = useI18n();
   const [view, setView] = useState<View>('library');
   const [bookId, setBookId] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [progress, setProgress] = useState<GenerationProgress | null>(null);
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
-  const initializedViewRef = useRef(false);
+  const pendingOperation = useRef<AiOperation | null>(null);
 
   useEffect(() => api.onProgress(setProgress), []);
   useEffect(() => {
     void api.invoke('updates:status').then(setUpdate);
     return api.onUpdate(setUpdate);
   }, []);
-
-  useEffect(() => {
-    if (!ready || initializedViewRef.current) return;
-    initializedViewRef.current = true;
-    if (workspaceMode === 'teacher') {
-      setView('teacher-home');
-    }
-  }, [ready, workspaceMode]);
 
   const openBook = useCallback(
     (id: string) => {
@@ -71,16 +47,17 @@ export function App() {
 
   const retryBook = useCallback(
     async (id: string) => {
+      if (!requestAi('generateStory')) return;
       try {
         const started = await api.invoke('generate:retry', { bookId: id });
         setJobId(started.jobId);
         setProgress(null);
         setView('progress');
       } catch (error) {
-        notify(errorMessage(error), 'bad');
+        if (!reportAiError('generateStory', error)) notify(errorMessage(error), 'bad');
       }
     },
-    [notify],
+    [notify, requestAi, reportAiError],
   );
 
   const cancelJob = useCallback(async () => {
@@ -92,6 +69,15 @@ export function App() {
     }
   }, [jobId, notify]);
 
+  const openActivation = useCallback(
+    (operation: AiOperation | null) => {
+      pendingOperation.current = operation;
+      dismissAiPrompt();
+      setView('activation');
+    },
+    [dismissAiPrompt],
+  );
+
   if (!ready) {
     return (
       <div className="app-bg flex h-full items-center justify-center">
@@ -99,28 +85,6 @@ export function App() {
       </div>
     );
   }
-
-  const hasLocalApiKey = Boolean(
-    config?.api.hasApiKey || config?.api.hasGeminiApiKey || config?.api.hasImageApiKey,
-  );
-  // Teacher Mode requires an activation (or a local dev key); Family Mode enters directly.
-  const showActivation = Boolean(
-    cloudStatus?.revoked ||
-      view === 'activation' ||
-      (workspaceMode === 'teacher' && !cloudStatus?.activated && !hasLocalApiKey && !localDevBypass),
-  );
-  const showModePicker = !modeChosen && !cloudStatus?.activated && !cloudStatus?.revoked;
-  const homeView: View = workspaceMode === 'teacher' ? 'teacher-home' : 'library';
-
-  const switchMode = (mode: AppWorkspaceMode) => {
-    setWorkspaceMode(mode);
-    if (mode === 'teacher') {
-      setView('teacher-home');
-    } else {
-      setLibraryClassroomOnly(false);
-      setView('library');
-    }
-  };
 
   const showBanner = update && (update.state === 'available' || update.state === 'downloading' || update.state === 'ready');
   const activeProgress: GenerationProgress | null = jobId
@@ -145,12 +109,7 @@ export function App() {
       <header
         className={`drag-bar flex h-16 shrink-0 items-center gap-3 border-b-2 border-ink bg-surface px-5 ${api.platform === 'darwin' ? 'pl-24' : ''}`}
       >
-        <button
-          className="flex items-center gap-2.5"
-          onClick={() => {
-            if (!showActivation && !showModePicker) setView(homeView);
-          }}
-        >
+        <button className="flex items-center gap-2.5" onClick={() => setView('library')}>
           <img src="./icon.png" alt="" className="h-[38px] w-[38px] rounded-xl border-2 border-ink" />
           <span className="text-lg font-extrabold tracking-tight text-ink">
             {t('app.brandFirst')} <span className="text-purple">{t('app.brandSecond')}</span>
@@ -158,7 +117,7 @@ export function App() {
         </button>
 
         <div className="flex-1" />
-        {activeProgress && view !== 'progress' && !showActivation ? (
+        {activeProgress && view !== 'progress' ? (
           <button
             className="btn btn-gold flex items-center gap-1.5 px-3 py-1.5 text-xs"
             onClick={() => setView('progress')}
@@ -179,14 +138,31 @@ export function App() {
           </button>
         ) : null}
         <ProfileSwitcher />
-        {!info?.packaged && config?.debugMode ? (
+        <button
+          className="btn btn-ghost px-3 py-1.5"
+          onClick={() => {
+            const next = colorMode === 'system' ? 'light' : colorMode === 'light' ? 'dark' : 'system';
+            void setPreferences({ colorMode: next });
+          }}
+          title={t('app.colorModeTooltip', { mode: t(colorMode === 'system' ? 'app.colorModeSystem' : colorMode === 'light' ? 'app.colorModeLight' : 'app.colorModeDark') })}
+          aria-label={t('app.colorModeTooltip', { mode: t(colorMode === 'system' ? 'app.colorModeSystem' : colorMode === 'light' ? 'app.colorModeLight' : 'app.colorModeDark') })}
+        >
+          {colorMode === 'system' ? (
+            <MonitorCog className="h-5 w-5" aria-hidden="true" />
+          ) : resolvedColorMode === 'dark' ? (
+            <Moon className="h-5 w-5" aria-hidden="true" />
+          ) : (
+            <Sun className="h-5 w-5" aria-hidden="true" />
+          )}
+        </button>
+        {capabilities.developerModeEnabled ? (
           <button
-            className="cursor-pointer rounded border border-slate-300 bg-slate-100 px-2.5 py-1 font-mono text-xs font-medium text-slate-700 hover:bg-slate-200"
+            className="cursor-pointer rounded border border-ink/40 bg-subtle px-2.5 py-1 font-mono text-xs font-medium text-ink-muted hover:bg-subtle/70"
             onClick={() => setView('settings')}
-            title={t('app.debugTooltip')}
-            aria-label={t('app.debugTooltip')}
+            title={t('app.developerTooltip')}
+            aria-label={t('app.developerTooltip')}
           >
-            {t('app.debugBadge')}
+            {t('app.developerBadge')}
           </button>
         ) : null}
         <button
@@ -223,44 +199,32 @@ export function App() {
         </div>
       ) : null}
 
-      <main className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
-        {showModePicker ? (
-          <ModeSelectScreen onSelect={switchMode} />
-        ) : showActivation ? (
+      <main className={`min-h-0 flex-1 overflow-y-auto px-6 ${view === 'reader' ? 'py-3' : 'py-6'}`}>
+        {view === 'activation' ? (
           <ActivationScreen
-            onActivated={(status) => {
-              setLocalDevBypass(false);
-              setView(status.mode === 'teacher' ? 'teacher-home' : 'library');
+            onActivated={() => {
+              const requested = pendingOperation.current;
+              pendingOperation.current = null;
+              setView(requested === 'generateStory' ? 'wizard' : 'library');
             }}
-            onLocalDevBypass={() => {
-              setLocalDevBypass(true);
+            onCancel={() => {
+              pendingOperation.current = null;
               setView('library');
             }}
-            onSwitchToFamily={() => switchMode('family')}
           />
-        ) : profiles.length === 0 ? (
-          <WelcomeScreen />
         ) : view === 'progress' && activeProgress ? (
           <ProgressScreen
             progress={activeProgress}
             onCancel={() => void cancelJob()}
             onOpen={openBook}
-            onBack={() => setView(homeView)}
+            onBack={() => setView('library')}
             onDismiss={() => {
               setJobId(null);
               setProgress(null);
-              setView(homeView);
+              setView('library');
             }}
             onRetry={(id) => void retryBook(id)}
           />
-        ) : view === 'teacher-home' ? (
-          <TeacherHomeScreen
-            onCreateStory={() => setView('wizard')}
-            onOpenClassroomBooks={() => setView('library')}
-            onSwitchToKids={() => setView('library')}
-          />
-        ) : view === 'library' ? (
-          <LibraryScreen onOpen={openBook} onCreate={() => setView('wizard')} onRetry={(id) => void retryBook(id)} />
         ) : view === 'wizard' ? (
           <WizardScreen
             onStarted={(id) => {
@@ -268,29 +232,28 @@ export function App() {
               setProgress(null);
               setView('progress');
             }}
-            onCancel={() => setView(homeView)}
+            onCancel={() => setView('library')}
           />
         ) : view === 'reader' && bookId ? (
-          <ReaderScreen bookId={bookId} onBack={() => setView(homeView)} />
+          <ReaderScreen bookId={bookId} onBack={() => setView('library')} />
         ) : view === 'settings' ? (
-          <DadSettings
-            onBack={() => setView(homeView)}
-            onOpenActivation={() => setView('activation')}
-            onSwitchMode={switchMode}
-          />
+          <DadSettings onBack={() => setView('library')} onOpenActivation={() => openActivation(null)} />
         ) : (
-          <LibraryScreen onOpen={openBook} onCreate={() => setView('wizard')} onRetry={(id) => void retryBook(id)} />
+          <LibraryScreen
+            onOpen={openBook}
+            onCreate={() => {
+              if (requestAi('generateStory')) setView('wizard');
+            }}
+            onRetry={(id) => void retryBook(id)}
+          />
         )}
       </main>
 
-      {config && !config.hasPin && !showActivation && !showModePicker ? (
-        <PinSetupModal
-          onComplete={async () => {
-            await refreshConfig();
-            notify(t('pinSetup.savedToast'), 'good');
-          }}
-        />
-      ) : null}
+      <AccessPrompt
+        prompt={aiPrompt}
+        onActivate={() => openActivation(aiPrompt?.operation ?? null)}
+        onClose={dismissAiPrompt}
+      />
 
       <Toasts />
     </div>

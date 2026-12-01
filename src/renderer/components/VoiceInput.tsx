@@ -3,6 +3,7 @@ import { Mic, Square } from 'lucide-react';
 import type { BookLanguage } from '../../shared/types';
 import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
+import { useApp } from '../state/AppContext';
 
 interface Props {
   language: BookLanguage;
@@ -42,6 +43,7 @@ function toDataUrl(blob: Blob): Promise<string> {
 
 export function VoiceInput({ language, onTranscript, disabled = false, compact = false }: Props) {
   const { t } = useI18n();
+  const { requestAi, reportAiError } = useApp();
   const isMac = api.platform === 'darwin';
   const [status, setStatus] = useState<VoiceStatus>('idle');
   const [message, setMessage] = useState('');
@@ -87,7 +89,7 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
       onTranscript(result.text.trim());
       setMessage(t('voice.ready'));
     } catch (error) {
-      if (!disposedRef.current) setMessage(errorMessage(error));
+      if (!disposedRef.current && !reportAiError('transcribeVoice', error)) setMessage(errorMessage(error));
     } finally {
       if (!disposedRef.current) setStatus('idle');
     }
@@ -102,6 +104,8 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
     setMessage('');
     setMicBlocked(false);
     if (disabled) return;
+    // Prompt before opening the microphone: a read-only user should never record a child's voice.
+    if (!requestAi('transcribeVoice')) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setMessage(t('voice.unavailable'));
       return;

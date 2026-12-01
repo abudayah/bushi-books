@@ -7,35 +7,40 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import {
+  canPerform,
+  NO_AI_CAPABILITIES,
+  parseAccessDenied,
+  type AccessDenialReason,
+  type AccessState,
+  type AiCapabilities,
+  type AiOperation,
+} from '../../shared/access';
+import { DEFAULT_THEME, resolveColorMode } from '../../shared/themes';
 import type {
   AppInfo,
   AppTheme,
-  AppWorkspaceMode,
+  ColorMode,
+  ResolvedColorMode,
   CloudCachedConfigSummary,
   CloudStatus,
   DailyUsage,
   Profile,
   SafeConfig,
+  TtsSpeed,
+  TtsVoice,
   UiLanguage,
 } from '../../shared/types';
 import { api, errorMessage } from '../lib/api';
 
-const MODE_STORAGE_KEY = 'bushi-mode';
+/** Pre-unification installs stored a workspace choice; it no longer means anything. */
+const LEGACY_MODE_STORAGE_KEY = 'bushi-mode';
 
-function readStoredMode(): AppWorkspaceMode | null {
+function clearLegacyMode(): void {
   try {
-    const value = window.localStorage.getItem(MODE_STORAGE_KEY);
-    return value === 'teacher' || value === 'family' || value === 'kids' ? value : null;
+    window.localStorage.removeItem(LEGACY_MODE_STORAGE_KEY);
   } catch {
-    return null;
-  }
-}
-
-function storeMode(mode: AppWorkspaceMode): void {
-  try {
-    window.localStorage.setItem(MODE_STORAGE_KEY, mode);
-  } catch {
-    /* Restricted storage: the in-memory mode still applies for this session. */
+    /* Restricted storage: nothing to migrate. */
   }
 }
 
@@ -43,6 +48,11 @@ export interface Toast {
   id: number;
   text: string;
   tone: 'info' | 'good' | 'bad';
+}
+
+export interface AiPrompt {
+  operation: AiOperation;
+  reason: AccessDenialReason;
 }
 
 interface AppState {
@@ -55,11 +65,20 @@ interface AppState {
   usage: DailyUsage | null;
   cloudStatus: CloudStatus | null;
   cloudConfig: CloudCachedConfigSummary | null;
-  workspaceMode: AppWorkspaceMode;
-  /** True once a mode preference is saved or an activated install skips the first-open picker. */
-  modeChosen: boolean;
-  localDevBypass: boolean;
-  libraryClassroomOnly: boolean;
+  accessState: AccessState;
+  capabilities: AiCapabilities;
+  online: boolean;
+  colorMode: ColorMode;
+  resolvedColorMode: ResolvedColorMode;
+  /** Accent theme of the active reader, falling back to the app default. */
+  effectiveTheme: AppTheme;
+  displayName: string | null;
+  aiPrompt: AiPrompt | null;
+  /** Gate for every AI action: true means proceed, false means a prompt was shown. */
+  requestAi: (operation: AiOperation) => boolean;
+  /** Routes a main-process denial to the same notice; true when the error was an access denial. */
+  reportAiError: (operation: AiOperation, error: unknown) => boolean;
+  dismissAiPrompt: () => void;
   toasts: Toast[];
   dadToken: string | null;
   setDadToken: (token: string | null) => void;
@@ -69,11 +88,13 @@ interface AppState {
   refreshUsage: () => Promise<void>;
   refreshCloudStatus: () => Promise<CloudStatus | null>;
   refreshCloudConfig: () => Promise<void>;
-  setWorkspaceMode: (mode: AppWorkspaceMode) => void;
-  setLocalDevBypass: (bypass: boolean) => void;
-  setLibraryClassroomOnly: (only: boolean) => void;
   setActiveProfile: (id: string | null) => Promise<void>;
-  setPreferences: (patch: { theme?: AppTheme; uiLanguage?: UiLanguage }) => Promise<void>;
+  setPreferences: (patch: {
+    theme?: AppTheme;
+    colorMode?: ColorMode;
+    uiLanguage?: UiLanguage;
+    reading?: { voice?: TtsVoice; speed?: TtsSpeed };
+  }) => Promise<void>;
   notify: (text: string, tone?: Toast['tone']) => void;
   dismiss: (id: number) => void;
 }
@@ -89,12 +110,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [usage, setUsage] = useState<DailyUsage | null>(null);
   const [cloudStatus, setCloudStatus] = useState<CloudStatus | null>(null);
   const [cloudConfig, setCloudConfig] = useState<CloudCachedConfigSummary | null>(null);
-  const [workspaceMode, setWorkspaceModeState] = useState<AppWorkspaceMode>(() => readStoredMode() ?? 'family');
-  const [modeChosen, setModeChosen] = useState<boolean>(() => readStoredMode() !== null);
-  const [localDevBypass, setLocalDevBypass] = useState(false);
-  const [libraryClassroomOnly, setLibraryClassroomOnly] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState<AiPrompt | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [dadToken, setDadToken] = useState<string | null>(null);
+  const [systemDark, setSystemDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (event: MediaQueryListEvent) => setSystemDark(event.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
 
   const lockDad = useCallback(() => {
     setDadToken((current) => {
@@ -145,17 +176,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const setWorkspaceMode = useCallback(
-    (mode: AppWorkspaceMode) => {
-      setWorkspaceModeState(mode);
-      setModeChosen(true);
-      storeMode(mode);
-      if (cloudStatus?.activated) {
-        void api.invoke('cloud:enqueueEvent', { type: 'mode.selected', mode }).catch(() => undefined);
-      }
+  const accessState: AccessState = cloudStatus?.accessState ?? 'read-only';
+  const capabilities = cloudStatus?.capabilities ?? NO_AI_CAPABILITIES;
+  // Until the first status arrives, assume online so a slow IPC read never shows an offline notice.
+  const online = cloudStatus?.online ?? true;
+
+  const requestAi = useCallback(
+    (operation: AiOperation): boolean => {
+      const reason: AccessDenialReason | null =
+        accessState !== 'activated'
+          ? cloudStatus?.revoked
+            ? 'revoked'
+            : 'activation-required'
+          : !online
+            ? 'offline'
+            : !canPerform(capabilities, operation)
+              ? 'capability-disabled'
+              : null;
+      if (!reason) return true;
+      setAiPrompt({ operation, reason });
+      return false;
     },
-    [cloudStatus?.activated],
+    [accessState, cloudStatus?.revoked, online, capabilities],
   );
+
+  const dismissAiPrompt = useCallback(() => setAiPrompt(null), []);
+
+  const reportAiError = useCallback((operation: AiOperation, error: unknown): boolean => {
+    const reason = parseAccessDenied(error instanceof Error ? error.message : error);
+    if (!reason) return false;
+    setAiPrompt({ operation, reason });
+    return true;
+  }, []);
 
   const setActiveProfile = useCallback(
     async (id: string | null) => {
@@ -166,21 +218,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const setPreferences = useCallback(
-    async (patch: { theme?: AppTheme; uiLanguage?: UiLanguage }) => {
+    async (patch: { theme?: AppTheme; colorMode?: ColorMode; uiLanguage?: UiLanguage; reading?: { voice?: TtsVoice; speed?: TtsSpeed } }) => {
       const updated = await api.invoke('config:setPreferences', patch);
       setConfig(updated);
+      // A theme chosen in Settings belongs to the active reader; the app default is the fallback.
+      if (patch.theme && activeProfileId) {
+        await api.invoke('profiles:update', { id: activeProfileId, theme: patch.theme });
+        await refreshProfiles();
+      }
     },
-    [],
+    [activeProfileId, refreshProfiles],
   );
 
-  // Sync theme, document dir, and lang attributes whenever config updates.
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
+  const effectiveTheme = activeProfile?.theme ?? config?.theme ?? DEFAULT_THEME;
+  const colorMode = config?.colorMode ?? 'system';
+  const resolvedColorMode = resolveColorMode(colorMode, systemDark);
+
+  // Sync theme, colour mode, document dir, and lang attributes whenever preferences change.
   useEffect(() => {
-    const theme = config?.theme ?? 'classic';
     const lang = config?.uiLanguage === 'ar' ? 'ar' : 'en';
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = effectiveTheme;
+    document.documentElement.dataset.colorMode = resolvedColorMode;
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-  }, [config?.theme, config?.uiLanguage]);
+  }, [effectiveTheme, resolvedColorMode, config?.uiLanguage]);
 
   // Main pushes fresh cloud status after every auto-sync; keep quota/config summary in step.
   useEffect(
@@ -205,6 +267,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
+    clearLegacyMode();
     void (async () => {
       try {
         const [list, active, cfg, appInfo, today, cloud, cachedCloud] = await Promise.all([
@@ -224,14 +287,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setUsage(today);
         setCloudStatus(cloud);
         setCloudConfig(cachedCloud);
-        const stored = readStoredMode();
-        if (stored) {
-          setWorkspaceModeState(stored);
-        } else if (cloud?.activated) {
-          // Activated installs without a saved preference skip the picker and land in Teacher Mode.
-          setWorkspaceModeState('teacher');
-          setModeChosen(true);
-        }
       } catch (error) {
         notify(errorMessage(error), 'bad');
       } finally {
@@ -248,16 +303,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready,
       profiles,
       activeProfileId,
-      activeProfile: profiles.find((p) => p.id === activeProfileId) ?? null,
+      activeProfile,
       config,
       info,
       usage,
       cloudStatus,
       cloudConfig,
-      workspaceMode,
-      modeChosen,
-      localDevBypass,
-      libraryClassroomOnly,
+      accessState,
+      capabilities,
+      online,
+      colorMode,
+      resolvedColorMode,
+      effectiveTheme,
+      displayName: cloudStatus?.displayName ?? null,
+      aiPrompt,
+      requestAi,
+      reportAiError,
+      dismissAiPrompt,
       toasts,
       dadToken,
       setDadToken,
@@ -267,9 +329,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshUsage,
       refreshCloudStatus,
       refreshCloudConfig,
-      setWorkspaceMode,
-      setLocalDevBypass,
-      setLibraryClassroomOnly,
       setActiveProfile,
       setPreferences,
       notify,
@@ -279,15 +338,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready,
       profiles,
       activeProfileId,
+      activeProfile,
       config,
       info,
       usage,
       cloudStatus,
       cloudConfig,
-      workspaceMode,
-      modeChosen,
-      localDevBypass,
-      libraryClassroomOnly,
+      accessState,
+      capabilities,
+      online,
+      colorMode,
+      resolvedColorMode,
+      effectiveTheme,
+      aiPrompt,
+      requestAi,
+      reportAiError,
+      dismissAiPrompt,
       toasts,
       dadToken,
       lockDad,
@@ -296,7 +362,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshUsage,
       refreshCloudStatus,
       refreshCloudConfig,
-      setWorkspaceMode,
       setActiveProfile,
       setPreferences,
       notify,

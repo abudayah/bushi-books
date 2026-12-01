@@ -17,6 +17,8 @@ import { DynamoBushiStore } from './core/store';
 import type { BushiStore } from './core/store';
 import type {
   ActivationCodeRecord,
+  ActivationGroupRecord,
+  AiCapabilities,
   AiTaskType,
   BuiltinSkillConfig,
   CompiledCustomSkill,
@@ -87,9 +89,46 @@ const CORS_HEADERS: Record<string, string> = {
 
 const DEFAULT_DAILY_SECONDARY_LIMIT = 30;
 const MAX_EVENT_BATCH = 200;
+const MAX_REDEMPTIONS_PER_WINDOW = 30;
+const MAX_DISPLAY_NAME_LENGTH = 60;
+const MAX_EMAIL_LENGTH = 254;
 const BOOK_TASKS: AiTaskType[] = ['outline', 'story'];
-const GENERATE_TASKS: AiTaskType[] = ['outline', 'story', 'cover', 'page_image', 'tts', 'explain'];
+const GENERATE_TASKS: AiTaskType[] = ['outline', 'story', 'cover', 'page_image', 'tts', 'stt', 'explain'];
 const SKILL_EVENT_RE = /^(?:custom_)?skill\.(create|update|delete|select|compile)$/;
+
+/** Every provider task maps to an explicit entitlement; nothing is implicitly allowed. */
+const TASK_CAPABILITY: Record<AiTaskType, keyof AiCapabilities> = {
+  outline: 'canGenerateStories',
+  story: 'canGenerateStories',
+  cover: 'canGenerateImages',
+  page_image: 'canGenerateImages',
+  tts: 'canUseReadAloud',
+  stt: 'canTranscribeVoice',
+  skill_compile: 'canGenerateStories',
+  explain: 'canGenerateStories',
+};
+
+/** UTC hour bucket: bounds brute force and runaway sharing without capping devices. */
+function redemptionWindowKey(now: Date): string {
+  return now.toISOString().slice(0, 13);
+}
+
+function normalizeDisplayName(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/\p{Cc}/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_DISPLAY_NAME_LENGTH);
+}
+
+// Conservative local@domain.tld rule: ASCII local part (max 64), domain labels that
+// neither start nor end with a hyphen, and an alphabetic TLD of 2-63 characters.
+const EMAIL_RE = /^[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+
+/** Adult/organizer contact only; trimmed, lowercased, and never echoed back to clients. */
+function normalizeEmail(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const email = value.trim().toLowerCase();
+  if (!email || email.length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(email)) return null;
+  return email;
+}
 
 function json(statusCode: number, body: unknown, extraHeaders: Record<string, string> = {}): ApiResult {
   return {
@@ -147,17 +186,96 @@ function bearerToken(event: ApiEvent): string | null {
   return match ? match[1].trim() : null;
 }
 
-async function authenticate(event: ApiEvent, store: BushiStore): Promise<InstallationRecord | ApiResult> {
+async function authenticate(
+  event: ApiEvent,
+  store: BushiStore,
+  now: () => Date,
+): Promise<{ installation: InstallationRecord; group: ActivationGroupRecord } | ApiResult> {
   const token = bearerToken(event);
   if (!token) return error(401, 'unauthorized', 'Missing bearer token.');
   const installation = await store.findInstallationByTokenHash(sha256(token));
   if (!installation) return error(401, 'unauthorized', 'Invalid bearer token.');
   if (installation.revoked) return error(403, 'revoked', 'This installation has been revoked.');
-  return installation;
+  const group = await resolveGroup(store, installation, now);
+  if (group.revoked) return error(403, 'group_revoked', 'This activation has been revoked.');
+  return { installation, group };
 }
 
-function configEtag(config: ServerConfig): string {
-  return `"${sha256(`${config.version}:${config.updatedAt}`).slice(0, 32)}"`;
+/**
+ * Entitlement owner for an installation. Pilot installations are migrated in place: their
+ * group id is their own installationId, so existing credentials, limits and daily quota rows
+ * keep working without a data rewrite.
+ */
+async function resolveGroup(store: BushiStore, installation: InstallationRecord, now: () => Date): Promise<ActivationGroupRecord> {
+  const groupId = installation.activationGroupId || installation.installationId;
+  const existing = await store.getActivationGroup(groupId);
+  if (existing) return existing;
+  const timestamp = now().toISOString();
+  const group: ActivationGroupRecord = {
+    activationGroupId: groupId,
+    label: installation.displayName || installation.label,
+    revoked: false,
+    redemptionsPaused: true,
+    dailyBookLimit: installation.dailyBookLimit,
+    dailySecondaryLimit: installation.dailySecondaryLimit,
+    developerModeEnabled: installation.developerModeEnabled === true,
+    createdAt: installation.createdAt || timestamp,
+    updatedAt: timestamp,
+    legacy: true,
+  };
+  await store.putActivationGroup(group);
+  if (!installation.activationGroupId) {
+    await store.updateInstallation(installation.installationId, { activationGroupId: groupId });
+    installation.activationGroupId = groupId;
+  }
+  return group;
+}
+
+/** Codes issued before activation groups get one on first use, preserving pilot semantics. */
+async function ensureCodeGroup(
+  store: BushiStore,
+  record: ActivationCodeRecord,
+  defaultBookLimit: number,
+  now: () => Date,
+): Promise<ActivationGroupRecord> {
+  const legacyInstallationId = record.redeemedAt && record.installationId ? record.installationId : null;
+  const groupId = record.activationGroupId || legacyInstallationId || generateId('grp');
+  const existing = await store.getActivationGroup(groupId);
+  if (existing) {
+    if (!record.activationGroupId) await store.updateActivationCode(record.codeHash, { activationGroupId: groupId });
+    return existing;
+  }
+  const timestamp = now().toISOString();
+  const group: ActivationGroupRecord = {
+    activationGroupId: groupId,
+    label: record.label,
+    revoked: false,
+    // An already-redeemed pilot code must not suddenly become shareable.
+    redemptionsPaused: legacyInstallationId !== null,
+    dailyBookLimit: record.dailyBookLimit ?? defaultBookLimit,
+    dailySecondaryLimit: DEFAULT_DAILY_SECONDARY_LIMIT,
+    developerModeEnabled: false,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    ...(legacyInstallationId ? { legacy: true } : {}),
+  };
+  await store.putActivationGroup(group);
+  await store.updateActivationCode(record.codeHash, { activationGroupId: groupId });
+  if (legacyInstallationId) await store.updateInstallation(legacyInstallationId, { activationGroupId: groupId });
+  return group;
+}
+
+function configEtag(config: ServerConfig, capabilities: AiCapabilities): string {
+  return `"${sha256(`${config.version}:${config.updatedAt}:${JSON.stringify(capabilities)}`).slice(0, 32)}"`;
+}
+
+/** Global capability defaults, per-activation overrides, then the Developer Mode entitlement. */
+function capabilitiesFor(config: ServerConfig, group: ActivationGroupRecord, installation: InstallationRecord): AiCapabilities {
+  return {
+    ...config.capabilities,
+    ...group.capabilities,
+    developerModeEnabled: installation.developerModeEnabled ?? (group.developerModeEnabled === true),
+  };
 }
 
 function etagMatches(header: string | undefined, etag: string): boolean {
@@ -168,15 +286,15 @@ function etagMatches(header: string | undefined, etag: string): boolean {
     .includes(etag);
 }
 
-async function quotaInfo(store: BushiStore, installation: InstallationRecord, now: () => Date): Promise<QuotaInfo> {
+async function quotaInfo(store: BushiStore, group: ActivationGroupRecord, now: () => Date): Promise<QuotaInfo> {
   const date = now();
   const utcDate = utcDateKey(date);
-  const quota = await store.getDailyQuota(installation.installationId, utcDate);
+  const quota = await store.getDailyQuota(group.activationGroupId, utcDate);
   return {
     utcDate,
     resetsAt: nextUtcResetIso(date),
-    books: { used: quota.bookIds.length, limit: installation.dailyBookLimit },
-    secondary: { used: quota.secondaryOps, limit: installation.dailySecondaryLimit },
+    books: { used: quota.bookIds.length, limit: group.dailyBookLimit },
+    secondary: { used: quota.secondaryOps, limit: group.dailySecondaryLimit },
   };
 }
 
@@ -213,49 +331,78 @@ async function handleActivate(event: ApiEvent, store: BushiStore, defaultBookLim
   if (!/^BUSHI-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) {
     return error(404, 'code_not_found', 'Activation code not found. Check the code and try again.');
   }
+  const displayName = normalizeDisplayName(body.displayName ?? body.label);
+  if (!displayName) return error(400, 'invalid_display_name', 'A display name is required.');
+  const email = normalizeEmail(body.email);
+  if (!email) return error(400, 'invalid_email', 'A valid adult contact email is required.');
+
   const codeHash = sha256(code);
   const record = await store.getActivationCode(codeHash);
   if (!record) return error(404, 'code_not_found', 'Activation code not found. Check the code and try again.');
-  if (record.revoked || record.redeemedAt) {
-    return error(409, 'code_redeemed', 'This activation code has already been used.');
+  if (record.revoked) return error(409, 'code_revoked', 'This activation code has been revoked.');
+
+  const attempts = await store.countRedemptionAttempt(codeHash, redemptionWindowKey(now()));
+  if (attempts > MAX_REDEMPTIONS_PER_WINDOW) {
+    return error(429, 'too_many_redemptions', 'Too many activation attempts for this code. Please try again later.');
+  }
+
+  const group = await ensureCodeGroup(store, record, defaultBookLimit, now);
+  if (group.revoked) return error(409, 'code_revoked', 'This activation code has been revoked.');
+  if (group.redemptionsPaused || record.redemptionsPaused) {
+    return error(409, 'redemptions_paused', 'This activation code is not accepting new devices right now.');
   }
 
   const token = generateInstallationToken();
   const installationId = generateId('inst');
-  const redeemedAt = now().toISOString();
-  // Conditional redeem first so a reused code never creates an installation.
-  const redeemed = await store.markActivationCodeRedeemed(codeHash, installationId, redeemedAt);
-  if (!redeemed) return error(409, 'code_redeemed', 'This activation code has already been used.');
-
+  const timestamp = now().toISOString();
   const installation: InstallationRecord = {
     installationId,
     tokenHash: token.hash,
-    label: isNonEmptyString(body.label) ? body.label.trim() : record.codePreview,
+    label: displayName,
+    displayName,
+    email,
     mode: record.mode,
-    dailyBookLimit: record.dailyBookLimit ?? defaultBookLimit,
-    dailySecondaryLimit: DEFAULT_DAILY_SECONDARY_LIMIT,
+    activationGroupId: group.activationGroupId,
+    dailyBookLimit: group.dailyBookLimit,
+    dailySecondaryLimit: group.dailySecondaryLimit,
     revoked: false,
-    createdAt: redeemedAt,
-    lastActiveAt: redeemedAt,
+    createdAt: timestamp,
+    lastActiveAt: timestamp,
     ...(isNonEmptyString(body.appVersion) ? { appVersion: body.appVersion.trim() } : {}),
     ...(isNonEmptyString(body.os) ? { os: body.os.trim() } : {}),
   };
   await store.putInstallation(installation);
+  await store.updateActivationCode(codeHash, {
+    activationGroupId: group.activationGroupId,
+    redemptionCount: (record.redemptionCount ?? 0) + 1,
+    lastRedeemedAt: timestamp,
+    ...(record.redeemedAt ? {} : { redeemedAt: timestamp, installationId }),
+  });
 
   return json(200, {
     installationId,
     token: token.plain,
+    activationGroupId: group.activationGroupId,
     mode: installation.mode,
     label: installation.label,
-    quota: await quotaInfo(store, installation, now),
+    displayName,
+    capabilities: capabilitiesFor(await store.getServerConfig(), group, installation),
+    quota: await quotaInfo(store, group, now),
   });
 }
 
-async function handleConfig(event: ApiEvent, store: BushiStore, installation: InstallationRecord, now: () => Date): Promise<ApiResult> {
+async function handleConfig(
+  event: ApiEvent,
+  store: BushiStore,
+  installation: InstallationRecord,
+  group: ActivationGroupRecord,
+  now: () => Date,
+): Promise<ApiResult> {
   const config = await store.getServerConfig();
-  const etag = configEtag(config);
+  const capabilities = capabilitiesFor(config, group, installation);
+  const etag = configEtag(config, capabilities);
   if (etagMatches(getHeader(event, 'if-none-match'), etag)) return notModified(etag);
-  return json(200, { config, quota: await quotaInfo(store, installation, now) }, { etag });
+  return json(200, { config: { ...config, capabilities }, quota: await quotaInfo(store, group, now) }, { etag });
 }
 
 async function handleGenerate(
@@ -263,13 +410,14 @@ async function handleGenerate(
   store: BushiStore,
   provider: ProviderClient,
   installation: InstallationRecord,
+  group: ActivationGroupRecord,
   now: () => Date,
 ): Promise<ApiResult> {
   const body = parseBody(event);
   if (!body) return error(400, 'invalid_body', 'Request body must be a JSON object.');
   const task = body.task;
   if (!GENERATE_TASKS.includes(task as AiTaskType)) {
-    return error(400, 'invalid_task', 'task must be one of outline, story, cover, page_image, tts, explain.');
+    return error(400, 'invalid_task', 'task must be one of outline, story, cover, page_image, tts, stt, explain.');
   }
   const aiTask = task as AiTaskType;
   const isBookTask = BOOK_TASKS.includes(aiTask);
@@ -281,15 +429,22 @@ async function handleGenerate(
     return error(400, 'invalid_book_id', 'bookId must be a non-empty string when provided.');
   }
 
-  const utcDate = utcDateKey(now());
-  const reserve = isBookTask
-    ? await store.reserveBookSlot(installation.installationId, (bookId as string).trim(), installation.dailyBookLimit, utcDate)
-    : await store.reserveSecondaryOp(installation.installationId, installation.dailySecondaryLimit, utcDate);
-  if (!reserve.allowed) {
-    return quotaExceeded(isBookTask ? 'books' : 'secondary', await quotaInfo(store, installation, now), reserve.used, reserve.limit);
+  const config = await store.getServerConfig();
+  const capabilities = capabilitiesFor(config, group, installation);
+  const isImageRegeneration = body.regenerate === true && (aiTask === 'cover' || aiTask === 'page_image');
+  const requiredCapability = isImageRegeneration ? 'canRegenerateImages' : TASK_CAPABILITY[aiTask];
+  if (!capabilities[requiredCapability]) {
+    return error(403, 'capability_disabled', 'This AI capability is not enabled for this activation.');
   }
 
-  const config = await store.getServerConfig();
+  const utcDate = utcDateKey(now());
+  const reserve = isBookTask
+    ? await store.reserveBookSlot(group.activationGroupId, (bookId as string).trim(), group.dailyBookLimit, utcDate)
+    : await store.reserveSecondaryOp(group.activationGroupId, group.dailySecondaryLimit, utcDate);
+  if (!reserve.allowed) {
+    return quotaExceeded(isBookTask ? 'books' : 'secondary', await quotaInfo(store, group, now), reserve.used, reserve.limit);
+  }
+
   let model: string;
   try {
     model = resolveModelForTask(aiTask, config.routing);
@@ -309,6 +464,8 @@ async function handleGenerate(
     size: body.size as string | undefined,
     text: body.text as string | undefined,
     voice: body.voice as string | undefined,
+    audioData: body.audioData as string | undefined,
+    language: body.language as string | undefined,
   };
 
   const startedAt = Date.now();
@@ -331,7 +488,7 @@ async function handleGenerate(
       ...(result.providerRequestId ? { providerRequestId: result.providerRequestId } : {}),
       createdAt,
     });
-    return json(200, { ...result, quota: await quotaInfo(store, installation, now) });
+    return json(200, { ...result, quota: await quotaInfo(store, group, now) });
   } catch (err) {
     const durationMs = Date.now() - startedAt;
     const message = redactText(err instanceof Error ? err.message : 'Provider request failed.');
@@ -360,11 +517,15 @@ async function handleSkillsCompile(
   store: BushiStore,
   provider: ProviderClient,
   installation: InstallationRecord,
+  group: ActivationGroupRecord,
   now: () => Date,
 ): Promise<ApiResult> {
   const config = await store.getServerConfig();
   if (!config.features.allowCustomSkills) {
     return error(403, 'custom_skills_disabled', 'Custom skills are currently disabled.');
+  }
+  if (!capabilitiesFor(config, group, installation)[TASK_CAPABILITY.skill_compile]) {
+    return error(403, 'capability_disabled', 'This AI capability is not enabled for this activation.');
   }
   const body = parseBody(event);
   if (!body) return error(400, 'invalid_body', 'Request body must be a JSON object.');
@@ -374,9 +535,9 @@ async function handleSkillsCompile(
   }
 
   const utcDate = utcDateKey(now());
-  const reserve = await store.reserveSecondaryOp(installation.installationId, installation.dailySecondaryLimit, utcDate);
+  const reserve = await store.reserveSecondaryOp(group.activationGroupId, group.dailySecondaryLimit, utcDate);
   if (!reserve.allowed) {
-    return quotaExceeded('secondary', await quotaInfo(store, installation, now), reserve.used, reserve.limit);
+    return quotaExceeded('secondary', await quotaInfo(store, group, now), reserve.used, reserve.limit);
   }
 
   const startedAt = Date.now();
@@ -409,7 +570,7 @@ async function handleSkillsCompile(
       cachedTokens: 0,
       createdAt,
     });
-    return json(200, { skillId, compiled, model, quota: await quotaInfo(store, installation, now) });
+    return json(200, { skillId, compiled, model, quota: await quotaInfo(store, group, now) });
   } catch (err) {
     const durationMs = Date.now() - startedAt;
     const message = redactText(err instanceof Error ? err.message : 'Skill compile failed.');
@@ -461,7 +622,13 @@ async function mirrorSkillEvent(store: BushiStore, installation: InstallationRec
   });
 }
 
-async function handleEvents(event: ApiEvent, store: BushiStore, installation: InstallationRecord, now: () => Date): Promise<ApiResult> {
+async function handleEvents(
+  event: ApiEvent,
+  store: BushiStore,
+  installation: InstallationRecord,
+  group: ActivationGroupRecord,
+  now: () => Date,
+): Promise<ApiResult> {
   const body = parseBody(event);
   if (!body) return error(400, 'invalid_body', 'Request body must be a JSON object.');
   const rawEvents = body.events;
@@ -485,14 +652,13 @@ async function handleEvents(event: ApiEvent, store: BushiStore, installation: In
     seen.add(eventId);
     const timestamp =
       isNonEmptyString(item.timestamp) && !Number.isNaN(Date.parse(item.timestamp)) ? item.timestamp : receivedAt;
-    const mode = item.mode === 'teacher' || item.mode === 'family' || item.mode === 'kids' ? item.mode : undefined;
     stored.push({
       eventId,
       type: redactText(item.type.trim()),
       timestamp,
       installationId: installation.installationId,
+      activationGroupId: group.activationGroupId,
       receivedAt,
-      ...(mode ? { mode } : {}),
       ...(isNonEmptyString(item.appVersion) ? { appVersion: item.appVersion.trim() } : {}),
       ...(isNonEmptyString(item.os) ? { os: item.os.trim() } : {}),
       ...(item.payload !== undefined ? { payload: redactObject(item.payload) as Record<string, unknown> } : {}),
@@ -537,9 +703,10 @@ function checkAdminAuth(event: ApiEvent, adminEmails?: string[]): ApiResult | nu
 }
 
 async function handleAdminSummary(store: BushiStore, now: () => Date): Promise<ApiResult> {
-  const [installations, codes, usage, skillLogs, events] = await Promise.all([
+  const [installations, codes, storedGroups, usage, skillLogs, events] = await Promise.all([
     store.listInstallations(),
     store.listActivationCodes(),
+    store.listActivationGroups(),
     store.listUsageLogs(1000),
     store.listTeacherSkillLogs(20),
     store.listTelemetryEvents(50),
@@ -547,17 +714,48 @@ async function handleAdminSummary(store: BushiStore, now: () => Date): Promise<A
 
   const currentTime = now();
   const todayUtc = utcDateKey(currentTime);
-  const installationSummaries = await Promise.all(
-    installations.map(async (installation) => {
-      const quota = await store.getDailyQuota(installation.installationId, todayUtc);
-      return {
-        ...publicInstallation(installation),
-        todayQuota: {
-          books: { used: quota.bookIds.length, limit: installation.dailyBookLimit },
-          secondary: { used: quota.secondaryOps, limit: installation.dailySecondaryLimit },
-        },
-      };
-    }),
+
+  // Resolving every installation migrates pilot records in place, so the hierarchy is complete.
+  const resolved = await Promise.all(
+    installations.map(async (installation) => ({ installation, group: await resolveGroup(store, installation, now) })),
+  );
+  const groupMap = new Map<string, ActivationGroupRecord>(storedGroups.map((group) => [group.activationGroupId, group]));
+  for (const { group } of resolved) {
+    if (!groupMap.has(group.activationGroupId)) groupMap.set(group.activationGroupId, group);
+  }
+
+  const installationIdsByGroup = new Map<string, Set<string>>();
+  for (const { installation, group } of resolved) {
+    const set = installationIdsByGroup.get(group.activationGroupId) ?? new Set<string>();
+    set.add(installation.installationId);
+    installationIdsByGroup.set(group.activationGroupId, set);
+  }
+
+  const groupList = await Promise.all(
+    [...groupMap.values()]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(async (group) => {
+        const quota = await store.getDailyQuota(group.activationGroupId, todayUtc);
+        const linked = resolved.filter((entry) => entry.group.activationGroupId === group.activationGroupId);
+        const memberIds = installationIdsByGroup.get(group.activationGroupId) ?? new Set<string>();
+        // Pilot codes are linked through their original installation rather than a stored group id.
+        const groupCodes = codes.filter(
+          (code) =>
+            code.activationGroupId === group.activationGroupId ||
+            (!!code.installationId && memberIds.has(code.installationId)),
+        );
+        return {
+          ...group,
+          todayQuota: {
+            books: { used: quota.bookIds.length, limit: group.dailyBookLimit },
+            secondary: { used: quota.secondaryOps, limit: group.dailySecondaryLimit },
+          },
+          installationCount: linked.length,
+          activeInstallations: linked.filter((entry) => !entry.installation.revoked).length,
+          codes: groupCodes.map(({ codeHash, ...rest }) => ({ codeId: codeHash, ...rest })),
+          installations: linked.map((entry) => publicInstallation(entry.installation)),
+        };
+      }),
   );
 
   const byTask: Record<string, { calls: number; errors: number; inputTokens: number; outputTokens: number; cachedTokens: number }> = {};
@@ -593,17 +791,22 @@ async function handleAdminSummary(store: BushiStore, now: () => Date): Promise<A
       aiCallsToday: byDay[todayUtc]?.calls ?? 0,
       errorsLast24Hours,
     },
+    groups: {
+      total: groupList.length,
+      active: groupList.filter((group) => !group.revoked).length,
+      paused: groupList.filter((group) => group.redemptionsPaused && !group.revoked).length,
+      revoked: groupList.filter((group) => group.revoked).length,
+      list: groupList,
+    },
     installations: {
       total: installations.length,
       active: installations.filter((i) => !i.revoked).length,
       revoked: installations.filter((i) => i.revoked).length,
-      list: installationSummaries,
     },
     codes: {
       total: codes.length,
       redeemed: codes.filter((c) => !!c.redeemedAt).length,
       revoked: codes.filter((c) => !!c.revoked).length,
-      list: codes.map(({ codeHash: _codeHash, ...rest }) => rest),
     },
     usage: {
       totals,
@@ -627,29 +830,158 @@ async function handleAdminCreateCode(event: ApiEvent, store: BushiStore, default
   if (!isNonNegativeInt(dailyBookLimit)) {
     return error(400, 'invalid_limit', 'dailyBookLimit must be a non-negative integer.');
   }
+  const dailySecondaryLimit = body.dailySecondaryLimit === undefined ? DEFAULT_DAILY_SECONDARY_LIMIT : body.dailySecondaryLimit;
+  if (!isNonNegativeInt(dailySecondaryLimit)) {
+    return error(400, 'invalid_limit', 'dailySecondaryLimit must be a non-negative integer.');
+  }
   const label = isNonEmptyString(body.label) ? body.label.trim() : 'Activation code';
   const { plain, hash, preview } = generateActivationCode();
   const createdAt = now().toISOString();
+  const activationGroupId = generateId('grp');
+  const group: ActivationGroupRecord = {
+    activationGroupId,
+    label,
+    revoked: false,
+    redemptionsPaused: false,
+    dailyBookLimit,
+    dailySecondaryLimit,
+    developerModeEnabled: false,
+    createdAt,
+    updatedAt: createdAt,
+  };
+  await store.putActivationGroup(group);
   const record: ActivationCodeRecord = {
     codeHash: hash,
     codePreview: preview,
     label,
     mode: mode as InstallationMode,
     dailyBookLimit,
+    activationGroupId,
+    redemptionsPaused: false,
+    redemptionCount: 0,
     createdAt,
   };
   await store.putActivationCode(record);
-  return json(201, { code: plain, codePreview: preview, label, mode, dailyBookLimit, createdAt });
+  return json(201, { code: plain, codePreview: preview, codeId: hash, activationGroupId, label, mode, dailyBookLimit, dailySecondaryLimit, createdAt });
+}
+
+async function handleAdminUpdateGroup(event: ApiEvent, store: BushiStore, groupId: string): Promise<ApiResult> {
+  const body = parseBody(event);
+  if (!body) return error(400, 'invalid_body', 'Request body must be a JSON object.');
+  const allowedKeys = ['label', 'revoked', 'redemptionsPaused', 'dailyBookLimit', 'dailySecondaryLimit', 'developerModeEnabled', 'capabilities'];
+  for (const key of Object.keys(body)) {
+    if (!allowedKeys.includes(key)) return error(400, 'invalid_field', `Unknown field: ${key}.`);
+  }
+  const patch: Partial<Pick<ActivationGroupRecord, 'label' | 'revoked' | 'redemptionsPaused' | 'dailyBookLimit' | 'dailySecondaryLimit' | 'developerModeEnabled' | 'capabilities'>> = {};
+  if (body.label !== undefined) {
+    if (!isNonEmptyString(body.label)) return error(400, 'invalid_label', 'label must be a non-empty string.');
+    patch.label = body.label.trim();
+  }
+  for (const key of ['revoked', 'redemptionsPaused', 'developerModeEnabled'] as const) {
+    if (body[key] !== undefined) {
+      if (typeof body[key] !== 'boolean') return error(400, 'invalid_boolean', `${key} must be a boolean.`);
+      patch[key] = body[key] as boolean;
+    }
+  }
+  for (const key of ['dailyBookLimit', 'dailySecondaryLimit'] as const) {
+    if (body[key] !== undefined) {
+      if (!isNonNegativeInt(body[key])) return error(400, 'invalid_limit', `${key} must be a non-negative integer.`);
+      patch[key] = body[key] as number;
+    }
+  }
+  if (body.capabilities !== undefined) {
+    const problem = validateCapabilities(body.capabilities);
+    if (problem) return error(400, 'invalid_config', problem);
+    patch.capabilities = body.capabilities as Partial<AiCapabilities>;
+  }
+  if (Object.keys(patch).length === 0) return error(400, 'empty_patch', 'Provide at least one field to update.');
+  const updated = await store.updateActivationGroup(groupId, patch);
+  if (!updated) return error(404, 'not_found', 'Activation group not found.');
+  return json(200, { group: updated });
+}
+
+/** Reissue a compromised code inside the same group; existing devices keep their credentials. */
+async function handleAdminRotateCode(event: ApiEvent, store: BushiStore, groupId: string, now: () => Date): Promise<ApiResult> {
+  const group = await store.getActivationGroup(groupId);
+  if (!group) return error(404, 'not_found', 'Activation group not found.');
+  const codes = await store.listActivationCodes();
+  const timestamp = now().toISOString();
+  for (const code of codes) {
+    if (code.activationGroupId === groupId && !code.revoked) {
+      await store.updateActivationCode(code.codeHash, { revoked: true, rotatedAt: timestamp });
+    }
+  }
+  const { plain, hash, preview } = generateActivationCode();
+  const record: ActivationCodeRecord = {
+    codeHash: hash,
+    codePreview: preview,
+    label: group.label,
+    mode: 'family',
+    dailyBookLimit: group.dailyBookLimit,
+    activationGroupId: groupId,
+    redemptionsPaused: false,
+    redemptionCount: 0,
+    createdAt: timestamp,
+  };
+  await store.putActivationCode(record);
+  return json(201, { code: plain, codePreview: preview, codeId: hash, activationGroupId: groupId, createdAt: timestamp });
+}
+
+async function handleAdminUpdateCode(event: ApiEvent, store: BushiStore, codeHash: string): Promise<ApiResult> {
+  const body = parseBody(event);
+  if (!body) return error(400, 'invalid_body', 'Request body must be a JSON object.');
+  const allowedKeys = ['label', 'redemptionsPaused', 'revoked'];
+  for (const key of Object.keys(body)) {
+    if (!allowedKeys.includes(key)) return error(400, 'invalid_field', `Unknown field: ${key}.`);
+  }
+  const patch: Partial<Pick<ActivationCodeRecord, 'label' | 'redemptionsPaused' | 'revoked'>> = {};
+  if (body.label !== undefined) {
+    if (!isNonEmptyString(body.label)) return error(400, 'invalid_label', 'label must be a non-empty string.');
+    patch.label = body.label.trim();
+  }
+  for (const key of ['redemptionsPaused', 'revoked'] as const) {
+    if (body[key] !== undefined) {
+      if (typeof body[key] !== 'boolean') return error(400, 'invalid_boolean', `${key} must be a boolean.`);
+      patch[key] = body[key] as boolean;
+    }
+  }
+  if (Object.keys(patch).length === 0) return error(400, 'empty_patch', 'Provide at least one field to update.');
+  const updated = await store.updateActivationCode(codeHash, patch);
+  if (!updated) return error(404, 'not_found', 'Activation code not found.');
+  const { codeHash: _hash, ...rest } = updated;
+  return json(200, { code: { codeId: updated.codeHash, ...rest } });
+}
+
+function validateCapabilities(value: unknown): string | null {
+  if (!isRecord(value)) return 'capabilities must be an object.';
+  const keys: (keyof AiCapabilities)[] = [
+    'canGenerateStories',
+    'canTranscribeVoice',
+    'canGenerateImages',
+    'canRegenerateImages',
+    'canUseReadAloud',
+    'canPreviewVoices',
+    'developerModeEnabled',
+  ];
+  for (const [key, entry] of Object.entries(value)) {
+    if (!keys.includes(key as keyof AiCapabilities)) return `Unknown capability: ${key}.`;
+    if (typeof entry !== 'boolean') return `capabilities.${key} must be a boolean.`;
+  }
+  return null;
 }
 
 async function handleAdminUpdateInstallation(event: ApiEvent, store: BushiStore, installationId: string): Promise<ApiResult> {
   const body = parseBody(event);
   if (!body) return error(400, 'invalid_body', 'Request body must be a JSON object.');
-  const allowedKeys = ['mode', 'dailyBookLimit', 'dailySecondaryLimit', 'revoked', 'label', 'displayName'];
+  const allowedKeys = ['mode', 'dailyBookLimit', 'dailySecondaryLimit', 'revoked', 'label', 'displayName', 'email', 'developerModeEnabled'];
   for (const key of Object.keys(body)) {
     if (!allowedKeys.includes(key)) return error(400, 'invalid_field', `Unknown field: ${key}.`);
   }
-  const patch: Partial<Pick<InstallationRecord, 'label' | 'displayName' | 'mode' | 'dailyBookLimit' | 'dailySecondaryLimit' | 'revoked'>> = {};
+  const patch: Partial<Pick<InstallationRecord, 'label' | 'displayName' | 'email' | 'mode' | 'dailyBookLimit' | 'dailySecondaryLimit' | 'revoked' | 'developerModeEnabled'>> = {};
+  if (body.developerModeEnabled !== undefined) {
+    if (typeof body.developerModeEnabled !== 'boolean') return error(400, 'invalid_boolean', 'developerModeEnabled must be a boolean.');
+    patch.developerModeEnabled = body.developerModeEnabled;
+  }
   if (body.mode !== undefined) {
     if (body.mode !== 'teacher' && body.mode !== 'family') return error(400, 'invalid_mode', 'mode must be teacher or family.');
     patch.mode = body.mode;
@@ -674,6 +1006,11 @@ async function handleAdminUpdateInstallation(event: ApiEvent, store: BushiStore,
     if (typeof body.displayName !== 'string') return error(400, 'invalid_display_name', 'displayName must be a string.');
     patch.displayName = body.displayName;
   }
+  if (body.email !== undefined) {
+    const email = normalizeEmail(body.email);
+    if (!email) return error(400, 'invalid_email', 'email must be a valid contact email address.');
+    patch.email = email;
+  }
   if (Object.keys(patch).length === 0) return error(400, 'empty_patch', 'Provide at least one field to update.');
 
   const updated = await store.updateInstallation(installationId, patch);
@@ -683,7 +1020,7 @@ async function handleAdminUpdateInstallation(event: ApiEvent, store: BushiStore,
 
 function validateRouting(value: unknown): string | null {
   if (!isRecord(value)) return 'routing must be an object.';
-  const modelFields = ['outlineModel', 'storyModel', 'coverModel', 'pageImageModel', 'ttsModel', 'skillCompileModel'];
+  const modelFields = ['outlineModel', 'storyModel', 'coverModel', 'pageImageModel', 'ttsModel', 'sttModel', 'skillCompileModel'];
   for (const field of ['alibabaBaseUrl', ...modelFields]) {
     if (!isNonEmptyString(value[field])) return `routing.${field} must be a non-empty string.`;
   }
@@ -761,7 +1098,7 @@ function validateFeatures(value: unknown): string | null {
 async function handleAdminConfigPut(event: ApiEvent, store: BushiStore): Promise<ApiResult> {
   const body = parseBody(event);
   if (!body) return error(400, 'invalid_body', 'Request body must be a JSON object.');
-  const knownKeys = ['routing', 'builtinSkills', 'verifiedReferences', 'features'];
+  const knownKeys = ['routing', 'builtinSkills', 'verifiedReferences', 'features', 'capabilities', 'policy'];
   for (const key of Object.keys(body)) {
     if (!knownKeys.includes(key)) return error(400, 'invalid_field', `Unknown config field: ${key}.`);
   }
@@ -787,6 +1124,19 @@ async function handleAdminConfigPut(event: ApiEvent, store: BushiStore): Promise
     if (problem) return error(400, 'invalid_config', problem);
     next.features = { ...current.features, ...(body.features as Partial<ServerConfig['features']>) };
   }
+  if (body.capabilities !== undefined) {
+    const problem = validateCapabilities(body.capabilities);
+    if (problem) return error(400, 'invalid_config', problem);
+    next.capabilities = { ...current.capabilities, ...(body.capabilities as Partial<AiCapabilities>) };
+  }
+  if (body.policy !== undefined) {
+    if (!isRecord(body.policy)) return error(400, 'invalid_config', 'policy must be an object.');
+    const maxPages = body.policy.maxPages;
+    if (maxPages !== undefined && (!isNonNegativeInt(maxPages) || maxPages < 1 || maxPages > 25)) {
+      return error(400, 'invalid_config', 'policy.maxPages must be an integer between 1 and 25.');
+    }
+    next.policy = { ...current.policy, ...(body.policy as Partial<ServerConfig['policy']> ) };
+  }
   next.version = current.version + 1;
   const saved = await store.saveServerConfig(next);
   return json(200, { config: saved });
@@ -803,7 +1153,12 @@ async function handleAdminExport(store: BushiStore, now: () => Date): Promise<Ap
     exportedAt: now().toISOString(),
     configVersion: config.version,
     usage,
-    telemetry,
+    // Re-redact on the way out: pilot-era events may predate server-side email scrubbing.
+    telemetry: telemetry.map((ev) => ({
+      ...ev,
+      type: redactText(ev.type),
+      ...(ev.payload !== undefined ? { payload: redactObject(ev.payload) as Record<string, unknown> } : {}),
+    })),
     teacherSkillLogs,
   });
 }
@@ -817,6 +1172,21 @@ async function dispatchAdmin(event: ApiEvent, method: string, path: string, stor
   if (section === 'codes' && segments.length === 2) {
     return method === 'POST' ? handleAdminCreateCode(event, store, defaultBookLimit, now) : error(405, 'method_not_allowed', 'Use POST /admin/codes.');
   }
+  if (section === 'codes' && segments.length === 3) {
+    return method === 'PUT'
+      ? handleAdminUpdateCode(event, store, segments[2])
+      : error(405, 'method_not_allowed', 'Use PUT /admin/codes/:codeId.');
+  }
+  if (section === 'groups' && segments.length === 3) {
+    return method === 'PUT'
+      ? handleAdminUpdateGroup(event, store, segments[2])
+      : error(405, 'method_not_allowed', 'Use PUT /admin/groups/:id.');
+  }
+  if (section === 'groups' && segments.length === 4 && segments[3] === 'rotate') {
+    return method === 'POST'
+      ? handleAdminRotateCode(event, store, segments[2], now)
+      : error(405, 'method_not_allowed', 'Use POST /admin/groups/:id/rotate.');
+  }
   if (section === 'installations' && segments.length === 3) {
     return method === 'PUT'
       ? handleAdminUpdateInstallation(event, store, segments[2])
@@ -825,7 +1195,7 @@ async function dispatchAdmin(event: ApiEvent, method: string, path: string, stor
   if (section === 'config' && segments.length === 2) {
     if (method === 'GET') {
       const config = await store.getServerConfig();
-      return json(200, { config }, { etag: configEtag(config) });
+      return json(200, { config }, { etag: configEtag(config, config.capabilities) });
     }
     if (method === 'PUT') return handleAdminConfigPut(event, store);
     return error(405, 'method_not_allowed', 'Use GET or PUT /admin/config.');
@@ -864,21 +1234,21 @@ export function createHandler(deps: HandlerDeps): (event: ApiEvent) => Promise<A
         return dispatchAdmin(event, method, path, store, defaultBookLimit, now);
       }
 
-      const authed = await authenticate(event, store);
+      const authed = await authenticate(event, store, now);
       if ('statusCode' in authed) return authed;
-      const installation = authed;
+      const { installation, group } = authed;
 
       if (path === '/config') {
-        return method === 'GET' ? handleConfig(event, store, installation, now) : error(405, 'method_not_allowed', 'Use GET /config.');
+        return method === 'GET' ? handleConfig(event, store, installation, group, now) : error(405, 'method_not_allowed', 'Use GET /config.');
       }
       if (path === '/generate') {
-        return method === 'POST' ? handleGenerate(event, store, provider, installation, now) : error(405, 'method_not_allowed', 'Use POST /generate.');
+        return method === 'POST' ? handleGenerate(event, store, provider, installation, group, now) : error(405, 'method_not_allowed', 'Use POST /generate.');
       }
       if (path === '/skills/compile') {
-        return method === 'POST' ? handleSkillsCompile(event, store, provider, installation, now) : error(405, 'method_not_allowed', 'Use POST /skills/compile.');
+        return method === 'POST' ? handleSkillsCompile(event, store, provider, installation, group, now) : error(405, 'method_not_allowed', 'Use POST /skills/compile.');
       }
       if (path === '/events') {
-        return method === 'POST' ? handleEvents(event, store, installation, now) : error(405, 'method_not_allowed', 'Use POST /events.');
+        return method === 'POST' ? handleEvents(event, store, installation, group, now) : error(405, 'method_not_allowed', 'Use POST /events.');
       }
       return error(404, 'not_found', 'Unknown route.');
     } catch (err) {

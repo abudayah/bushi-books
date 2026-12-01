@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, ChevronDown, Pencil, Plus } from 'lucide-react';
+import { DEFAULT_THEME } from '../../shared/themes';
 import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
 import { useApp } from '../state/AppContext';
@@ -143,7 +144,7 @@ export function ProfileSwitcher() {
         {activeProfile ? (
           <>
             <ProfileForm
-              initial={{ name: activeProfile.name, age: activeProfile.age, avatar: activeProfile.avatar }}
+              initial={{ name: activeProfile.name, age: activeProfile.age, avatar: activeProfile.avatar, theme: activeProfile.theme ?? DEFAULT_THEME }}
               submitLabel={t('profile.saveChanges')}
               busy={busy}
               onSubmit={(draft) => void save(draft)}

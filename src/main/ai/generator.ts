@@ -81,6 +81,7 @@ import {
 import { chatJson } from './textClient';
 import type { CloudGenerateBridge } from './textClient';
 import { CloudQuotaError, CloudRevokedError } from '../cloud/cloudClient';
+import { isElectronOnline } from '../platform';
 
 function isCloudTerminalError(error: unknown): error is CloudQuotaError | CloudRevokedError {
   return error instanceof CloudQuotaError || error instanceof CloudRevokedError;
@@ -125,6 +126,8 @@ interface Job {
   bookId: string;
   startedAt: number;
   generateTitle: boolean;
+  /** Illustration retry: the server applies the regeneration entitlement instead of first-pass generation. */
+  regenerate?: boolean;
   controller: AbortController;
   cancelled: boolean;
   activeModel: string | null;
@@ -200,18 +203,6 @@ function loadPowerSaveBlocker(): PowerSaveBlockerAdapter | null {
     /* ignore in non-Electron environments */
   }
   return null;
-}
-
-function checkElectronOnline(): boolean {
-  if (!process.versions.electron) return true;
-  try {
-    const require = createRequire(process.execPath);
-    const loaded = require('electron') as { net?: { isOnline?: () => boolean } };
-    if (typeof loaded.net?.isOnline === 'function') return loaded.net.isOnline();
-  } catch {
-    /* assume online if net module unavailable */
-  }
-  return true;
 }
 
 export interface GeneratorDeps {
@@ -617,7 +608,7 @@ export class BookGenerator {
     const signal = job.controller.signal;
 
     try {
-      const online = this.deps.isOnline ? this.deps.isOnline() : checkElectronOnline();
+      const online = this.deps.isOnline ? this.deps.isOnline() : isElectronOnline();
       if (!online) {
         throw new Error('Bushi needs the internet to make new books. Your old books still open.');
       }
@@ -1341,6 +1332,7 @@ export class BookGenerator {
                 cloud: this.deps.cloud ?? null,
                 cloudTask: baseName === 'cover' ? 'cover' : 'page_image',
                 bookId: book.id,
+                ...(job.regenerate ? { regenerate: true } : {}),
               });
               this.debug(job, {
                 phase,
@@ -1472,6 +1464,7 @@ export class BookGenerator {
         bookId,
         startedAt: Date.now(),
         generateTitle: false,
+        regenerate: true,
         controller: new AbortController(),
         cancelled: false,
         activeModel: null,

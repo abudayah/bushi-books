@@ -1,4 +1,45 @@
-import type { AgeBand, ServerConfig, VerifiedReferenceEntry } from './types';
+import type { AgeBand, AiCapabilities, SafetyPolicy, ServerConfig, VerifiedReferenceEntry } from './types';
+
+export const DEFAULT_AI_CAPABILITIES: AiCapabilities = {
+  canGenerateStories: true,
+  canTranscribeVoice: true,
+  canGenerateImages: true,
+  canRegenerateImages: true,
+  canUseReadAloud: true,
+  canPreviewVoices: true,
+  developerModeEnabled: false,
+};
+
+export const DEFAULT_SAFETY_POLICY: SafetyPolicy = { maxPages: 25 };
+
+/**
+ * Configs stored before the unified access model have no capabilities/policy block.
+ * Those installations were already allowed every AI task, so fill the defaults rather
+ * than silently revoking pilot users. Explicit `false` values are always preserved.
+ */
+export function normalizeServerConfig(input: ServerConfig): ServerConfig {
+  const raw = input as ServerConfig & { capabilities?: Partial<AiCapabilities>; policy?: Partial<SafetyPolicy> };
+  const capabilities = { ...DEFAULT_AI_CAPABILITIES };
+  for (const key of Object.keys(capabilities) as (keyof AiCapabilities)[]) {
+    if (typeof raw.capabilities?.[key] === 'boolean') capabilities[key] = raw.capabilities[key] as boolean;
+  }
+  const maxPages = Number(raw.policy?.maxPages);
+  const defaults = defaultServerConfig();
+  const routing = { ...raw.routing };
+  // Configs stored before voice transcription was proxied have no STT route.
+  if (!routing.sttModel) routing.sttModel = defaults.routing.sttModel;
+  if (!routing.allowedModels?.includes(routing.sttModel)) {
+    routing.allowedModels = [...(routing.allowedModels ?? []), routing.sttModel];
+  }
+  return {
+    ...raw,
+    routing,
+    capabilities,
+    policy: {
+      maxPages: Number.isFinite(maxPages) && maxPages > 0 ? Math.min(25, Math.floor(maxPages)) : DEFAULT_SAFETY_POLICY.maxPages,
+    },
+  };
+}
 
 export const DEFAULT_VERIFIED_REFERENCES: VerifiedReferenceEntry[] = [
   {
@@ -794,6 +835,7 @@ export function defaultServerConfig(alibabaBaseUrl?: string): ServerConfig {
       coverModel: 'wan2.7-image-pro',
       pageImageModel: 'wan2.7-image',
       ttsModel: 'qwen-audio-3.0-tts-plus',
+      sttModel: 'qwen-audio-3.0-asr-flash',
       skillCompileModel: 'qwen3.8-flash',
       allowedModels: [
         'qwen4-max',
@@ -807,8 +849,11 @@ export function defaultServerConfig(alibabaBaseUrl?: string): ServerConfig {
         'wan2.7-image',
         'qwen-image-3.0-pro',
         'qwen-audio-3.0-tts-plus',
+        'qwen-audio-3.0-asr-flash',
       ],
     },
+    capabilities: { ...DEFAULT_AI_CAPABILITIES },
+    policy: { ...DEFAULT_SAFETY_POLICY },
     builtinSkills: [
       {
         id: 'muslim-kids-values',

@@ -5,18 +5,17 @@ import type {
   BookLanguage,
   BookSummary,
   CloudActivateParams,
+  ColorMode,
   CloudCachedConfigSummary,
   CloudEventPayload,
   CloudSkillCompileResult,
   CloudStatus,
   CompiledCustomSkill,
-  ConnectionTestResult,
   CustomSkill,
   CustomSkillInput,
   DailyUsage,
   DiagnosticsExportResult,
   DiagnosticsReport,
-  GeminiTestResult,
   GenerateRequest,
   GenerationProgress,
   Limits,
@@ -31,6 +30,7 @@ import type {
   TtsSpeed,
   TtsSynthesizeResult,
   TtsTone,
+  TtsVoice,
   UiLanguage,
   UpdateStatus,
 } from './types';
@@ -54,7 +54,9 @@ export interface ApiConfigPatch {
 
 export interface AppPreferencesPatch {
   theme?: AppTheme;
+  colorMode?: ColorMode;
   uiLanguage?: UiLanguage;
+  reading?: { voice?: TtsVoice; speed?: TtsSpeed };
 }
 
 export interface ConfigPatch {
@@ -62,6 +64,7 @@ export interface ConfigPatch {
   limits?: Limits;
   debugMode?: boolean;
   theme?: AppTheme;
+  colorMode?: ColorMode;
   uiLanguage?: UiLanguage;
 }
 
@@ -84,8 +87,8 @@ export interface StartGenerationResult {
 
 export interface IpcMap {
   'profiles:list': { req: void; res: Profile[] };
-  'profiles:create': { req: { name: string; age: number; avatar: string }; res: Profile };
-  'profiles:update': { req: { id: string; name?: string; age?: number; avatar?: string }; res: Profile };
+  'profiles:create': { req: { name: string; age: number; avatar: string; theme?: AppTheme }; res: Profile };
+  'profiles:update': { req: { id: string; name?: string; age?: number; avatar?: string; theme?: AppTheme }; res: Profile };
   'profiles:remove': { req: { id: string }; res: OperationResult };
   'profiles:active': { req: void; res: string | null };
   'profiles:setActive': { req: { id: string | null }; res: OperationResult };
@@ -97,10 +100,7 @@ export interface IpcMap {
 
   'config:get': { req: void; res: SafeConfig };
   'config:runtimeInfo': { req: void; res: RuntimeInfo };
-  'config:update': { req: { token: string; patch: ConfigPatch }; res: SafeConfig };
   'config:setPreferences': { req: AppPreferencesPatch; res: SafeConfig };
-  'config:test': { req: { token: string; api?: ApiConfigPatch }; res: ConnectionTestResult };
-  'config:testGemini': { req: { token: string; geminiApiKey?: string }; res: GeminiTestResult };
 
   'customSkills:list': { req: void; res: CustomSkill[] };
   'customSkills:save': { req: { skill: CustomSkillInput }; res: CustomSkill };
@@ -130,10 +130,8 @@ export interface IpcMap {
   };
   'tts:previewVoice': {
     req: {
-      token: string;
       language: BookLanguage;
-      geminiApiKey?: string;
-      ttsVoice?: string;
+      ttsVoice?: TtsVoice;
       ttsTone?: TtsTone;
       ttsCustomDirection?: string;
       ttsSpeed?: TtsSpeed;
@@ -156,9 +154,9 @@ export interface IpcMap {
   'app:info': { req: void; res: AppInfo };
   'app:openUserData': { req: void; res: OperationResult };
 
-  'diagnostics:report': { req: { token: string }; res: DiagnosticsReport };
-  'diagnostics:export': { req: { token: string; destination?: string }; res: DiagnosticsExportResult };
-  'diagnostics:clear': { req: { token: string }; res: OperationResult };
+  'diagnostics:report': { req: void; res: DiagnosticsReport };
+  'diagnostics:export': { req: { destination?: string }; res: DiagnosticsExportResult };
+  'diagnostics:clear': { req: void; res: OperationResult };
 
   'cloud:getStatus': { req: void; res: CloudStatus };
   'cloud:activate': { req: CloudActivateParams; res: CloudStatus };

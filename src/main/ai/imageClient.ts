@@ -28,6 +28,8 @@ export interface ImageCallOptions {
   cloud?: CloudGenerateBridge | null;
   cloudTask?: 'cover' | 'page_image';
   bookId?: string;
+  /** Illustration retry, so the server can apply the regeneration entitlement. */
+  regenerate?: boolean;
 }
 
 export function imageApiKey(api: ApiConfig): string {
@@ -401,6 +403,7 @@ async function generateImageViaCloud(
     prompt,
     negativePrompt: options.negativePrompt ?? DEFAULT_NEGATIVE_PROMPT,
     size: resolvedSize(options, '1K'),
+    ...(options.regenerate ? { regenerate: true } : {}),
   });
   const image = await cloudImageBuffer(result, api.timeoutMs, options.signal);
   const resolvedModel = firstString(result.model) ?? model;

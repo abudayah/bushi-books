@@ -44,26 +44,50 @@ describe('automatic cloud config sync staleness', () => {
   });
 });
 
-describe('mode picker, teacher AI instructions card, and auto-sync labels', () => {
-  it('labels the teacher dashboard skills card in Arabic and English', () => {
-    expect(dictionaries.ar['teacher.skillsCardTitle']).toBe('تعليمات الذكاء الاصطناعي');
-    expect(dictionaries.en['teacher.skillsCardTitle']).toBe('AI Instructions');
+describe('unified home, activation copy, and auto-sync labels', () => {
+  it('greets the reader bilingually without asking for a persona', () => {
+    expect(dictionaries.en['home.welcome']).toBe('Welcome to Bushi Books');
+    expect(dictionaries.en['home.welcomeBack']).toContain('{name}');
+    expect(dictionaries.ar['home.welcomeBack']).toContain('{name}');
+    expect(dictionaries.ar['home.welcome']).not.toBe(dictionaries.en['home.welcome']);
   });
 
-  it('provides bilingual first-open picker and family escape-hatch copy', () => {
+  it('provides bilingual collection filters and access notices', () => {
     for (const key of [
-      'modeSelect.title',
-      'modeSelect.teacherTitle',
-      'modeSelect.familyTitle',
+      'home.filterAll',
+      'home.filterStarter',
+      'home.filterMine',
+      'accessPrompt.title',
+      'accessPrompt.activate',
+      'accessPrompt.keepReading',
+      'accessPrompt.offlineBody',
+      'activation.displayNameLabel',
+      'activation.errorDisplayNameRequired',
+    ] as const) {
+      expect(dictionaries.en[key].trim().length).toBeGreaterThan(0);
+      expect(dictionaries.ar[key].trim().length).toBeGreaterThan(0);
+      expect(dictionaries.ar[key]).not.toBe(dictionaries.en[key]);
+    }
+  });
+
+  it('drops every workspace-mode, classroom, server-URL and developer-bypass string', () => {
+    const keys = Object.keys(dictionaries.en);
+    for (const prefix of ['mode.', 'modeSelect.', 'teacher.']) {
+      expect(keys.filter((key) => key.startsWith(prefix))).toEqual([]);
+    }
+    for (const key of [
+      'activation.serverToggle',
+      'activation.serverLabel',
+      'activation.localDevLink',
       'activation.backToFamily',
       'settings.workspaceModeTitle',
       'settings.modeTeacher',
       'settings.modeFamily',
-    ] as const) {
-      expect(dictionaries.en[key].trim().length).toBeGreaterThan(0);
-      expect(dictionaries.ar[key].trim().length).toBeGreaterThan(0);
+      'library.classroomFilter',
+    ]) {
+      expect(keys).not.toContain(key);
     }
-    expect(dictionaries.ar['modeSelect.title']).toMatch(/[\u0600-\u06FF]/);
+    expect(Object.keys(dictionaries.ar).sort()).toEqual([...keys].sort());
   });
 
   it('replaces the manual sync button with read-only auto-sync status copy', () => {

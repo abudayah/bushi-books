@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+import { InMemoryBushiStore } from '../amplify/functions/api/core/store';
+import { createHandler, type ApiEvent, type ApiResult } from '../amplify/functions/api/handler';
+import type { ProviderClient, ProviderGenerateRequest, ProviderGenerateResult } from '../amplify/functions/api/core/provider';
+
+const ADMIN_CLAIMS = { email: 'owner@example.com', sub: 'cognito-sub-1' };
+const NOW = new Date('2026-11-30T10:00:00.000Z');
+const AUDIO = `data:audio/webm;codecs=opus;base64,${Buffer.from('child-voice').toString('base64')}`;
+
+function recordingProvider() {
+  const calls: ProviderGenerateRequest[] = [];
+  const provider: ProviderClient = {
+    async execute(req, routing): Promise<ProviderGenerateResult> {
+      calls.push(req);
+      return {
+        model: req.task === 'stt' ? routing.sttModel : routing.storyModel,
+        text: req.task === 'stt' ? 'A brave little owl' : 'Generated text',
+        inputTokens: 5,
+        outputTokens: 7,
+        cachedTokens: 0,
+      };
+    },
+  };
+  return { provider, calls };
+}
+
+function makeEvent(options: { method: string; path: string; headers?: Record<string, string>; body?: unknown; admin?: boolean }): ApiEvent {
+  return {
+    rawPath: options.path,
+    headers: options.headers,
+    body: options.body === undefined ? null : JSON.stringify(options.body),
+    requestContext: {
+      http: { method: options.method },
+      ...(options.admin ? { authorizer: { jwt: { claims: ADMIN_CLAIMS } } } : {}),
+    },
+  };
+}
+
+function parse<T = Record<string, unknown>>(res: ApiResult): T {
+  return JSON.parse(res.body ?? '{}') as T;
+}
+
+function setup() {
+  const store = new InMemoryBushiStore();
+  const { provider, calls } = recordingProvider();
+  const handler = createHandler({ store, provider, now: () => NOW });
+  return { store, handler, calls };
+}
+
+async function issueCode(handler: ReturnType<typeof createHandler>, body: Record<string, unknown> = {}) {
+  const res = await handler(makeEvent({ method: 'POST', path: '/admin/codes', admin: true, body: { label: 'Family', dailyBookLimit: 5, ...body } }));
+  expect(res.statusCode).toBe(201);
+  return parse<{ code: string; activationGroupId: string }>(res);
+}
+
+async function activate(handler: ReturnType<typeof createHandler>, code: string, displayName: string) {
+  const res = await handler(makeEvent({ method: 'POST', path: '/activate', body: { code, displayName, email: 'organizer@example.com' } }));
+  expect(res.statusCode).toBe(200);
+  return parse<{ installationId: string; token: string }>(res);
+}
+
+const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+
+function generate(handler: ReturnType<typeof createHandler>, token: string, body: Record<string, unknown>) {
+  return handler(makeEvent({ method: 'POST', path: '/generate', headers: auth(token), body }));
+}
+
+describe('server-side capability enforcement', () => {
+  it('rejects every AI task without a valid installation credential', async () => {
+    const { handler, calls } = setup();
+    for (const task of ['outline', 'story', 'cover', 'page_image', 'tts', 'stt', 'explain']) {
+      const res = await handler(makeEvent({ method: 'POST', path: '/generate', body: { task, bookId: 'b1', audioData: AUDIO } }));
+      expect(res.statusCode).toBe(401);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it('rejects an unsupported task type and never reaches the provider', async () => {
+    const { handler, calls } = setup();
+    const { code } = await issueCode(handler);
+    const device = await activate(handler, code, 'Device A');
+    const res = await generate(handler, device.token, { task: 'video', bookId: 'b1' });
+    expect(res.statusCode).toBe(400);
+    expect(parse<{ error: { code: string } }>(res).error.code).toBe('invalid_task');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('rejects a revoked installation for all task types', async () => {
+    const { handler, calls } = setup();
+    const { code } = await issueCode(handler);
+    const device = await activate(handler, code, 'Device A');
+    await handler(makeEvent({ method: 'PUT', path: `/admin/installations/${device.installationId}`, admin: true, body: { revoked: true } }));
+    for (const task of ['outline', 'story', 'cover', 'page_image', 'tts', 'stt', 'explain']) {
+      const res = await generate(handler, device.token, { task, bookId: 'b1', audioData: AUDIO });
+      expect(res.statusCode).toBe(403);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it('rejects a capability the server turned off even though the client still shows the button', async () => {
+    const { handler, calls } = setup();
+    const { code, activationGroupId } = await issueCode(handler);
+    const device = await activate(handler, code, 'Device A');
+    await handler(makeEvent({
+      method: 'PUT',
+      path: `/admin/groups/${activationGroupId}`,
+      admin: true,
+      body: { capabilities: { canTranscribeVoice: false, canUseReadAloud: false, canGenerateStories: false } },
+    }));
+
+    expect((await generate(handler, device.token, { task: 'stt', audioData: AUDIO, language: 'en' })).statusCode).toBe(403);
+    expect((await generate(handler, device.token, { task: 'tts', text: 'Hello', voice: 'Cherry' })).statusCode).toBe(403);
+    expect((await generate(handler, device.token, { task: 'story', bookId: 'b1', messages: [] })).statusCode).toBe(403);
+    expect(calls).toHaveLength(0);
+
+    const config = await handler(makeEvent({ method: 'GET', path: '/config', headers: auth(device.token) }));
+    expect(parse<{ config: { capabilities: Record<string, boolean> } }>(config).config.capabilities.canTranscribeVoice).toBe(false);
+  });
+
+  it('applies the regeneration entitlement separately from first-pass images', async () => {
+    const { handler } = setup();
+    const { code, activationGroupId } = await issueCode(handler);
+    const device = await activate(handler, code, 'Device A');
+    expect((await generate(handler, device.token, { task: 'page_image', bookId: 'b1', prompt: 'a fox' })).statusCode).toBe(200);
+
+    await handler(makeEvent({
+      method: 'PUT',
+      path: `/admin/groups/${activationGroupId}`,
+      admin: true,
+      body: { capabilities: { canRegenerateImages: false } },
+    }));
+    const denied = await generate(handler, device.token, { task: 'page_image', bookId: 'b1', prompt: 'a fox', regenerate: true });
+    expect(denied.statusCode).toBe(403);
+    expect((await generate(handler, device.token, { task: 'page_image', bookId: 'b2', prompt: 'a fox' })).statusCode).toBe(200);
+  });
+
+  it('rejects a model outside the server allowlist', async () => {
+    const { store, handler } = setup();
+    const config = await store.getServerConfig();
+    await store.saveServerConfig({ ...config, routing: { ...config.routing, storyModel: 'not-allowed-model' } });
+    const { code } = await issueCode(handler);
+    const device = await activate(handler, code, 'Device A');
+    const res = await generate(handler, device.token, { task: 'story', bookId: 'b1', messages: [] });
+    expect(res.statusCode).toBe(502);
+    expect(parse<{ error: { code: string } }>(res).error.code).toBe('model_not_allowed');
+  });
+});
+
+describe('proxied voice transcription', () => {
+  it('executes STT server-side with the recording and returns only the transcript', async () => {
+    const { handler, calls } = setup();
+    const { code } = await issueCode(handler);
+    const device = await activate(handler, code, 'Device A');
+    const res = await generate(handler, device.token, { task: 'stt', audioData: AUDIO, language: 'ar' });
+    expect(res.statusCode).toBe(200);
+    const body = parse<{ text: string; model: string; quota: unknown }>(res);
+    expect(body.text).toBe('A brave little owl');
+    expect(body.model).toBe('qwen-audio-3.0-asr-flash');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ task: 'stt', audioData: AUDIO, language: 'ar' });
+    expect(JSON.stringify(body)).not.toContain('audioData');
+    expect(JSON.stringify(body)).not.toContain(process.env.ALIBABA_API_KEY ?? 'sk-');
+  });
+
+  it('counts transcription against the shared group secondary allowance', async () => {
+    const { handler } = setup();
+    const { code } = await issueCode(handler, { dailySecondaryLimit: 2 });
+    const first = await activate(handler, code, 'Device A');
+    const second = await activate(handler, code, 'Device B');
+    expect((await generate(handler, first.token, { task: 'stt', audioData: AUDIO, language: 'en' })).statusCode).toBe(200);
+    expect((await generate(handler, second.token, { task: 'stt', audioData: AUDIO, language: 'en' })).statusCode).toBe(200);
+    const blocked = await generate(handler, first.token, { task: 'stt', audioData: AUDIO, language: 'en' });
+    expect(blocked.statusCode).toBe(429);
+    expect(parse<{ quota: { secondary: { used: number; limit: number } } }>(blocked).quota.secondary).toEqual({ used: 2, limit: 2 });
+  });
+
+  it('rejects a malformed or oversized recording before calling the provider', async () => {
+    const { defaultServerConfig } = await import('../amplify/functions/api/core/defaults');
+    const { AlibabaProviderClient } = await import('../amplify/functions/api/core/provider');
+    const routing = defaultServerConfig().routing;
+    const provider = new AlibabaProviderClient('sk-server-only');
+    const originalFetch = globalThis.fetch;
+    let fetched = false;
+    globalThis.fetch = (async () => {
+      fetched = true;
+      throw new Error('provider must not be called');
+    }) as typeof fetch;
+    try {
+      await expect(provider.execute({ task: 'stt', audioData: 'data:text/plain;base64,SGVsbG8=' }, routing)).rejects.toThrow(
+        /supported microphone recording/i,
+      );
+      await expect(
+        provider.execute({ task: 'stt', audioData: `data:audio/webm;base64,${'A'.repeat(14 * 1024 * 1024 + 10)}` }, routing),
+      ).rejects.toThrow(/supported microphone recording/i);
+      expect(fetched).toBe(false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});

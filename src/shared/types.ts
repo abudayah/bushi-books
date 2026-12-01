@@ -1,3 +1,5 @@
+import type { AccessState, AiCapabilities } from './access';
+
 export type BookFormat = 'chapter' | 'graphic';
 export type BookLanguage = 'en' | 'ar';
 
@@ -13,11 +15,16 @@ export type PageLayout = (typeof PAGE_LAYOUTS)[number];
 export const IMAGE_ASPECTS = ['3:4', '4:3', '3:2', '1:1'] as const;
 export type ImageAspect = (typeof IMAGE_ASPECTS)[number];
 
-export const APP_THEMES = ['classic', 'ocean', 'forest', 'sunset', 'lavender'] as const;
+export const APP_THEMES = ['monochrome', 'classic', 'ocean', 'forest', 'sunset', 'lavender'] as const;
 export type AppTheme = (typeof APP_THEMES)[number];
 
 export const UI_LANGUAGES = ['en', 'ar'] as const;
 export type UiLanguage = (typeof UI_LANGUAGES)[number];
+
+/** Global appearance: follow the OS, or a persisted manual override. */
+export const COLOR_MODES = ['system', 'light', 'dark'] as const;
+export type ColorMode = (typeof COLOR_MODES)[number];
+export type ResolvedColorMode = 'light' | 'dark';
 
 export const MAX_CHARACTERS = 4;
 
@@ -141,6 +148,8 @@ export interface Profile {
   name: string;
   age: number;
   avatar: string;
+  /** Per-reader accent theme; falls back to the app theme when absent. */
+  theme?: AppTheme;
   createdAt: string;
 }
 
@@ -177,6 +186,12 @@ export type TtsSpeed = (typeof TTS_SPEEDS)[number];
 
 export const TTS_VOICES = ['Sulafat', 'Aoede', 'Puck', 'Orus', 'Kore', 'Zephyr'] as const;
 export type TtsVoice = (typeof TTS_VOICES)[number];
+
+/** User-facing reading preferences, independent of provider/model/endpoint configuration. */
+export interface ReadingPreferences {
+  voice: TtsVoice;
+  speed: TtsSpeed;
+}
 
 export interface ApiConfig {
   apiKey: string;
@@ -329,8 +344,12 @@ export interface AppConfig {
   debugMode: boolean;
   /** Application UI theme (independent of per-book configuration). */
   theme: AppTheme;
+  /** Global light/dark preference; system follows the OS colour scheme. */
+  colorMode: ColorMode;
   /** Application UI language (independent of per-book story language). */
   uiLanguage: UiLanguage;
+  /** Local reading preferences; available in both access states. */
+  reading: ReadingPreferences;
 }
 
 /** Config shape handed to the renderer: never contains the PIN hash or raw keys. */
@@ -426,19 +445,28 @@ export interface CloudQuotaInfo {
 
 /** Renderer-safe activation state: never carries the installation token. */
 export interface CloudStatus {
+  /** A per-installation credential is stored; see accessState for the actual entitlement. */
   activated: boolean;
+  accessState: AccessState;
+  capabilities: AiCapabilities;
+  displayName: string | null;
+  activationGroupId: string | null;
+  /** Connectivity is tracked separately so an offline activated install is never shown as unactivated. */
+  online: boolean;
+  revoked: boolean;
+  revokedReason: string | null;
+  /** Legacy pilot fields kept for compatibility; the unified UI does not branch on them. */
   mode: CloudMode | null;
   label: string | null;
   apiBaseUrl: string | null;
   quota: CloudQuotaInfo | null;
-  revoked: boolean;
   configVersion: string | number | null;
 }
 
 export interface CloudActivateParams {
-  apiBaseUrl: string;
   code: string;
-  label?: string;
+  displayName: string;
+  email: string;
 }
 
 export interface CloudCachedConfigSummary {
@@ -461,7 +489,6 @@ export interface CloudSkillCompileResult extends CloudCompiledSkill {
 
 export interface CloudEventPayload {
   type: string;
-  mode?: AppWorkspaceMode;
   payload?: Record<string, unknown>;
 }
 
