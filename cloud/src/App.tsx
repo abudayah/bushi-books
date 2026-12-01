@@ -1708,13 +1708,13 @@ const ROUTING_MODEL_FIELDS: Array<{
   key: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'allowedModels'>;
   label: string;
 }> = [
-  { key: 'outlineModel', label: 'Outline Model' },
-  { key: 'storyModel', label: 'Story Model' },
-  { key: 'coverModel', label: 'Cover Image Model' },
-  { key: 'pageImageModel', label: 'Page Image Model' },
-  { key: 'ttsModel', label: 'TTS Model' },
-  { key: 'sttModel', label: 'Voice Transcription (STT) Model' },
-  { key: 'skillCompileModel', label: 'Skill Compile Model' },
+  { key: 'outlineModel', label: 'Outline Model · Gemini' },
+  { key: 'storyModel', label: 'Story Model · Gemini' },
+  { key: 'coverModel', label: 'Cover Image Model · Alibaba' },
+  { key: 'pageImageModel', label: 'Page Image Model · Alibaba' },
+  { key: 'ttsModel', label: 'TTS Model · Gemini' },
+  { key: 'sttModel', label: 'Voice Transcription (STT) Model · Gemini' },
+  { key: 'skillCompileModel', label: 'Skill Compile Model · Gemini' },
 ];
 
 function RoutingTab({
