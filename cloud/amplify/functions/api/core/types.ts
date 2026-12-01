@@ -103,7 +103,10 @@ export interface VerifiedReferenceEntry {
 }
 
 export interface ModelRoutingConfig {
+  /** Alibaba/DashScope endpoint used for image generation. */
   alibabaBaseUrl: string;
+  /** Google AI Studio Gemini endpoint used for story, outline, skills, STT and TTS. */
+  geminiBaseUrl: string;
   outlineModel: string;
   storyModel: string;
   coverModel: string;
