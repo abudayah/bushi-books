@@ -1,5 +1,5 @@
 import { redactText } from './crypto';
-import type { AiProvider, AiTaskType, ModelRoutingConfig, RouteCandidate, RouteSlot } from './types';
+import type { AiProvider, AiTaskType, ModelRoutingConfig, RouteCandidate, RouteSlot, UsageRouteAttempt } from './types';
 import { isModelCompatibleForSlot } from './modelRegistry';
 
 export interface ProviderChatMessage {
@@ -37,6 +37,7 @@ export interface ProviderGenerateResult {
   imageBase64?: string;
   audioBase64?: string;
   mimeType?: string;
+  routeAttempts?: UsageRouteAttempt[];
 }
 
 /** Provider failure carrying enough metadata for the router to decide whether a backup is worth trying. */
@@ -58,7 +59,10 @@ export interface RouteAttemptFailure {
 
 /** Every candidate route for a task failed; exposes each attempt for usage logging. */
 export class RouteAttemptsError extends Error {
-  constructor(readonly failures: RouteAttemptFailure[]) {
+  constructor(
+    readonly failures: RouteAttemptFailure[],
+    readonly attempts: UsageRouteAttempt[] = [],
+  ) {
     super(failures[failures.length - 1]?.error.message ?? 'All provider routes failed.');
     this.name = 'RouteAttemptsError';
   }
@@ -201,16 +205,33 @@ export async function executeWithFallback(
     throw new ProviderError('No allowed model is configured for task "' + request.task + '".', 0, false);
   }
   const failures: RouteAttemptFailure[] = [];
+  const attempts: UsageRouteAttempt[] = [];
   for (const candidate of allowed) {
+    const startedAt = Date.now();
     try {
-      return await provider.execute(request, routing, candidate);
+      const result = await provider.execute(request, routing, candidate);
+      attempts.push({
+        provider: candidate.provider,
+        model: candidate.model,
+        outcome: 'ok',
+        durationMs: Date.now() - startedAt,
+      });
+      return { ...result, routeAttempts: attempts };
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
       failures.push({ candidate, error: err });
+      attempts.push({
+        provider: candidate.provider,
+        model: candidate.model,
+        outcome: 'error',
+        durationMs: Date.now() - startedAt,
+        ...(error instanceof ProviderError ? { status: error.status } : {}),
+        errorMessage: redactText(err.message),
+      });
       if (!isRetryableFailure(error)) break;
     }
   }
-  throw new RouteAttemptsError(failures);
+  throw new RouteAttemptsError(failures, attempts);
 }
 
 function dashscopeRoot(baseUrl: string): string {
