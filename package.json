@@ -2,7 +2,7 @@
   "name": "bushi-books",
   "productName": "Bushi Books",
   "desktopName": "bushi-books",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "description": "Local-first illustrated storybook creator for kids, powered by Alibaba Token Plan models.",
   "homepage": "https://github.com/abudayah/bushi-books",
   "private": true,
