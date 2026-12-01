@@ -494,8 +494,12 @@ export function registerIpc(services: Services): void {
   });
 
   handle('tts:synthesizePage', async (req) => {
-    services.cloud.authorizeAiOperation('readAloud');
     const currentConfig = config.load();
+    // Cached narration is a local asset and must remain playable when the device is offline.
+    // Only authorize a network-backed TTS request when connectivity is available.
+    if (services.cloud.getStatus().online) {
+      services.cloud.authorizeAiOperation('readAloud');
+    }
     return synthesizeBookPageTts(
       currentConfig.api,
       library,
