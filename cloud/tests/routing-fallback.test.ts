@@ -4,7 +4,9 @@ import { defaultServerConfig, normalizeServerConfig } from '../amplify/functions
 import type { ModelRoutingConfig, RouteCandidate, ServerConfig } from '../amplify/functions/api/core/types';
 import { createHandler, type ApiEvent, type ApiResult } from '../amplify/functions/api/handler';
 import {
+  GeminiProviderClient,
   ProviderError,
+  resolveProviderKey,
   type ProviderClient,
   type ProviderGenerateRequest,
   type ProviderGenerateResult,
@@ -212,6 +214,11 @@ describe('normalizeServerConfig fallback pruning', () => {
             { provider: 'alibaba', model: 'qwen3.7-plus' },
             { provider: 'alibaba', model: 'qwen3.6-flash' },
           ],
+          // Gemini does not support image generation slots, so image fallbacks to Gemini must be pruned.
+          cover: [
+            { provider: 'gemini', model: 'gemini-3.8-flash' },
+            { provider: 'alibaba', model: 'wan2.7-image' },
+          ],
           // Unknown slots are not part of RouteSlot and must be dropped.
           video: [{ provider: 'alibaba', model: 'qwen3.8-flash' }],
         } as ModelRoutingConfig['fallbacks'],
@@ -224,6 +231,22 @@ describe('normalizeServerConfig fallback pruning', () => {
       { provider: 'alibaba', model: 'qwen3.8-max' },
       { provider: 'alibaba', model: 'qwen3.7-plus' },
     ]);
+    expect(normalized.routing.fallbacks?.cover).toEqual([
+      { provider: 'alibaba', model: 'wan2.7-image' },
+    ]);
     expect((normalized.routing.fallbacks as Record<string, unknown> | undefined)?.video).toBeUndefined();
+  });
+
+  it('resolves provider secrets dynamically and ignores Amplify unresolved placeholders', async () => {
+    let key = '<value will be resolved during runtime>';
+    expect(resolveProviderKey(() => key)).toBe('');
+
+    const gemini = new GeminiProviderClient(() => key);
+    await expect(
+      gemini.execute({ task: 'story', messages: [{ role: 'user', content: 'hi' }] }, defaultServerConfig().routing),
+    ).rejects.toThrow('Server Gemini provider key is not configured.');
+
+    key = '  AIza-dynamic-key  ';
+    expect(resolveProviderKey(() => key)).toBe('AIza-dynamic-key');
   });
 });

@@ -1424,8 +1424,8 @@ function getRuntimeHandler(): (event: ApiEvent) => Promise<ApiResult> {
     const alibabaBaseUrl = process.env.ALIBABA_BASE_URL || defaultServerConfig().routing.alibabaBaseUrl;
     const store = new DynamoBushiStore(tableName, alibabaBaseUrl);
     const provider = new RoutedProviderClient(
-      new AlibabaProviderClient(process.env.ALIBABA_API_KEY ?? ''),
-      new GeminiProviderClient(process.env.GEMINI_API_KEY ?? ''),
+      new AlibabaProviderClient(() => process.env.ALIBABA_API_KEY ?? ''),
+      new GeminiProviderClient(() => process.env.GEMINI_API_KEY ?? ''),
     );
     runtimeHandler = createHandler({ store, provider });
   }
