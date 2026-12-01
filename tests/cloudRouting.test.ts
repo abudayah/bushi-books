@@ -437,7 +437,7 @@ describe('cloud-activated AI routing (no local API keys)', () => {
       bookId: 'book_abc',
       text: 'Once upon a starry evening.',
     });
-    expect(calls[1].body).not.toHaveProperty('voice');
+    expect(calls[1].body).toHaveProperty('voice', 'Sulafat');
   });
 
   it('preserves cloud MP3 bytes untouched when mimeType is audio/mpeg', async () => {
