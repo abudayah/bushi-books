@@ -26,12 +26,26 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
   const maxPages = Number(raw.policy?.maxPages);
   const defaults = defaultServerConfig();
   const routing = { ...raw.routing };
-  // Configs stored before voice transcription was proxied have no STT route.
+  // Older unified configs routed every task through Alibaba. Preserve explicit image
+  // choices, but restore the intended Gemini writing/voice defaults for legacy routes.
   if (!routing.geminiBaseUrl) routing.geminiBaseUrl = defaults.routing.geminiBaseUrl;
+  const legacyAlibabaTextModels = new Set([
+    'qwen4-max',
+    'qwen3.8-max',
+    'qwen3.8-flash',
+    'qwen3.7-plus',
+    'qwen3.7-max',
+    'qwen3.6-flash',
+    'qwen-audio-3.0-tts-plus',
+    'qwen-audio-3.0-asr-flash',
+  ]);
+  if (legacyAlibabaTextModels.has(routing.outlineModel)) routing.outlineModel = defaults.routing.outlineModel;
+  if (legacyAlibabaTextModels.has(routing.storyModel)) routing.storyModel = defaults.routing.storyModel;
+  if (legacyAlibabaTextModels.has(routing.ttsModel)) routing.ttsModel = defaults.routing.ttsModel;
+  if (legacyAlibabaTextModels.has(routing.sttModel)) routing.sttModel = defaults.routing.sttModel;
+  if (legacyAlibabaTextModels.has(routing.skillCompileModel)) routing.skillCompileModel = defaults.routing.skillCompileModel;
+  routing.allowedModels = [...new Set([...(routing.allowedModels ?? []), ...defaults.routing.allowedModels])];
   if (!routing.sttModel) routing.sttModel = defaults.routing.sttModel;
-  if (!routing.allowedModels?.includes(routing.sttModel)) {
-    routing.allowedModels = [...(routing.allowedModels ?? []), routing.sttModel];
-  }
   return {
     ...raw,
     routing,
