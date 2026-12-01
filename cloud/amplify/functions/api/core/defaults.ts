@@ -68,6 +68,7 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
         if (!routing.allowedModels.includes(candidate.model)) continue;
         const isGeminiModel = candidate.model.toLowerCase().startsWith('gemini-');
         if (candidate.provider === 'gemini' ? !isGeminiModel : isGeminiModel) continue;
+        if ((slot === 'cover' || slot === 'pageImage') && candidate.provider === 'gemini') continue;
         const key = `${candidate.provider}:${candidate.model}`;
         if (seen.has(key)) continue;
         seen.add(key);

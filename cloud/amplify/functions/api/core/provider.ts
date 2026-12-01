@@ -183,29 +183,40 @@ function dashscopeRoot(baseUrl: string): string {
     .replace(/\/v1$/, '');
 }
 
-export class GeminiProviderClient implements ProviderClient {
-  private readonly apiKey: string;
+const UNRESOLVED_AMPLIFY_SECRET_PLACEHOLDER = '<value will be resolved during runtime>';
 
-  constructor(apiKey: string) {
-    this.apiKey = apiKey;
+export type ApiKeySource = string | (() => string);
+
+export function resolveProviderKey(source: ApiKeySource): string {
+  const raw = (typeof source === 'function' ? source() : source).trim();
+  if (!raw || raw === UNRESOLVED_AMPLIFY_SECRET_PLACEHOLDER) return '';
+  return raw;
+}
+
+export class GeminiProviderClient implements ProviderClient {
+  private readonly apiKeySource: ApiKeySource;
+
+  constructor(apiKey: ApiKeySource) {
+    this.apiKeySource = apiKey;
   }
 
   async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig, candidate?: RouteCandidate): Promise<ProviderGenerateResult> {
-    if (!this.apiKey) throw new ProviderError('Server Gemini provider key is not configured.', 0, true);
+    const apiKey = resolveProviderKey(this.apiKeySource);
+    if (!apiKey) throw new ProviderError('Server Gemini provider key is not configured.', 0, true);
     const route = candidate ?? primaryCandidateForTask(req.task, routing);
     if (route.provider !== 'gemini') throw new ProviderError(`Task "${req.task}" is configured for ${route.provider}, not Gemini.`, 0, false);
     const model = route.model;
     if (!routing.allowedModels.includes(model)) throw new ProviderError(`Model "${model}" is not in the server allowlist.`, 0, false);
 
     if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain' || req.task === 'safety') {
-      return this.callChat(model, req, routing.geminiBaseUrl);
+      return this.callChat(model, req, routing.geminiBaseUrl, apiKey);
     }
-    if (req.task === 'tts') return this.callTts(model, req, routing.geminiBaseUrl);
-    if (req.task === 'stt') return this.callStt(model, req, routing.geminiBaseUrl);
+    if (req.task === 'tts') return this.callTts(model, req, routing.geminiBaseUrl, apiKey);
+    if (req.task === 'stt') return this.callStt(model, req, routing.geminiBaseUrl, apiKey);
     throw new ProviderError(`Gemini does not support AI task: ${req.task}`, 0, false);
   }
 
-  private async callChat(model: string, req: ProviderGenerateRequest, baseUrl: string): Promise<ProviderGenerateResult> {
+  private async callChat(model: string, req: ProviderGenerateRequest, baseUrl: string, apiKey: string): Promise<ProviderGenerateResult> {
     const endpoint = `${baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
     const messages = req.messages ?? [];
     const systemParts = messages.filter((m) => m.role === 'system' && m.content.trim()).map((m) => ({ text: m.content }));
@@ -220,7 +231,7 @@ export class GeminiProviderClient implements ProviderClient {
     };
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': this.apiKey },
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         ...(systemParts.length ? { systemInstruction: { parts: systemParts } } : {}),
         contents,
@@ -252,11 +263,11 @@ export class GeminiProviderClient implements ProviderClient {
     };
   }
 
-  private async callTts(model: string, req: ProviderGenerateRequest, baseUrl: string): Promise<ProviderGenerateResult> {
+  private async callTts(model: string, req: ProviderGenerateRequest, baseUrl: string, apiKey: string): Promise<ProviderGenerateResult> {
     const endpoint = `${baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': this.apiKey },
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: req.text ?? '' }] }],
         generationConfig: {
@@ -282,7 +293,7 @@ export class GeminiProviderClient implements ProviderClient {
     return { model, inputTokens: 0, outputTokens: 0, cachedTokens: 0, audioBase64: inline.data, mimeType: (inline as { mimeType?: string; mime_type?: string }).mimeType ?? (inline as { mime_type?: string }).mime_type };
   }
 
-  private async callStt(model: string, req: ProviderGenerateRequest, baseUrl: string): Promise<ProviderGenerateResult> {
+  private async callStt(model: string, req: ProviderGenerateRequest, baseUrl: string, apiKey: string): Promise<ProviderGenerateResult> {
     const audioData = req.audioData ?? '';
     if (!audioData.startsWith('data:audio/') || audioData.length > MAX_AUDIO_DATA_URL_LENGTH) {
       throw new ProviderError('A supported microphone recording is required.', 0, false);
@@ -295,7 +306,7 @@ export class GeminiProviderClient implements ProviderClient {
       : 'Transcribe this child’s spoken story idea accurately in English, preserving Arabic names or words naturally if spoken. Return ONLY the clean spoken transcript as plain text with no labels or commentary.';
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': this.apiKey },
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: match[1].split(';')[0], data: match[2] } }] }],
         generationConfig: { temperature: 0, maxOutputTokens: 512 },
@@ -352,14 +363,15 @@ export class RoutedProviderClient implements ProviderClient {
 }
 
 export class AlibabaProviderClient implements ProviderClient {
-  private readonly apiKey: string;
+  private readonly apiKeySource: ApiKeySource;
 
-  constructor(apiKey: string) {
-    this.apiKey = apiKey;
+  constructor(apiKey: ApiKeySource) {
+    this.apiKeySource = apiKey;
   }
 
   async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig, candidate?: RouteCandidate): Promise<ProviderGenerateResult> {
-    if (!this.apiKey) {
+    const apiKey = resolveProviderKey(this.apiKeySource);
+    if (!apiKey) {
       throw new ProviderError('Server provider key is not configured.', 0, true);
     }
     const route = candidate ?? primaryCandidateForTask(req.task, routing);
@@ -369,16 +381,16 @@ export class AlibabaProviderClient implements ProviderClient {
     }
 
     if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain' || req.task === 'safety') {
-      return this.callChat(model, req, routing.alibabaBaseUrl);
+      return this.callChat(model, req, routing.alibabaBaseUrl, apiKey);
     }
     if (req.task === 'cover' || req.task === 'page_image') {
-      return this.callImage(model, req, routing.alibabaBaseUrl);
+      return this.callImage(model, req, routing.alibabaBaseUrl, apiKey);
     }
     if (req.task === 'tts') {
-      return this.callTts(model, req, routing.alibabaBaseUrl);
+      return this.callTts(model, req, routing.alibabaBaseUrl, apiKey);
     }
     if (req.task === 'stt') {
-      return this.callStt(model, req, routing.alibabaBaseUrl);
+      return this.callStt(model, req, routing.alibabaBaseUrl, apiKey);
     }
     throw new ProviderError(`Unsupported AI task: ${req.task}`, 0, false);
   }
@@ -387,6 +399,7 @@ export class AlibabaProviderClient implements ProviderClient {
     model: string,
     req: ProviderGenerateRequest,
     baseUrl: string,
+    apiKey: string,
   ): Promise<ProviderGenerateResult> {
     const endpoint = `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
     const body: Record<string, unknown> = {
@@ -401,7 +414,7 @@ export class AlibabaProviderClient implements ProviderClient {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${this.apiKey}`,
+        authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(body),
     });
@@ -436,6 +449,7 @@ export class AlibabaProviderClient implements ProviderClient {
     model: string,
     req: ProviderGenerateRequest,
     baseUrl: string,
+    apiKey: string,
   ): Promise<ProviderGenerateResult> {
     const root = dashscopeRoot(baseUrl);
     const endpoint = `${root}/api/v1/services/aigc/multimodal-generation/generation`;
@@ -443,7 +457,7 @@ export class AlibabaProviderClient implements ProviderClient {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${this.apiKey}`,
+        authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
         model,
@@ -495,13 +509,14 @@ export class AlibabaProviderClient implements ProviderClient {
     model: string,
     req: ProviderGenerateRequest,
     baseUrl: string,
+    apiKey: string,
   ): Promise<ProviderGenerateResult> {
     const endpoint = `${baseUrl.replace(/\/+$/, '')}/audio/speech`;
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${this.apiKey}`,
+        authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
         model,
@@ -533,6 +548,7 @@ export class AlibabaProviderClient implements ProviderClient {
     model: string,
     req: ProviderGenerateRequest,
     baseUrl: string,
+    apiKey: string,
   ): Promise<ProviderGenerateResult> {
     const audioData = req.audioData ?? '';
     if (!audioData.startsWith('data:audio/') || audioData.length > MAX_AUDIO_DATA_URL_LENGTH) {
@@ -546,7 +562,7 @@ export class AlibabaProviderClient implements ProviderClient {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${this.apiKey}`,
+        authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
         model,
