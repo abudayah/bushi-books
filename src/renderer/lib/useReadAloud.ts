@@ -12,10 +12,12 @@ const SYSTEM_RATE_FOR_SPEED: Record<TtsSpeed, number> = {
 };
 
 export interface ReadAloudOptions {
-  /** Activated + canUseReadAloud + online; the main process re-checks before every request. */
+  /** Activated + canUseReadAloud. Cached narration can play while offline. */
   aiEnabled: boolean;
   voice: TtsVoice;
   speed: TtsSpeed;
+  /** Called when a page's narration is about to start. Readers use this to follow the narration. */
+  onPageStart?: (page: BookPage) => void;
 }
 
 function pageRequestKey(page: BookPage, options: ReadAloudOptions): string {
@@ -23,7 +25,7 @@ function pageRequestKey(page: BookPage, options: ReadAloudOptions): string {
 }
 
 export function useReadAloud(book: Book | null, options: ReadAloudOptions) {
-  const { aiEnabled, voice, speed } = options;
+  const { aiEnabled, voice, speed, onPageStart } = options;
   const [status, setStatus] = useState<ReadAloudStatus>('idle');
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const requestIdRef = useRef(0);
@@ -174,12 +176,14 @@ export function useReadAloud(book: Book | null, options: ReadAloudOptions) {
             if (requestIdRef.current !== reqId) return;
 
             if (result?.ok && result.audioUrl) {
+              onPageStart?.(item.page);
               const played = await playAudioUrl(result.audioUrl, reqId);
               if (requestIdRef.current !== reqId) return;
               if (played) continue;
             }
           }
 
+          onPageStart?.(item.page);
           await speakWithSystem(item.text, book.language, speed, reqId);
           if (requestIdRef.current !== reqId) return;
         }
@@ -187,7 +191,7 @@ export function useReadAloud(book: Book | null, options: ReadAloudOptions) {
         if (requestIdRef.current === reqId) setStatus('idle');
       })();
     },
-    [book, aiEnabled, speed, playAudioUrl, speakWithSystem, status, stop, synthesizePage],
+    [book, aiEnabled, onPageStart, speed, playAudioUrl, speakWithSystem, status, stop, synthesizePage],
   );
 
   return { status, stop, togglePages };
