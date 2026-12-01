@@ -6,6 +6,8 @@ import type {
   BuiltinSkillConfig,
   InstallationMode,
   ModelRoutingConfig,
+  RouteCandidate,
+  RouteSlot,
   ServerConfig,
   SkillScope,
   VerifiedReferenceEntry,
@@ -1707,16 +1709,56 @@ function UsageTab({
 const ROUTING_TASKS: Array<{
   providerKey: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels' | 'fallbacks' | `${string}Model`>;
   modelKey: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels' | 'fallbacks' | `${string}Provider`>;
+  slot: RouteSlot;
   label: string;
 }> = [
-  { providerKey: 'outlineProvider', modelKey: 'outlineModel', label: 'Outline / Story Bible' },
-  { providerKey: 'storyProvider', modelKey: 'storyModel', label: 'Story Writing' },
-  { providerKey: 'coverProvider', modelKey: 'coverModel', label: 'Cover Image' },
-  { providerKey: 'pageImageProvider', modelKey: 'pageImageModel', label: 'Page Illustrations' },
-  { providerKey: 'ttsProvider', modelKey: 'ttsModel', label: 'Read Aloud (TTS)' },
-  { providerKey: 'sttProvider', modelKey: 'sttModel', label: 'Tell Bushi (STT)' },
-  { providerKey: 'skillCompileProvider', modelKey: 'skillCompileModel', label: 'Skill Compile / Explain' },
+  { providerKey: 'outlineProvider', modelKey: 'outlineModel', slot: 'outline', label: 'Outline / Story Bible' },
+  { providerKey: 'storyProvider', modelKey: 'storyModel', slot: 'story', label: 'Story Writing' },
+  { providerKey: 'coverProvider', modelKey: 'coverModel', slot: 'cover', label: 'Cover Image' },
+  { providerKey: 'pageImageProvider', modelKey: 'pageImageModel', slot: 'pageImage', label: 'Page Illustrations' },
+  { providerKey: 'ttsProvider', modelKey: 'ttsModel', slot: 'tts', label: 'Read Aloud (TTS)' },
+  { providerKey: 'sttProvider', modelKey: 'sttModel', slot: 'stt', label: 'Tell Bushi (STT)' },
+  { providerKey: 'skillCompileProvider', modelKey: 'skillCompileModel', slot: 'skillCompile', label: 'Skill Compile / Explain' },
 ];
+
+// Sensible default backups per task, in priority order. The add button picks the first
+// entry that is allowlisted and not already in the chain; admins can still override either
+// dropdown afterwards. Image slots stay within Alibaba because Gemini can't render images.
+const BACKUP_PREFERENCES: Record<RouteSlot, RouteCandidate[]> = {
+  outline: [
+    { provider: 'alibaba', model: 'qwen3.8-flash' },
+    { provider: 'gemini', model: 'gemini-3.8-flash' },
+    { provider: 'alibaba', model: 'qwen3.8-max' },
+  ],
+  story: [
+    { provider: 'alibaba', model: 'qwen3.8-flash' },
+    { provider: 'gemini', model: 'gemini-3.8-flash' },
+    { provider: 'alibaba', model: 'qwen3.8-max' },
+  ],
+  skillCompile: [
+    { provider: 'alibaba', model: 'qwen3.8-flash' },
+    { provider: 'gemini', model: 'gemini-3.8-flash' },
+    { provider: 'alibaba', model: 'qwen3.8-max' },
+  ],
+  cover: [
+    { provider: 'alibaba', model: 'wan2.7-image' },
+    { provider: 'alibaba', model: 'qwen-image-3.0-pro' },
+    { provider: 'alibaba', model: 'wan2.7-image-pro' },
+  ],
+  pageImage: [
+    { provider: 'alibaba', model: 'wan2.7-image' },
+    { provider: 'alibaba', model: 'qwen-image-3.0-pro' },
+    { provider: 'alibaba', model: 'wan2.7-image-pro' },
+  ],
+  tts: [
+    { provider: 'alibaba', model: 'qwen-audio-3.0-tts-plus' },
+    { provider: 'gemini', model: 'gemini-2.5-flash-preview-tts' },
+  ],
+  stt: [
+    { provider: 'alibaba', model: 'qwen-audio-3.0-asr-flash' },
+    { provider: 'gemini', model: 'gemini-3.8-flash' },
+  ],
+};
 
 function RoutingTab({
   config,
@@ -1748,6 +1790,46 @@ function RoutingTab({
       onError(err instanceof Error ? err.message : 'Failed to save routing config');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const modelOptions = (provider: 'alibaba' | 'gemini', current?: string) =>
+    Array.from(
+      new Set(
+        [current, ...draft.allowedModels]
+          .filter((model): model is string => Boolean(model))
+          .filter((model) => (provider === 'gemini' ? model.startsWith('gemini-') : !model.startsWith('gemini-'))),
+      ),
+    );
+
+  const backupsFor = (slot: RouteSlot): RouteCandidate[] => draft.fallbacks?.[slot] ?? [];
+
+  const setBackups = (slot: RouteSlot, list: RouteCandidate[]) => {
+    setDraft((prev) => {
+      const fallbacks = { ...(prev.fallbacks ?? {}) };
+      if (list.length === 0) delete fallbacks[slot];
+      else fallbacks[slot] = list;
+      return { ...prev, fallbacks };
+    });
+  };
+
+  const addBackup = (slot: RouteSlot, primaryModel: string) => {
+    const existing = backupsFor(slot);
+    if (existing.length >= 3) return;
+    const used = new Set([primaryModel, ...existing.map((b) => b.model)]);
+    const preferred = BACKUP_PREFERENCES[slot].find(
+      (candidate) => draft.allowedModels.includes(candidate.model) && !used.has(candidate.model),
+    );
+    if (preferred) {
+      setBackups(slot, [...existing, { provider: preferred.provider, model: preferred.model }]);
+      return;
+    }
+    for (const provider of ['alibaba', 'gemini'] as const) {
+      const fresh = modelOptions(provider).find((model) => !used.has(model));
+      if (fresh) {
+        setBackups(slot, [...existing, { provider, model: fresh }]);
+        return;
+      }
     }
   };
 
@@ -1791,46 +1873,88 @@ function RoutingTab({
       </div>
 
       <div className="space-y-3">
-        {ROUTING_TASKS.map(({ providerKey, modelKey, label }) => {
+        {ROUTING_TASKS.map(({ providerKey, modelKey, slot, label }) => {
           const provider = draft[providerKey];
           const current = draft[modelKey];
-          const options = Array.from(
-            new Set(
-              [current, ...draft.allowedModels]
-                .filter(Boolean)
-                .filter((model) => provider === 'gemini' ? model.startsWith('gemini-') : !model.startsWith('gemini-')),
-            ),
-          );
+          const options = modelOptions(provider, current);
+          const backups = backupsFor(slot);
           return (
-            <div key={modelKey} className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 sm:grid-cols-[180px_140px_1fr] sm:items-center">
-              <label className="text-xs font-medium text-slate-700">{label}</label>
-              <select
-                value={provider}
-                onChange={(e) => {
-                  const nextProvider = e.target.value as 'alibaba' | 'gemini';
-                  setDraft((prev) => {
-                    const compatible = prev.allowedModels.filter((model) =>
-                      nextProvider === 'gemini' ? model.startsWith('gemini-') : !model.startsWith('gemini-'),
-                    );
-                    return {
-                      ...prev,
-                      [providerKey]: nextProvider,
-                      [modelKey]: compatible.includes(prev[modelKey]) ? prev[modelKey] : (compatible[0] ?? prev[modelKey]),
-                    };
-                  });
-                }}
-                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
-              >
-                <option value="gemini">Google Gemini</option>
-                <option value="alibaba">Alibaba</option>
-              </select>
-              <select
-                value={current}
-                onChange={(e) => setDraft((prev) => ({ ...prev, [modelKey]: e.target.value }))}
-                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
-              >
-                {options.map((model) => <option key={model} value={model}>{model}</option>)}
-              </select>
+            <div key={modelKey} className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[180px_140px_1fr] sm:items-center">
+                <label className="text-xs font-medium text-slate-700">{label}</label>
+                <select
+                  value={provider}
+                  onChange={(e) => {
+                    const nextProvider = e.target.value as 'alibaba' | 'gemini';
+                    setDraft((prev) => {
+                      const compatible = prev.allowedModels.filter((model) =>
+                        nextProvider === 'gemini' ? model.startsWith('gemini-') : !model.startsWith('gemini-'),
+                      );
+                      return {
+                        ...prev,
+                        [providerKey]: nextProvider,
+                        [modelKey]: compatible.includes(prev[modelKey]) ? prev[modelKey] : (compatible[0] ?? prev[modelKey]),
+                      };
+                    });
+                  }}
+                  className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="gemini">Google Gemini</option>
+                  <option value="alibaba">Alibaba</option>
+                </select>
+                <select
+                  value={current}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, [modelKey]: e.target.value }))}
+                  className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  {options.map((model) => <option key={model} value={model}>{model}</option>)}
+                </select>
+              </div>
+              <div className="space-y-2 sm:pl-[180px]">
+                {backups.map((backup, index) => (
+                  <div key={`${slot}-backup-${index}`} className="flex flex-wrap items-center gap-2">
+                    <span className="w-16 text-[11px] font-medium uppercase tracking-wide text-slate-400">Backup {index + 1}</span>
+                    <select
+                      value={backup.provider}
+                      onChange={(e) => {
+                        const nextProvider = e.target.value as 'alibaba' | 'gemini';
+                        const nextOptions = modelOptions(nextProvider, backup.model);
+                        const nextModel = nextOptions.includes(backup.model) ? backup.model : (nextOptions[0] ?? backup.model);
+                        setBackups(slot, backups.map((b, i) => (i === index ? { provider: nextProvider, model: nextModel } : b)));
+                      }}
+                      className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                    >
+                      <option value="gemini">Google Gemini</option>
+                      <option value="alibaba">Alibaba</option>
+                    </select>
+                    <select
+                      value={backup.model}
+                      onChange={(e) => setBackups(slot, backups.map((b, i) => (i === index ? { ...b, model: e.target.value } : b)))}
+                      className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                    >
+                      {modelOptions(backup.provider, backup.model).map((model) => <option key={model} value={model}>{model}</option>)}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setBackups(slot, backups.filter((_, i) => i !== index))}
+                      className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-600 hover:bg-slate-100"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={backups.length >= 3}
+                    onClick={() => addBackup(slot, current)}
+                    className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                  >
+                    + Add backup
+                  </button>
+                  <span className="text-[11px] text-slate-400">Used only when the primary route fails (up to 3).</span>
+                </div>
+              </div>
             </div>
           );
         })}
