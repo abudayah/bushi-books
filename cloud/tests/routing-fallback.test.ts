@@ -97,9 +97,17 @@ describe('server-side model fallback', () => {
 
     const res = await generate(handler, token, STORY_BODY);
     expect(res.statusCode).toBe(200);
-    const body = parse<{ model: string; quota: { books: { used: number; limit: number } } }>(res);
+    const body = parse<{
+      model: string;
+      quota: { books: { used: number; limit: number } };
+      routeAttempts?: Array<{ provider: string; model: string; outcome: string; status?: number }>;
+    }>(res);
     expect(body.model).toBe('qwen3.8-flash');
     expect(body.quota.books).toEqual({ used: 1, limit: 5 });
+    expect(body.routeAttempts?.map(({ provider, model, outcome, status }) => ({ provider, model, outcome, status }))).toEqual([
+      { provider: 'gemini', model: 'gemini-3.8-flash', outcome: 'error', status: 503 },
+      { provider: 'alibaba', model: 'qwen3.8-flash', outcome: 'ok', status: undefined },
+    ]);
     expect(calls).toEqual([
       { task: 'story', provider: 'gemini', model: 'gemini-3.8-flash' },
       { task: 'story', provider: 'alibaba', model: 'qwen3.8-flash' },
@@ -159,7 +167,9 @@ describe('routing.fallbacks admin validation', () => {
     const baseRouting = defaultServerConfig().routing;
     const put = (fallbacks: unknown) =>
       handler(makeEvent({ method: 'PUT', path: '/admin/config', admin: true, body: { routing: { ...baseRouting, fallbacks } } }));
-    return { handler, put };
+    const putRouting = (routing: unknown) =>
+      handler(makeEvent({ method: 'PUT', path: '/admin/config', admin: true, body: { routing } }));
+    return { handler, put, putRouting };
   }
 
   it('persists a valid fallback and returns it from the saved config', async () => {
@@ -178,11 +188,15 @@ describe('routing.fallbacks admin validation', () => {
 
     const wrongProviderPrefix = await put({ story: [{ provider: 'gemini', model: 'qwen3.8-flash' }] });
     expect(wrongProviderPrefix.statusCode).toBe(400);
-    expect(parse<{ error: { message: string } }>(wrongProviderPrefix).error.message).toMatch(/Gemini model/);
+    expect(parse<{ error: { message: string } }>(wrongProviderPrefix).error.message).toMatch(/not compatible/);
 
     const unknownSlot = await put({ video: [{ provider: 'alibaba', model: 'qwen3.8-flash' }] });
     expect(unknownSlot.statusCode).toBe(400);
     expect(parse<{ error: { message: string } }>(unknownSlot).error.message).toMatch(/Unknown routing\.fallbacks slot/);
+
+    const incompatibleCapability = await put({ story: [{ provider: 'alibaba', model: 'wan2.7-image' }] });
+    expect(incompatibleCapability.statusCode).toBe(400);
+    expect(parse<{ error: { message: string } }>(incompatibleCapability).error.message).toMatch(/not compatible/);
 
     const tooMany = await put({
       story: [
@@ -194,6 +208,15 @@ describe('routing.fallbacks admin validation', () => {
     });
     expect(tooMany.statusCode).toBe(400);
     expect(parse<{ error: { message: string } }>(tooMany).error.message).toMatch(/at most 3 backups/);
+  });
+
+  it('rejects a primary model that belongs to the provider but not the task capability', async () => {
+    const { putRouting } = adminSetup();
+    const base = defaultServerConfig().routing;
+    const invalid = { ...base, storyProvider: 'alibaba', storyModel: 'wan2.7-image' };
+    const res = await putRouting(invalid);
+    expect(res.statusCode).toBe(400);
+    expect(parse<{ error: { message: string } }>(res).error.message).toMatch(/not compatible/);
   });
 });
 
@@ -244,7 +267,7 @@ describe('normalizeServerConfig fallback pruning', () => {
     const gemini = new GeminiProviderClient(() => key);
     await expect(
       gemini.execute({ task: 'story', messages: [{ role: 'user', content: 'hi' }] }, defaultServerConfig().routing),
-    ).rejects.toThrow('Server Gemini provider key is not configured.');
+    ).rejects.toThrow('GEMINI_API_KEY is missing from the deployed Amplify function environment.');
 
     key = '  AIza-dynamic-key  ';
     expect(resolveProviderKey(() => key)).toBe('AIza-dynamic-key');

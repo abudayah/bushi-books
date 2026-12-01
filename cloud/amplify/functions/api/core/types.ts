@@ -191,6 +191,15 @@ export interface TeacherSkillLogRecord {
   createdAt: string;
 }
 
+export interface UsageRouteAttempt {
+  provider: AiProvider;
+  model: string;
+  outcome: 'ok' | 'error';
+  durationMs: number;
+  status?: number;
+  errorMessage?: string;
+}
+
 export interface UsageLogRecord {
   usageId: string;
   installationId: string;
@@ -204,6 +213,8 @@ export interface UsageLogRecord {
   outputTokens: number;
   cachedTokens: number;
   providerRequestId?: string;
+  /** Per-provider attempts used to complete or fail this logical generation. */
+  routeAttempts?: UsageRouteAttempt[];
   errorCode?: string;
   /** Redacted, user-safe provider failure detail for owner diagnostics. */
   errorMessage?: string;
