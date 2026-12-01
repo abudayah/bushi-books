@@ -114,7 +114,7 @@ export class HybridProviderClient implements ProviderClient {
     req: ProviderGenerateRequest,
     baseUrl: string,
   ): Promise<ProviderGenerateResult> {
-    const endpoint = `${baseUrl.replace(/\\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
+    const endpoint = `${baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
     const systemParts = (req.messages ?? [])
       .filter((m) => m.role === 'system' && m.content.trim())
       .map((m) => ({ text: m.content }));
@@ -230,7 +230,7 @@ export class HybridProviderClient implements ProviderClient {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${this.apiKey}`,
+        authorization: `Bearer ${this.alibabaApiKey}`,
       },
       body: JSON.stringify({
         model,
@@ -283,7 +283,7 @@ export class HybridProviderClient implements ProviderClient {
     req: ProviderGenerateRequest,
     baseUrl: string,
   ): Promise<ProviderGenerateResult> {
-    const endpoint = `${baseUrl.replace(/\\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
+    const endpoint = `${baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
@@ -334,7 +334,7 @@ export class HybridProviderClient implements ProviderClient {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${this.apiKey}`,
+        authorization: `Bearer ${this.alibabaApiKey}`,
       },
       body: JSON.stringify({
         model,
@@ -375,7 +375,7 @@ export class HybridProviderClient implements ProviderClient {
     if (comma < 0) throw new Error('Invalid microphone recording.');
     const mimeType = audioData.slice(5, comma).split(';')[0] || 'audio/webm';
     const data = audioData.slice(comma + 1);
-    const endpoint = `${baseUrl.replace(/\\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
+    const endpoint = `${baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
@@ -429,7 +429,7 @@ export class HybridProviderClient implements ProviderClient {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${this.apiKey}`,
+        authorization: `Bearer ${this.alibabaApiKey}`,
       },
       body: JSON.stringify({
         model,
