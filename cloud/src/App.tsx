@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Authenticator } from '@aws-amplify/ui-react';
+import { modelsForSlot } from '../amplify/functions/api/core/modelRegistry';
 import type {
   AgeBand,
   BookLanguage,
@@ -1793,14 +1794,10 @@ function RoutingTab({
     }
   };
 
-  const modelOptions = (provider: 'alibaba' | 'gemini', current?: string) =>
-    Array.from(
-      new Set(
-        [current, ...draft.allowedModels]
-          .filter((model): model is string => Boolean(model))
-          .filter((model) => (provider === 'gemini' ? model.startsWith('gemini-') : !model.startsWith('gemini-'))),
-      ),
-    );
+  const modelOptions = (provider: 'alibaba' | 'gemini', slot: RouteSlot, current?: string) => {
+    const compatible = modelsForSlot(provider, slot, draft.allowedModels);
+    return Array.from(new Set([current, ...compatible].filter((model): model is string => Boolean(model) && compatible.includes(model))));
+  };
 
   const backupsFor = (slot: RouteSlot): RouteCandidate[] => draft.fallbacks?.[slot] ?? [];
 
@@ -1825,7 +1822,7 @@ function RoutingTab({
       return;
     }
     for (const provider of ['alibaba', 'gemini'] as const) {
-      const fresh = modelOptions(provider).find((model) => !used.has(model));
+      const fresh = modelOptions(provider, slot).find((model) => !used.has(model));
       if (fresh) {
         setBackups(slot, [...existing, { provider, model: fresh }]);
         return;
@@ -1887,9 +1884,7 @@ function RoutingTab({
                   onChange={(e) => {
                     const nextProvider = e.target.value as 'alibaba' | 'gemini';
                     setDraft((prev) => {
-                      const compatible = prev.allowedModels.filter((model) =>
-                        nextProvider === 'gemini' ? model.startsWith('gemini-') : !model.startsWith('gemini-'),
-                      );
+                      const compatible = modelsForSlot(nextProvider, slot, prev.allowedModels);
                       return {
                         ...prev,
                         [providerKey]: nextProvider,
@@ -1918,7 +1913,7 @@ function RoutingTab({
                       value={backup.provider}
                       onChange={(e) => {
                         const nextProvider = e.target.value as 'alibaba' | 'gemini';
-                        const nextOptions = modelOptions(nextProvider, backup.model);
+                        const nextOptions = modelOptions(nextProvider, slot, backup.model);
                         const nextModel = nextOptions.includes(backup.model) ? backup.model : (nextOptions[0] ?? backup.model);
                         setBackups(slot, backups.map((b, i) => (i === index ? { provider: nextProvider, model: nextModel } : b)));
                       }}
@@ -1932,7 +1927,7 @@ function RoutingTab({
                       onChange={(e) => setBackups(slot, backups.map((b, i) => (i === index ? { ...b, model: e.target.value } : b)))}
                       className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
                     >
-                      {modelOptions(backup.provider, backup.model).map((model) => <option key={model} value={model}>{model}</option>)}
+                      {modelOptions(backup.provider, slot, backup.model).map((model) => <option key={model} value={model}>{model}</option>)}
                     </select>
                     <button
                       type="button"
