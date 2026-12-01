@@ -26,6 +26,7 @@ import type {
   InstallationRecord,
   ServerConfig,
   StoredTelemetryEvent,
+  FeedbackRecord,
   TeacherSkillLogRecord,
   UsageLogRecord,
   VerifiedReferenceEntry,
@@ -699,6 +700,56 @@ async function handleEvents(
   return json(200, { inserted, duplicates });
 }
 
+async function handleFeedback(
+  event: ApiEvent,
+  store: BushiStore,
+  installation: InstallationRecord,
+  now: () => Date,
+): Promise<ApiResult> {
+  const body = parseBody(event);
+  if (!body) return error(400, 'invalid_body', 'Request body must be a JSON object.');
+  if (body.type !== 'suggestion' && body.type !== 'issue') {
+    return error(400, 'invalid_type', 'Feedback type must be suggestion or issue.');
+  }
+  if (!isNonEmptyString(body.message) || body.message.trim().length > 2000) {
+    return error(400, 'invalid_message', 'Feedback message must be between 1 and 2000 characters.');
+  }
+  const screenshot = typeof body.screenshot === 'string' ? body.screenshot : undefined;
+  if (screenshot) {
+    if (screenshot.length > 450_000) return error(400, 'screenshot_too_large', 'Screenshot is too large.');
+    try {
+      const bytes = Buffer.from(screenshot, 'base64');
+      if (bytes.length > 320_000) return error(400, 'screenshot_too_large', 'Screenshot is too large.');
+    } catch {
+      return error(400, 'invalid_screenshot', 'Screenshot is invalid.');
+    }
+  }
+
+  const record: FeedbackRecord = {
+    feedbackId: generateId('fb'),
+    installationId: installation.installationId,
+    type: body.type,
+    message: redactText(body.message.trim().slice(0, 2000)),
+    screen: isNonEmptyString(body.screen) ? redactText(body.screen.trim().slice(0, 64)) : 'unknown',
+    ...(isNonEmptyString(body.bookId) ? { bookId: body.bookId.trim().slice(0, 128) } : {}),
+    ...(isNonEmptyString(body.bookTitle) ? { bookTitle: redactText(body.bookTitle.trim().slice(0, 200)) } : {}),
+    language: body.language === 'ar' ? 'ar' : 'en',
+    ...(isNonEmptyString(body.appVersion) ? { appVersion: body.appVersion.trim().slice(0, 32) } : {}),
+    ...(isNonEmptyString(body.os) ? { os: body.os.trim().slice(0, 32) } : {}),
+    ...(isNonEmptyString(body.theme) ? { theme: body.theme.trim().slice(0, 32) } : {}),
+    ...(isNonEmptyString(body.colorMode) ? { colorMode: body.colorMode.trim().slice(0, 16) } : {}),
+    ...(screenshot ? { screenshot } : {}),
+    createdAt: now().toISOString(),
+  };
+  await store.putFeedback(record);
+  return json(201, { feedbackId: record.feedbackId });
+}
+
+async function handleAdminFeedback(store: BushiStore): Promise<ApiResult> {
+  const feedback = await store.listFeedback(100);
+  return json(200, { feedback });
+}
+
 // --- Owner admin routes (Cognito JWT authorizer enforced by API Gateway) ---
 
 function checkAdminAuth(event: ApiEvent, adminEmails?: string[]): ApiResult | null {
@@ -1190,6 +1241,9 @@ async function handleAdminExport(store: BushiStore, now: () => Date): Promise<Ap
 async function dispatchAdmin(event: ApiEvent, method: string, path: string, store: BushiStore, defaultBookLimit: number, now: () => Date): Promise<ApiResult> {
   const segments = path.split('/').filter(Boolean); // ['admin', ...]
   const section = segments[1];
+  if (section === 'feedback' && segments.length === 2) {
+    return method === 'GET' ? handleAdminFeedback(store) : error(405, 'method_not_allowed', 'Use GET /admin/feedback.');
+  }
   if (section === 'summary' && segments.length === 2) {
     return method === 'GET' ? handleAdminSummary(store, now) : error(405, 'method_not_allowed', 'Use GET /admin/summary.');
   }
@@ -1273,6 +1327,9 @@ export function createHandler(deps: HandlerDeps): (event: ApiEvent) => Promise<A
       }
       if (path === '/events') {
         return method === 'POST' ? handleEvents(event, store, installation, group, now) : error(405, 'method_not_allowed', 'Use POST /events.');
+      }
+      if (path === '/feedback') {
+        return method === 'POST' ? handleFeedback(event, store, installation, now) : error(405, 'method_not_allowed', 'Use POST /feedback.');
       }
       return error(404, 'not_found', 'Unknown route.');
     } catch (err) {
