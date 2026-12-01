@@ -1705,8 +1705,8 @@ function UsageTab({
 /* -------------------------------------------------------------------------- */
 
 const ROUTING_TASKS: Array<{
-  providerKey: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels' | `${string}Model`>;
-  modelKey: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels' | `${string}Provider`>;
+  providerKey: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels' | 'fallbacks' | `${string}Model`>;
+  modelKey: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels' | 'fallbacks' | `${string}Provider`>;
   label: string;
 }> = [
   { providerKey: 'outlineProvider', modelKey: 'outlineModel', label: 'Outline / Story Bible' },
