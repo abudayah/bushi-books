@@ -1,8 +1,8 @@
 import { build } from 'esbuild';
 
-const apiUrl = process.env.BUSHI_CLOUD_URL?.trim().replace(/\\/+$/, '');
+const apiUrl = process.env.BUSHI_CLOUD_URL?.trim().replace(/\/+$/, '');
 
-if (process.env.CI && (!apiUrl || !/^https:\\/\\//i.test(apiUrl))) {
+if (process.env.CI && (!apiUrl || !/^https:\/\//i.test(apiUrl))) {
   throw new Error(
     'BUSHI_CLOUD_URL must be set to the deployed HTTPS Bushi Books API URL when building in CI.',
   );
