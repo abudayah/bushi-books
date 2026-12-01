@@ -32,7 +32,7 @@ import {
   updateInstallation,
 } from './api';
 
-type TabId = 'groups' | 'usage' | 'routing' | 'skills';
+type TabId = 'groups' | 'usage' | 'routing' | 'skills' | 'feedback';
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'groups', label: 'Activation Groups & Devices' },
@@ -1704,17 +1704,18 @@ function UsageTab({
 /* Tab 3: Models & Routing                                                    */
 /* -------------------------------------------------------------------------- */
 
-const ROUTING_MODEL_FIELDS: Array<{
-  key: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'allowedModels'>;
+const ROUTING_TASKS: Array<{
+  providerKey: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels' | `${string}Model`>;
+  modelKey: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels' | `${string}Provider`>;
   label: string;
 }> = [
-  { key: 'outlineModel', label: 'Outline Model' },
-  { key: 'storyModel', label: 'Story Model' },
-  { key: 'coverModel', label: 'Cover Image Model' },
-  { key: 'pageImageModel', label: 'Page Image Model' },
-  { key: 'ttsModel', label: 'TTS Model' },
-  { key: 'sttModel', label: 'Voice Transcription (STT) Model' },
-  { key: 'skillCompileModel', label: 'Skill Compile Model' },
+  { providerKey: 'outlineProvider', modelKey: 'outlineModel', label: 'Outline / Story Bible' },
+  { providerKey: 'storyProvider', modelKey: 'storyModel', label: 'Story Writing' },
+  { providerKey: 'coverProvider', modelKey: 'coverModel', label: 'Cover Image' },
+  { providerKey: 'pageImageProvider', modelKey: 'pageImageModel', label: 'Page Illustrations' },
+  { providerKey: 'ttsProvider', modelKey: 'ttsModel', label: 'Read Aloud (TTS)' },
+  { providerKey: 'sttProvider', modelKey: 'sttModel', label: 'Tell Bushi (STT)' },
+  { providerKey: 'skillCompileProvider', modelKey: 'skillCompileModel', label: 'Skill Compile / Explain' },
 ];
 
 function RoutingTab({
@@ -1762,44 +1763,73 @@ function RoutingTab({
         </p>
       </div>
 
-      <div>
-        <label className="block text-xs font-medium text-slate-700">
-          Alibaba Base URL
-        </label>
-        <input
-          type="url"
-          required
-          value={draft.alibabaBaseUrl}
-          onChange={(e) =>
-            setDraft((prev) => ({ ...prev, alibabaBaseUrl: e.target.value }))
-          }
-          className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-        />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label className="block text-xs font-medium text-slate-700">Alibaba Base URL</label>
+          <input
+            type="url"
+            required
+            value={draft.alibabaBaseUrl}
+            onChange={(e) => setDraft((prev) => ({ ...prev, alibabaBaseUrl: e.target.value }))}
+            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-700">Google Gemini Base URL</label>
+          <input
+            type="url"
+            required
+            value={draft.geminiBaseUrl}
+            onChange={(e) => setDraft((prev) => ({ ...prev, geminiBaseUrl: e.target.value }))}
+            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+          />
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {ROUTING_MODEL_FIELDS.map(({ key, label }) => {
-          const current = draft[key];
+      <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+        <strong>Provider keys:</strong> API keys stay server-side in Amplify secrets. This page controls routing and models, but never stores provider secrets in DynamoDB or sends them to the Electron client.
+      </div>
+
+      <div className="space-y-3">
+        {ROUTING_TASKS.map(({ providerKey, modelKey, label }) => {
+          const provider = draft[providerKey];
+          const current = draft[modelKey];
           const options = Array.from(
-            new Set([current, ...draft.allowedModels].filter(Boolean)),
+            new Set(
+              [current, ...draft.allowedModels]
+                .filter(Boolean)
+                .filter((model) => provider === 'gemini' ? model.startsWith('gemini-') : !model.startsWith('gemini-')),
+            ),
           );
           return (
-            <div key={key}>
-              <label className="block text-xs font-medium text-slate-700">
-                {label}
-              </label>
+            <div key={modelKey} className="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 sm:grid-cols-[180px_140px_1fr] sm:items-center">
+              <label className="text-xs font-medium text-slate-700">{label}</label>
+              <select
+                value={provider}
+                onChange={(e) => {
+                  const nextProvider = e.target.value as 'alibaba' | 'gemini';
+                  setDraft((prev) => {
+                    const compatible = prev.allowedModels.filter((model) =>
+                      nextProvider === 'gemini' ? model.startsWith('gemini-') : !model.startsWith('gemini-'),
+                    );
+                    return {
+                      ...prev,
+                      [providerKey]: nextProvider,
+                      [modelKey]: compatible.includes(prev[modelKey]) ? prev[modelKey] : (compatible[0] ?? prev[modelKey]),
+                    };
+                  });
+                }}
+                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="gemini">Google Gemini</option>
+                <option value="alibaba">Alibaba</option>
+              </select>
               <select
                 value={current}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, [key]: e.target.value }))
-                }
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                onChange={(e) => setDraft((prev) => ({ ...prev, [modelKey]: e.target.value }))}
+                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                {options.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
-                  </option>
-                ))}
+                {options.map((model) => <option key={model} value={model}>{model}</option>)}
               </select>
             </div>
           );

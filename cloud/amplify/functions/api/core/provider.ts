@@ -1,5 +1,5 @@
 import { redactText } from './crypto';
-import type { AiTaskType, ModelRoutingConfig } from './types';
+import type { AiProvider, AiTaskType, ModelRoutingConfig } from './types';
 
 export interface ProviderChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -75,6 +75,160 @@ function dashscopeRoot(baseUrl: string): string {
     .replace(/\/+$/, '')
     .replace(/\/compatible-mode\/v1$/, '')
     .replace(/\/v1$/, '');
+}
+
+export class GeminiProviderClient implements ProviderClient {
+  private readonly apiKey: string;
+
+  constructor(apiKey: string) {
+    this.apiKey = apiKey;
+  }
+
+  async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig): Promise<ProviderGenerateResult> {
+    if (!this.apiKey) throw new Error('Server Gemini provider key is not configured.');
+    const model = resolveModelForTask(req.task, routing);
+    const provider = providerForTask(req.task, routing);
+    if (provider !== 'gemini') throw new Error(`Task "${req.task}" is configured for ${provider}, not Gemini.`);
+
+    if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain' || req.task === 'safety') {
+      return this.callChat(model, req, routing.geminiBaseUrl);
+    }
+    if (req.task === 'tts') return this.callTts(model, req, routing.geminiBaseUrl);
+    if (req.task === 'stt') return this.callStt(model, req, routing.geminiBaseUrl);
+    throw new Error(`Gemini does not support AI task: ${req.task}`);
+  }
+
+  private async callChat(model: string, req: ProviderGenerateRequest, baseUrl: string): Promise<ProviderGenerateResult> {
+    const endpoint = `${baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
+    const messages = req.messages ?? [];
+    const systemParts = messages.filter((m) => m.role === 'system' && m.content.trim()).map((m) => ({ text: m.content }));
+    const contents = messages.filter((m) => m.role !== 'system').map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content }],
+    }));
+    const generationConfig: Record<string, unknown> = {
+      temperature: req.temperature ?? 0.8,
+      maxOutputTokens: Math.min(16384, req.maxTokens ?? 4096),
+      ...(req.jsonMode ? { responseMimeType: 'application/json' } : {}),
+    };
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': this.apiKey },
+      body: JSON.stringify({
+        ...(systemParts.length ? { systemInstruction: { parts: systemParts } } : {}),
+        contents,
+        generationConfig,
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number; thoughtsTokenCount?: number };
+      error?: { message?: string };
+    };
+    if (!res.ok || data.error?.message) {
+      throw new Error(redactText(data.error?.message || `Gemini chat error (${res.status})`));
+    }
+    const text = (data.candidates?.[0]?.content?.parts ?? [])
+      .filter((p) => !p.thought && typeof p.text === 'string')
+      .map((p) => p.text ?? '')
+      .join('');
+    return {
+      model,
+      inputTokens: Math.max(0, Number(data.usageMetadata?.promptTokenCount ?? 0)),
+      outputTokens: Math.max(0, Number(data.usageMetadata?.candidatesTokenCount ?? 0) + Number(data.usageMetadata?.thoughtsTokenCount ?? 0)),
+      cachedTokens: Math.max(0, Number(data.usageMetadata?.cachedContentTokenCount ?? 0)),
+      text,
+    };
+  }
+
+  private async callTts(model: string, req: ProviderGenerateRequest, baseUrl: string): Promise<ProviderGenerateResult> {
+    const endpoint = `${baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': this.apiKey },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: req.text ?? '' }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: req.voice || 'Sulafat' } } },
+        },
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string }; inline_data?: { mime_type?: string; data?: string } }[] } }[];
+      error?: { message?: string };
+    };
+    if (!res.ok || data.error?.message) {
+      throw new Error(redactText(data.error?.message || `Gemini TTS error (${res.status})`));
+    }
+    const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data || p.inline_data?.data);
+    const inline = part?.inlineData ?? part?.inline_data;
+    if (!inline?.data) throw new Error('Gemini TTS returned no audio.');
+    return { model, inputTokens: 0, outputTokens: 0, cachedTokens: 0, audioBase64: inline.data, mimeType: (inline as { mimeType?: string; mime_type?: string }).mimeType ?? (inline as { mime_type?: string }).mime_type };
+  }
+
+  private async callStt(model: string, req: ProviderGenerateRequest, baseUrl: string): Promise<ProviderGenerateResult> {
+    const audioData = req.audioData ?? '';
+    if (!audioData.startsWith('data:audio/') || audioData.length > MAX_AUDIO_DATA_URL_LENGTH) {
+      throw new Error('A supported microphone recording is required.');
+    }
+    const match = /^data:(audio\/(?:webm|ogg|mp4)(?:;codecs=[a-z0-9.-]+)?);base64,([a-z0-9+/]+={0,2})$/i.exec(audioData);
+    if (!match) throw new Error('This microphone recording format is not supported.');
+    const endpoint = `${baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
+    const prompt = req.language === 'ar'
+      ? 'Transcribe this child’s spoken story idea accurately in Arabic. Return ONLY the clean spoken transcript as plain text with no labels or commentary.'
+      : 'Transcribe this child’s spoken story idea accurately in English, preserving Arabic names or words naturally if spoken. Return ONLY the clean spoken transcript as plain text with no labels or commentary.';
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': this.apiKey },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: match[1].split(';')[0], data: match[2] } }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 512 },
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+      error?: { message?: string };
+    };
+    if (!res.ok || data.error?.message) {
+      throw new Error(redactText(data.error?.message || `Gemini STT error (${res.status})`));
+    }
+    const text = (data.candidates?.[0]?.content?.parts ?? [])
+      .filter((p) => !p.thought && typeof p.text === 'string')
+      .map((p) => p.text ?? '')
+      .join(' ')
+      .replace(/^["'“”«»]+|["'“”«»]+$/g, '')
+      .trim()
+      .slice(0, 400);
+    if (!text) throw new Error('I couldn’t hear any words. Please try again or type your idea.');
+    return { model, inputTokens: 0, outputTokens: 0, cachedTokens: 0, text };
+  }
+}
+
+export function providerForTask(task: AiTaskType, routing: ModelRoutingConfig): AiProvider {
+  const map: Record<AiTaskType, AiProvider> = {
+    outline: routing.outlineProvider,
+    story: routing.storyProvider,
+    cover: routing.coverProvider,
+    page_image: routing.pageImageProvider,
+    tts: routing.ttsProvider,
+    stt: routing.sttProvider,
+    skill_compile: routing.skillCompileProvider,
+    explain: routing.skillCompileProvider,
+    safety: routing.outlineProvider,
+  };
+  return map[task];
+}
+
+export class RoutedProviderClient implements ProviderClient {
+  constructor(
+    private readonly alibaba: ProviderClient,
+    private readonly gemini: ProviderClient,
+  ) {}
+
+  async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig): Promise<ProviderGenerateResult> {
+    return (providerForTask(req.task, routing) === 'gemini' ? this.gemini : this.alibaba).execute(req, routing);
+  }
 }
 
 export class AlibabaProviderClient implements ProviderClient {

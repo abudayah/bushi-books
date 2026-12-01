@@ -10,7 +10,7 @@ import {
   utcDateKey,
 } from './core/crypto';
 import { defaultServerConfig } from './core/defaults';
-import { AlibabaProviderClient, resolveModelForTask } from './core/provider';
+import { AlibabaProviderClient, GeminiProviderClient, RoutedProviderClient, resolveModelForTask } from './core/provider';
 import type { ProviderClient, ProviderGenerateRequest } from './core/provider';
 import { compileCustomSkill } from './core/skillsCompiler';
 import { DynamoBushiStore } from './core/store';
@@ -1096,7 +1096,8 @@ async function handleAdminUpdateInstallation(event: ApiEvent, store: BushiStore,
 function validateRouting(value: unknown): string | null {
   if (!isRecord(value)) return 'routing must be an object.';
   const modelFields = ['outlineModel', 'storyModel', 'coverModel', 'pageImageModel', 'ttsModel', 'sttModel', 'skillCompileModel'];
-  for (const field of ['alibabaBaseUrl', ...modelFields]) {
+  const providerFields = ['outlineProvider', 'storyProvider', 'coverProvider', 'pageImageProvider', 'ttsProvider', 'sttProvider', 'skillCompileProvider'];
+  for (const field of ['alibabaBaseUrl', 'geminiBaseUrl', ...modelFields]) {
     if (!isNonEmptyString(value[field])) return `routing.${field} must be a non-empty string.`;
   }
   let parsedUrl: URL;
@@ -1107,6 +1108,20 @@ function validateRouting(value: unknown): string | null {
   }
   if (parsedUrl.protocol !== 'https:') {
     return 'routing.alibabaBaseUrl must use the https:// protocol.';
+  }
+  let geminiUrl: URL;
+  try {
+    geminiUrl = new URL((value.geminiBaseUrl as string).trim());
+  } catch {
+    return 'routing.geminiBaseUrl must be a valid https:// URL.';
+  }
+  if (geminiUrl.protocol !== 'https:') {
+    return 'routing.geminiBaseUrl must use the https:// protocol.';
+  }
+  for (const field of providerFields) {
+    if (value[field] !== 'alibaba' && value[field] !== 'gemini') {
+      return `routing.${field} must be alibaba or gemini.`;
+    }
   }
   if (!Array.isArray(value.allowedModels) || value.allowedModels.length === 0 || !value.allowedModels.every(isNonEmptyString)) {
     return 'routing.allowedModels must be a non-empty array of strings.';
@@ -1348,7 +1363,10 @@ function getRuntimeHandler(): (event: ApiEvent) => Promise<ApiResult> {
     const tableName = process.env.TABLE_NAME ?? 'bushi-books';
     const alibabaBaseUrl = process.env.ALIBABA_BASE_URL || defaultServerConfig().routing.alibabaBaseUrl;
     const store = new DynamoBushiStore(tableName, alibabaBaseUrl);
-    const provider = new AlibabaProviderClient(process.env.ALIBABA_API_KEY ?? '');
+    const provider = new RoutedProviderClient(
+      new AlibabaProviderClient(process.env.ALIBABA_API_KEY ?? ''),
+      new GeminiProviderClient(process.env.GEMINI_API_KEY ?? ''),
+    );
     runtimeHandler = createHandler({ store, provider });
   }
   return runtimeHandler;
