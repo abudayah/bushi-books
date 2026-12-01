@@ -65,6 +65,7 @@ const SECRET_PATTERNS = [
   /BUSHI-[A-Za-z0-9-]+/gi,
   /Bearer\s+[a-zA-Z0-9._~+/-]+/gi,
   /AIza[0-9A-Za-z_-]{20,}/g,
+  /AQ\.[0-9A-Za-z_-]{20,}/g,
 ];
 
 export function redactText(input: string): string {

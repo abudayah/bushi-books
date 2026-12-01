@@ -699,7 +699,7 @@ export class BookGenerator {
       } else {
         this.emit(job, 'outline', 'Dreaming up the story and its characters…', 4, null, book);
         const outline = await runWithFallback(
-          routes.outline,
+          cloud?.isActivated() ? routes.outline.slice(0, 1) : routes.outline,
           async (model) => {
             job.activeModel = model;
             const started = Date.now();
@@ -804,7 +804,7 @@ export class BookGenerator {
         this.emit(job, 'story', `Writing pages ${start + 1}–${start + slice.length}…`, percent, null, book);
 
         const story = await runWithFallback(
-          routes.story,
+          cloud?.isActivated() ? routes.story.slice(0, 1) : routes.story,
           async (model) => {
             job.activeModel = model;
             const started = Date.now();
@@ -1321,7 +1321,7 @@ export class BookGenerator {
 
       const attemptPaint = async (promptToDraw: string) =>
         runWithFallback(
-          models,
+          this.deps.cloud?.isActivated() ? models.slice(0, 1) : models,
           async (model) => {
             job.activeModel = model;
             const started = Date.now();
