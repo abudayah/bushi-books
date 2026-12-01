@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const INSTALLER_EXTENSIONS = ['.dmg', '.zip', '.exe'];
+export const INSTALLER_EXTENSIONS = ['.dmg', '.zip', '.exe', '.deb', '.appimage'];
 
 export function findInstallers(directory) {
   return readdirSync(directory)

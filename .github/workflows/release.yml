@@ -145,6 +145,14 @@ jobs:
             attestation_subjects: |
               release/*.exe
               release/SHA256SUMS-windows.txt
+          - platform: chromeos
+            os: ubuntu-latest
+            script: package:chromeos
+            required_assets: 'deb AppImage'
+            attestation_subjects: |
+              release/*.deb
+              release/*.AppImage
+              release/SHA256SUMS-chromeos.txt
     permissions:
       contents: read
       id-token: write
@@ -241,6 +249,8 @@ jobs:
             release/*.dmg
             release/*.zip
             release/*.exe
+            release/*.deb
+            release/*.AppImage
             release/*.blockmap
             release/latest*.yml
             release/SHA256SUMS-*.txt
@@ -307,7 +317,7 @@ jobs:
           mismatch=0
           while IFS= read -r name; do
             case "$name" in
-              *.dmg|*.zip|*.exe)
+              *.dmg|*.zip|*.exe|*.deb|*.AppImage)
                 if [[ "$name" != *"$RELEASE_VERSION"* ]]; then
                   echo "::error::Installer $name does not contain the release version $RELEASE_VERSION."
                   mismatch=1
@@ -320,8 +330,8 @@ jobs:
             exit 1
           fi
 
-      - name: Generate combined checksums and require both platforms
-        run: node scripts/release/generate-checksums.mjs --dir release --output release/SHA256SUMS.txt --require "dmg zip exe"
+      - name: Generate combined checksums and require all platforms
+        run: node scripts/release/generate-checksums.mjs --dir release --output release/SHA256SUMS.txt --require "dmg zip exe deb AppImage"
 
       - name: Attest combined checksum manifest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
