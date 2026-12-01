@@ -473,16 +473,6 @@ export class DynamoBushiStore implements BushiStore {
     return (res.Items ?? []) as FeedbackRecord[];
   }
 
-  private feedback: FeedbackRecord[] = [];
-
-  async putFeedback(record: FeedbackRecord): Promise<void> {
-    this.feedback.unshift({ ...record });
-  }
-
-  async listFeedback(limit = 100): Promise<FeedbackRecord[]> {
-    return this.feedback.slice(0, limit);
-  }
-
   async putTeacherSkillLog(record: TeacherSkillLogRecord): Promise<void> {
     await this.doc.send(
       new PutCommand({
@@ -523,6 +513,7 @@ export class InMemoryBushiStore implements BushiStore {
   private usage: UsageLogRecord[] = [];
   private events = new Map<string, StoredTelemetryEvent>();
   private skillLogs: TeacherSkillLogRecord[] = [];
+  private feedback: FeedbackRecord[] = [];
 
   constructor(initialConfig?: ServerConfig) {
     this.config = normalizeServerConfig(initialConfig ?? defaultServerConfig());
@@ -709,6 +700,16 @@ export class InMemoryBushiStore implements BushiStore {
     return [...this.events.values()]
       .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))
       .slice(0, limit);
+  }
+
+  private feedback: FeedbackRecord[] = [];
+
+  async putFeedback(record: FeedbackRecord): Promise<void> {
+    this.feedback.unshift({ ...record });
+  }
+
+  async listFeedback(limit = 100): Promise<FeedbackRecord[]> {
+    return this.feedback.slice(0, limit);
   }
 
   async putTeacherSkillLog(record: TeacherSkillLogRecord): Promise<void> {
