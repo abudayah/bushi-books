@@ -26,6 +26,8 @@ function pageRequestKey(page: BookPage, options: ReadAloudOptions): string {
 
 export function useReadAloud(book: Book | null, options: ReadAloudOptions) {
   const { aiEnabled, voice, speed, onPageStart } = options;
+  const onPageStartRef = useRef(onPageStart);
+  onPageStartRef.current = onPageStart;
   const [status, setStatus] = useState<ReadAloudStatus>('idle');
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const requestIdRef = useRef(0);
@@ -170,20 +172,27 @@ export function useReadAloud(book: Book | null, options: ReadAloudOptions) {
           ensurePrefetch(position);
           const item = ordered[position];
 
+          let pageStartNotified = false;
+          const notifyPageStart = () => {
+            if (pageStartNotified) return;
+            pageStartNotified = true;
+            onPageStartRef.current?.(item.page);
+          };
+
           if (useAiVoice) {
             setStatus('loading');
             const result = await pending.get(item.page.index);
             if (requestIdRef.current !== reqId) return;
 
             if (result?.ok && result.audioUrl) {
-              onPageStart?.(item.page);
+              notifyPageStart();
               const played = await playAudioUrl(result.audioUrl, reqId);
               if (requestIdRef.current !== reqId) return;
               if (played) continue;
             }
           }
 
-          onPageStart?.(item.page);
+          notifyPageStart();
           await speakWithSystem(item.text, book.language, speed, reqId);
           if (requestIdRef.current !== reqId) return;
         }
@@ -191,7 +200,7 @@ export function useReadAloud(book: Book | null, options: ReadAloudOptions) {
         if (requestIdRef.current === reqId) setStatus('idle');
       })();
     },
-    [book, aiEnabled, onPageStart, speed, playAudioUrl, speakWithSystem, status, stop, synthesizePage],
+    [book, aiEnabled, speed, playAudioUrl, speakWithSystem, status, stop, synthesizePage],
   );
 
   return { status, stop, togglePages };
