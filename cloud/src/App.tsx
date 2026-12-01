@@ -23,6 +23,7 @@ import {
   createActivationCode,
   fetchAdminConfig,
   fetchAdminExport,
+  fetchAdminFeedback,
   fetchAdminSummary,
   rotateActivationGroupCode,
   updateActivationCode,
@@ -38,6 +39,7 @@ const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'usage', label: 'Usage, Tokens & Skill Logs' },
   { id: 'routing', label: 'Models & Routing' },
   { id: 'skills', label: 'Built-in Skills & Kitab/Sunnah Pack' },
+  { id: 'feedback', label: 'Feedback' },
 ];
 
 const SKILL_SCOPES: SkillScope[] = ['outline', 'story', 'cover'];
@@ -207,6 +209,7 @@ function AdminDashboard({
                 onNotice={showNotice}
               />
             )}
+            {activeTab === 'feedback' && <FeedbackTab onError={setError} />}
             {activeTab === 'skills' && config && (
               <SkillsAndPackTab
                 config={config}
@@ -219,6 +222,61 @@ function AdminDashboard({
         )}
       </main>
     </div>
+  );
+}
+
+function FeedbackTab({ onError }: { onError: (msg: string | null) => void }) {
+  const [feedback, setFeedback] = useState<import('../amplify/functions/api/core/types').FeedbackRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    void fetchAdminFeedback()
+      .then((result) => setFeedback(result.feedback))
+      .catch((err) => onError(err instanceof Error ? err.message : 'Failed to load feedback'))
+      .finally(() => setLoading(false));
+  }, [onError]);
+
+  if (loading) {
+    return <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Loading feedback…</div>;
+  }
+
+  if (feedback.length === 0) {
+    return <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">No feedback yet.</div>;
+  }
+
+  return (
+    <section className="space-y-3">
+      {feedback.map((item) => (
+        <article key={item.feedbackId} className="rounded-lg border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className={`rounded-full px-2 py-1 text-[11px] font-bold ${item.type === 'issue' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>
+                {item.type === 'issue' ? 'Issue' : 'Suggestion'}
+              </span>
+              <span className="text-xs font-medium text-slate-500">{item.screen}</span>
+            </div>
+            <time className="text-xs text-slate-400">{formatDateTime(item.createdAt)}</time>
+          </div>
+          <p className="mt-3 whitespace-pre-wrap text-sm text-slate-800">{item.message}</p>
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500">
+            <span>{item.appVersion || 'Unknown version'}</span>
+            <span>{item.os || 'Unknown OS'}</span>
+            <span>{item.language.toUpperCase()}</span>
+            {item.bookId ? <span>Book: {item.bookId}</span> : null}
+          </div>
+          {item.screenshot ? (
+            <details className="mt-3">
+              <summary className="cursor-pointer text-xs font-semibold text-indigo-600">View screenshot</summary>
+              <img
+                src={`data:image/jpeg;base64,${item.screenshot}`}
+                alt="Feedback screenshot"
+                className="mt-2 max-h-[520px] max-w-full rounded border border-slate-200 object-contain"
+              />
+            </details>
+          ) : null}
+        </article>
+      ))}
+    </section>
   );
 }
 
