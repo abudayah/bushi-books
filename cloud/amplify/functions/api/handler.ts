@@ -1169,6 +1169,12 @@ function validateRouting(value: unknown): string | null {
       return `routing.${modelField} (\"${model}\") is not compatible with ${provider} ${slot} capability.`;
     }
   }
+  if (value.geminiThinkingBudget !== undefined) {
+    const budget = value.geminiThinkingBudget;
+    if (typeof budget !== 'number' || !Number.isInteger(budget) || budget < -1 || budget > 24576) {
+      return 'routing.geminiThinkingBudget must be an integer between -1 and 24576.';
+    }
+  }
   if (value.fallbacks !== undefined) {
     if (!isRecord(value.fallbacks)) return 'routing.fallbacks must be an object.';
     const slots = ['outline', 'story', 'cover', 'pageImage', 'tts', 'stt', 'skillCompile'];

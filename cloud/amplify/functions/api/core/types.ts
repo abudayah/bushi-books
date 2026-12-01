@@ -131,6 +131,11 @@ export interface ModelRoutingConfig {
   skillCompileModel: string;
   allowedModels: string[];
   /**
+   * Thinking token budget for non-Pro Gemini chat models (`0` disables thinking for fastest
+   * response; `-1` uses Gemini dynamic default; `1..24576` sets an explicit budget).
+   */
+  geminiThinkingBudget?: number;
+  /**
    * Ordered backup candidates tried after the primary route for a slot fails.
    * The primary route is still the single `*Provider`/`*Model` pair above; these are
    * only consulted when that primary call errors in a retryable way.

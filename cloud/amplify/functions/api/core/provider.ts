@@ -382,7 +382,7 @@ export class GeminiProviderClient implements ProviderClient {
     if (!routing.allowedModels.includes(model)) throw new ProviderError(`Model "${model}" is not in the server allowlist.`, 0, false);
 
     if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain' || req.task === 'safety') {
-      return this.callChat(model, req, routing.geminiBaseUrl, apiKey);
+      return this.callChat(model, req, routing.geminiBaseUrl, apiKey, routing.geminiThinkingBudget);
     }
     if (req.task === 'cover' || req.task === 'page_image') return this.callImage(model, req, routing.geminiBaseUrl, apiKey);
     if (req.task === 'tts') return this.callTts(model, req, routing.geminiBaseUrl, apiKey);
@@ -390,7 +390,13 @@ export class GeminiProviderClient implements ProviderClient {
     throw new ProviderError(`Gemini does not support AI task: ${req.task}`, 0, false);
   }
 
-  private async callChat(model: string, req: ProviderGenerateRequest, baseUrl: string, apiKey: string): Promise<ProviderGenerateResult> {
+  private async callChat(
+    model: string,
+    req: ProviderGenerateRequest,
+    baseUrl: string,
+    apiKey: string,
+    geminiThinkingBudget?: number,
+  ): Promise<ProviderGenerateResult> {
     const endpoint = `${baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
     const messages = req.messages ?? [];
     const systemParts = messages.filter((m) => m.role === 'system' && m.content.trim()).map((m) => ({ text: m.content }));
@@ -398,12 +404,13 @@ export class GeminiProviderClient implements ProviderClient {
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.content }],
     }));
+    const budget = geminiThinkingBudget ?? 0;
     const generationConfig: Record<string, unknown> = {
       temperature: req.temperature ?? 0.8,
       maxOutputTokens: Math.min(16384, req.maxTokens ?? 4096),
       ...(req.jsonMode ? { responseMimeType: 'application/json' } : {}),
-      // Disable thinking on non-Pro Gemini models so story/outline calls stay well under API Gateway's 30s limit.
-      ...(!model.toLowerCase().includes('-pro') ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+      // Disable or cap thinking on non-Pro Gemini models unless set to -1 (dynamic).
+      ...(!model.toLowerCase().includes('-pro') && budget >= 0 ? { thinkingConfig: { thinkingBudget: budget } } : {}),
     };
     const res = await fetch(endpoint, {
       method: 'POST',

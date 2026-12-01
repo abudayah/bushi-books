@@ -1722,8 +1722,8 @@ function UsageTab({
 /* -------------------------------------------------------------------------- */
 
 const ROUTING_TASKS: Array<{
-  providerKey: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels' | 'fallbacks' | `${string}Model`>;
-  modelKey: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels' | 'fallbacks' | `${string}Provider`>;
+  providerKey: Extract<keyof ModelRoutingConfig, `${string}Provider`>;
+  modelKey: Extract<keyof ModelRoutingConfig, `${string}Model`>;
   slot: RouteSlot;
   label: string;
 }> = [
@@ -1792,6 +1792,7 @@ function RoutingTab({
 }) {
   const [draft, setDraft] = useState<ModelRoutingConfig>(config.routing);
   const [saving, setSaving] = useState(false);
+  const [newModel, setNewModel] = useState('');
   const [testingKey, setTestingKey] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, RoutingTestResult>>({});
 
@@ -1948,6 +1949,83 @@ function RoutingTab({
 
       <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
         <strong>Provider keys:</strong> API keys stay server-side in Amplify secrets. This page controls routing and models, but never stores provider secrets in DynamoDB or sends them to the Electron client.
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 rounded-md border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+        <div>
+          <label className="block text-xs font-medium text-slate-700">Gemini Thinking Budget (non-Pro)</label>
+          <select
+            value={draft.geminiThinkingBudget ?? 0}
+            onChange={(e) => setDraft((prev) => ({ ...prev, geminiThinkingBudget: Number(e.target.value) }))}
+            className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value={0}>0 — Off (fastest, avoids 30s timeout)</option>
+            <option value={1024}>1024 — Light thinking</option>
+            <option value={4096}>4096 — Balanced thinking</option>
+            <option value={-1}>-1 — Dynamic (Gemini default)</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-700">Add Model to Allowlist</label>
+          <div className="mt-1 flex gap-2">
+            <input
+              type="text"
+              placeholder="e.g. gemini-3.5-flash or wan2.8-image"
+              value={newModel}
+              onChange={(e) => setNewModel(e.target.value)}
+              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const trimmed = newModel.trim();
+                if (!trimmed) return;
+                setDraft((prev) => ({
+                  ...prev,
+                  allowedModels: prev.allowedModels.includes(trimmed)
+                    ? prev.allowedModels
+                    : [...prev.allowedModels, trimmed],
+                }));
+                setNewModel('');
+              }}
+              className="shrink-0 rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+            >
+              + Add
+            </button>
+          </div>
+        </div>
+        <div className="sm:col-span-2">
+          <div className="flex flex-wrap gap-1.5">
+            {draft.allowedModels.map((model) => {
+              const inUse =
+                ROUTING_TASKS.some(({ modelKey }) => draft[modelKey] === model) ||
+                Object.values(draft.fallbacks ?? {}).some((list) => list?.some((b) => b.model === model));
+              return (
+                <span
+                  key={model}
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] text-slate-700"
+                >
+                  {model}
+                  {!inUse && (
+                    <button
+                      type="button"
+                      title="Remove from allowlist"
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          allowedModels: prev.allowedModels.filter((m) => m !== model),
+                        }))
+                      }
+                      className="text-slate-400 hover:text-rose-600"
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       <div className="space-y-3">

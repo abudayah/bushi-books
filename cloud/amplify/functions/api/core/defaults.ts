@@ -53,6 +53,13 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
     }
   }
   routing.allowedModels = [...new Set([...(routing.allowedModels ?? []), ...defaults.routing.allowedModels])];
+  routing.geminiThinkingBudget =
+    typeof routing.geminiThinkingBudget === 'number' &&
+    Number.isInteger(routing.geminiThinkingBudget) &&
+    routing.geminiThinkingBudget >= -1 &&
+    routing.geminiThinkingBudget <= 24576
+      ? routing.geminiThinkingBudget
+      : defaults.routing.geminiThinkingBudget;
   // Repair persisted primary routes that are no longer compatible with their task.
   const primaryRoutes = [
     ['outline', 'outlineProvider', 'outlineModel'],
@@ -908,6 +915,7 @@ export function defaultServerConfig(alibabaBaseUrl?: string): ServerConfig {
       sttModel: 'gemini-3.8-flash',
       skillCompileProvider: 'gemini',
       skillCompileModel: 'gemini-3.8-flash',
+      geminiThinkingBudget: 0,
       allowedModels: [
         'qwen4-max',
         'qwen3.8-max',

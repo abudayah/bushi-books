@@ -47,11 +47,15 @@ export function isModelCompatibleForSlot(
   slot: RouteSlot,
 ): boolean {
   const definition = MODEL_REGISTRY.find((entry) => entry.model === model);
-  return Boolean(
-    definition &&
-    definition.provider === provider &&
-    definition.capabilities.includes(SLOT_CAPABILITY[slot]),
-  );
+  if (definition) {
+    return (
+      definition.provider === provider &&
+      definition.capabilities.includes(SLOT_CAPABILITY[slot])
+    );
+  }
+  // Custom admin-added models not in the built-in catalog are allowed if their prefix matches the provider.
+  const isGeminiModel = model.toLowerCase().startsWith('gemini-');
+  return provider === 'gemini' ? isGeminiModel : !isGeminiModel;
 }
 
 export function modelsForSlot(
@@ -59,11 +63,17 @@ export function modelsForSlot(
   slot: RouteSlot,
   allowedModels: readonly string[],
 ): string[] {
-  return MODEL_REGISTRY
+  const known = MODEL_REGISTRY
     .filter((entry) =>
       entry.provider === provider &&
       allowedModels.includes(entry.model) &&
       entry.capabilities.includes(SLOT_CAPABILITY[slot]),
     )
     .map((entry) => entry.model);
+  const custom = allowedModels.filter(
+    (model) =>
+      !MODEL_REGISTRY.some((entry) => entry.model === model) &&
+      isModelCompatibleForSlot(provider, model, slot),
+  );
+  return [...known, ...custom];
 }
