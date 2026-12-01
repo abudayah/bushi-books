@@ -1550,6 +1550,11 @@ function UsageTab({
                           Request: {u.providerRequestId}
                         </div>
                       ) : null}
+                      {u.routeAttempts && u.routeAttempts.length > 0 ? (
+                        <div className="mt-1 text-[10px] text-slate-600">
+                          Attempts: {u.routeAttempts.map((attempt) => `${attempt.provider}/${attempt.model} ${attempt.outcome}${attempt.status ? ` (${attempt.status})` : ''}`).join(' → ')}
+                        </div>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
@@ -1587,7 +1592,14 @@ function UsageTab({
                       {formatDateTime(u.createdAt)}
                     </td>
                     <td className="px-4 py-2 font-medium text-slate-900">{u.task}</td>
-                    <td className="px-4 py-2 font-mono text-slate-700">{u.model}</td>
+                    <td className="px-4 py-2 font-mono text-slate-700">
+                      <div>{u.model}</div>
+                      {u.routeAttempts && u.routeAttempts.length > 1 ? (
+                        <div className="mt-1 font-sans text-[10px] text-slate-500">
+                          {u.routeAttempts.map((attempt) => `${attempt.provider}/${attempt.model} ${attempt.outcome}${attempt.status ? ` (${attempt.status})` : ''}`).join(' → ')}
+                        </div>
+                      ) : null}
+                    </td>
                     <td className="px-4 py-2">
                       <span
                         className={`inline-flex rounded-full px-2 py-0.5 font-medium ${
