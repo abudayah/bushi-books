@@ -10,6 +10,7 @@ import {
   utcDateKey,
 } from './core/crypto';
 import { defaultServerConfig } from './core/defaults';
+import { isModelCompatibleForSlot } from './core/modelRegistry';
 import {
   AlibabaProviderClient,
   GeminiProviderClient,
@@ -26,12 +27,14 @@ import type {
   ActivationCodeRecord,
   ActivationGroupRecord,
   AiCapabilities,
+  AiProvider,
   AiTaskType,
   BuiltinSkillConfig,
   CompiledCustomSkill,
   InstallationMode,
   InstallationRecord,
   ServerConfig,
+  RouteSlot,
   StoredTelemetryEvent,
   FeedbackRecord,
   TeacherSkillLogRecord,
@@ -1146,23 +1149,19 @@ function validateRouting(value: unknown): string | null {
     }
   }
   const providerModelFields = [
-    ['outlineProvider', 'outlineModel'],
-    ['storyProvider', 'storyModel'],
-    ['coverProvider', 'coverModel'],
-    ['pageImageProvider', 'pageImageModel'],
-    ['ttsProvider', 'ttsModel'],
-    ['sttProvider', 'sttModel'],
-    ['skillCompileProvider', 'skillCompileModel'],
+    ['outline', 'outlineProvider', 'outlineModel'],
+    ['story', 'storyProvider', 'storyModel'],
+    ['cover', 'coverProvider', 'coverModel'],
+    ['pageImage', 'pageImageProvider', 'pageImageModel'],
+    ['tts', 'ttsProvider', 'ttsModel'],
+    ['stt', 'sttProvider', 'sttModel'],
+    ['skillCompile', 'skillCompileProvider', 'skillCompileModel'],
   ] as const;
-  for (const [providerField, modelField] of providerModelFields) {
-    const provider = value[providerField];
+  for (const [slot, providerField, modelField] of providerModelFields) {
+    const provider = value[providerField] as AiProvider;
     const model = value[modelField] as string;
-    const isGeminiModel = model.toLowerCase().startsWith('gemini-');
-    if (provider === 'gemini' && !isGeminiModel) {
-      return `routing.${modelField} must use a Gemini model when ${providerField} is gemini.`;
-    }
-    if (provider === 'alibaba' && isGeminiModel) {
-      return `routing.${modelField} must use an Alibaba model when ${providerField} is alibaba.`;
+    if (!isModelCompatibleForSlot(provider, model, slot)) {
+      return `routing.${modelField} (\"${model}\") is not compatible with ${provider} ${slot} capability.`;
     }
   }
   if (value.fallbacks !== undefined) {
@@ -1180,12 +1179,8 @@ function validateRouting(value: unknown): string | null {
           return `routing.fallbacks.${slot}.provider must be alibaba or gemini.`;
         }
         if (!isNonEmptyString(candidate.model)) return `routing.fallbacks.${slot}.model must be a non-empty string.`;
-        const isGeminiModel = candidate.model.toLowerCase().startsWith('gemini-');
-        if (candidate.provider === 'gemini' && !isGeminiModel) {
-          return `routing.fallbacks.${slot} with provider gemini must use a Gemini model.`;
-        }
-        if (candidate.provider === 'alibaba' && isGeminiModel) {
-          return `routing.fallbacks.${slot} with provider alibaba must use an Alibaba model.`;
+        if (!isModelCompatibleForSlot(candidate.provider as AiProvider, candidate.model, slot as RouteSlot)) {
+          return `routing.fallbacks.${slot} model \"${candidate.model}\" is not compatible with ${candidate.provider} ${slot} capability.`;
         }
         if (!allowed.has(candidate.model)) {
           return `routing.fallbacks.${slot} model "${candidate.model}" must be included in routing.allowedModels.`;
