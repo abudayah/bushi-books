@@ -27,6 +27,7 @@ import { CloudClient } from './cloud/cloudClient';
 import type { CachedCloudConfig } from './cloud/configCache';
 import { cloudApiBaseUrl, isElectronOnline } from './platform';
 import type { SecretStorageAdapter } from './security/secrets';
+import type { CloudFeedbackPayload } from './cloud/cloudClient';
 import { ConfigStore, toSafeConfig } from './store/configStore';
 import { CustomSkillsStore } from './store/customSkillsStore';
 import { compileLocalCustomSkill } from '../shared/customSkills';
@@ -39,6 +40,7 @@ import { DadSession } from './security/session';
 import { loadSkills } from './skills';
 import { exportBookPdf } from './pdf/export';
 import { Updater } from './updater';
+import { enqueueFeedback, loadPendingFeedback, removePendingFeedback, MAX_SCREENSHOT_BYTES } from './store/feedbackQueue';
 
 export interface Services {
   root: string;
@@ -225,6 +227,43 @@ function assertTrustedSender(event: IpcMainInvokeEvent | null | undefined, mainW
     (devServer ? frameUrl.startsWith(devServer) : false);
   if (!allowed) {
     throw new Error('Untrusted IPC frame.');
+  }
+}
+
+async function captureFeedbackScreenshot(win: BrowserWindow | null): Promise<string | undefined> {
+  if (!win || win.isDestroyed()) return undefined;
+  try {
+    const image = await win.webContents.capturePage();
+    const size = image.getSize();
+    const maxDimension = 1200;
+    const scale = Math.min(1, maxDimension / Math.max(size.width, size.height));
+    const resized =
+      scale < 1
+        ? image.resize({
+            width: Math.max(1, Math.round(size.width * scale)),
+            height: Math.max(1, Math.round(size.height * scale)),
+          })
+        : image;
+    for (const quality of [60, 45, 30]) {
+      const jpeg = resized.toJPEG(quality);
+      if (jpeg.length <= MAX_SCREENSHOT_BYTES) return jpeg.toString('base64');
+    }
+  } catch {
+    // Feedback must still submit when screenshot capture is unavailable.
+  }
+  return undefined;
+}
+
+async function flushPendingFeedback(services: Services): Promise<void> {
+  if (!services.cloud.isActivated()) return;
+  for (const item of loadPendingFeedback(services.root)) {
+    try {
+      const { id: _id, createdAt: _createdAt, ...payload } = item;
+      await services.cloud.submitFeedback(payload);
+      removePendingFeedback(services.root, item.id);
+    } catch {
+      break;
+    }
   }
 }
 
@@ -565,6 +604,7 @@ export function registerIpc(services: Services): void {
     }
     const status = await cloud.activate({ code: req.code, displayName: req.displayName, email: req.email });
     kickCloudBackgroundSync(cloud);
+    void flushPendingFeedback(services);
     const win = services.window();
     if (win && !win.isDestroyed()) win.webContents.send(CLOUD_STATUS_EVENT, status);
     return status;
@@ -584,6 +624,35 @@ export function registerIpc(services: Services): void {
       throw new Error('Paste the skill text to compile.');
     }
     return cloud.compileSkill(req.rawText);
+  });
+  handle('feedback:submit', async (req) => {
+    if (!req || (req.type !== 'suggestion' && req.type !== 'issue')) throw new Error('Choose a feedback type.');
+    const message = typeof req.message === 'string' ? req.message.trim().slice(0, 2000) : '';
+    if (!message) throw new Error('Please enter a short message.');
+    const config = services.config.load();
+    const payload: CloudFeedbackPayload = {
+      type: req.type,
+      message,
+      screen: typeof req.screen === 'string' ? req.screen.slice(0, 64) : 'unknown',
+      ...(typeof req.bookId === 'string' ? { bookId: req.bookId.slice(0, 128) } : {}),
+      ...(typeof req.bookTitle === 'string' ? { bookTitle: req.bookTitle.slice(0, 200) } : {}),
+      language: req.language === 'ar' ? 'ar' : 'en',
+      appVersion: app.getVersion(),
+      os: process.platform,
+      theme: config.theme,
+      colorMode: config.colorMode,
+      screenshot: await captureFeedbackScreenshot(services.window()),
+    };
+    if (cloud.isActivated()) {
+      await cloud.submitFeedback(payload);
+      return { queued: false, message: 'Feedback sent.' };
+    }
+    enqueueFeedback(services.root, {
+      id: 'feedback-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+      createdAt: new Date().toISOString(),
+      ...payload,
+    });
+    return { queued: true, message: 'Feedback saved and will be sent when this device is activated.' };
   });
   handle('cloud:enqueueEvent', (req) => {
     if (!req || typeof req.type !== 'string' || !req.type.trim()) {
