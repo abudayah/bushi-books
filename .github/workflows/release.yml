@@ -202,10 +202,15 @@ jobs:
         run: npm run ${{ matrix.script }} -- --publish never
 
       - name: Generate platform checksums
+        # Windows defaults to PowerShell, where $PLATFORM would expand to an empty string.
+        shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
           REQUIRED_ASSETS: ${{ matrix.required_assets }}
-        run: node scripts/release/generate-checksums.mjs --dir release --output "release/SHA256SUMS-$PLATFORM.txt" --require "$REQUIRED_ASSETS"
+        run: |
+          set -euo pipefail
+          node scripts/release/generate-checksums.mjs --dir release --output "release/SHA256SUMS-$PLATFORM.txt" --require "$REQUIRED_ASSETS"
+          test -f "release/SHA256SUMS-$PLATFORM.txt"
 
       - name: Attest installer provenance
         if: needs.validate.outputs.is_release == 'true'
@@ -359,6 +364,14 @@ jobs:
 
           assets="$(jq -r '.assets[].name' <<<"$release_json")"
           missing=0
+
+          for required in SHA256SUMS-macos.txt SHA256SUMS-windows.txt SHA256SUMS.txt; do
+            if ! grep -Fxq "$required" <<<"$assets"; then
+              echo "::error::Release $RELEASE_TAG is missing required manifest $required."
+              missing=1
+            fi
+          done
+
           while IFS= read -r name; do
             if ! grep -Fxq "$name" <<<"$assets"; then
               echo "::error::Release $RELEASE_TAG is missing asset $name."
