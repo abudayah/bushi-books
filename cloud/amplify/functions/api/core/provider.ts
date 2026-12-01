@@ -77,32 +77,97 @@ function dashscopeRoot(baseUrl: string): string {
     .replace(/\/v1$/, '');
 }
 
-export class AlibabaProviderClient implements ProviderClient {
-  private readonly apiKey: string;
+export class HybridProviderClient implements ProviderClient {
+  private readonly alibabaApiKey: string;
+  private readonly geminiApiKey: string;
 
-  constructor(apiKey: string) {
-    this.apiKey = apiKey;
+  constructor(alibabaApiKey: string, geminiApiKey: string) {
+    this.alibabaApiKey = alibabaApiKey;
+    this.geminiApiKey = geminiApiKey;
   }
 
   async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig): Promise<ProviderGenerateResult> {
-    if (!this.apiKey) {
-      throw new Error('Server provider key is not configured.');
-    }
     const model = resolveModelForTask(req.task, routing);
+    const useAlibaba = req.task === 'cover' || req.task === 'page_image';
+    const apiKey = useAlibaba ? this.alibabaApiKey : this.geminiApiKey;
+    if (!apiKey) {
+      throw new Error(useAlibaba ? 'Alibaba provider key is not configured.' : 'Google Gemini provider key is not configured.');
+    }
 
     if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain' || req.task === 'safety') {
-      return this.callChat(model, req, routing.alibabaBaseUrl);
+      return this.callGeminiChat(model, req, routing.geminiBaseUrl);
     }
     if (req.task === 'cover' || req.task === 'page_image') {
       return this.callImage(model, req, routing.alibabaBaseUrl);
     }
     if (req.task === 'tts') {
-      return this.callTts(model, req, routing.alibabaBaseUrl);
+      return this.callGeminiTts(model, req, routing.geminiBaseUrl);
     }
     if (req.task === 'stt') {
-      return this.callStt(model, req, routing.alibabaBaseUrl);
+      return this.callGeminiStt(model, req, routing.geminiBaseUrl);
     }
     throw new Error(`Unsupported AI task: ${req.task}`);
+  }
+
+  private async callGeminiChat(
+    model: string,
+    req: ProviderGenerateRequest,
+    baseUrl: string,
+  ): Promise<ProviderGenerateResult> {
+    const endpoint = `${baseUrl.replace(/\\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
+    const systemParts = (req.messages ?? [])
+      .filter((m) => m.role === 'system' && m.content.trim())
+      .map((m) => ({ text: m.content }));
+    const contents = (req.messages ?? [])
+      .filter((m) => m.role !== 'system')
+      .map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.content }],
+      }));
+    const generationConfig: Record<string, unknown> = {
+      temperature: req.temperature ?? 0.75,
+      maxOutputTokens: Math.min(16384, req.maxTokens ?? 4096),
+      ...(req.jsonMode ? { responseMimeType: 'application/json' } : {}),
+    };
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-goog-api-key': this.geminiApiKey,
+      },
+      body: JSON.stringify({
+        ...(systemParts.length > 0 ? { systemInstruction: { parts: systemParts } } : {}),
+        contents,
+        generationConfig,
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      responseId?: string;
+      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+      usageMetadata?: {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        cachedContentTokenCount?: number;
+        thoughtsTokenCount?: number;
+      };
+      error?: { message?: string };
+    };
+    if (!res.ok) {
+      throw new Error(redactText(data.error?.message || `Gemini chat error (${res.status})`));
+    }
+    const text = (data.candidates?.[0]?.content?.parts ?? [])
+      .filter((p) => !p.thought && typeof p.text === 'string')
+      .map((p) => p.text ?? '')
+      .join('');
+    if (!text.trim()) throw new Error(`${model} returned an empty answer.`);
+    return {
+      model,
+      providerRequestId: data.responseId,
+      inputTokens: Math.max(0, Number(data.usageMetadata?.promptTokenCount ?? 0)),
+      outputTokens: Math.max(0, Number(data.usageMetadata?.candidatesTokenCount ?? 0)),
+      cachedTokens: Math.max(0, Number(data.usageMetadata?.cachedContentTokenCount ?? 0)),
+      text,
+    };
   }
 
   private async callChat(
@@ -123,7 +188,7 @@ export class AlibabaProviderClient implements ProviderClient {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${this.apiKey}`,
+        authorization: `Bearer ${this.alibabaApiKey}`,
       },
       body: JSON.stringify(body),
     });
@@ -213,6 +278,52 @@ export class AlibabaProviderClient implements ProviderClient {
     };
   }
 
+  private async callGeminiTts(
+    model: string,
+    req: ProviderGenerateRequest,
+    baseUrl: string,
+  ): Promise<ProviderGenerateResult> {
+    const endpoint = `${baseUrl.replace(/\\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-goog-api-key': this.geminiApiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: req.text ?? '' }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: req.voice ?? 'Sulafat' },
+            },
+          },
+        },
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      responseId?: string;
+      candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string }; inline_data?: { mime_type?: string; data?: string } }[] } }[];
+      error?: { message?: string };
+    };
+    if (!res.ok) throw new Error(redactText(data.error?.message || `Gemini TTS error (${res.status})`));
+    const parts = data.candidates?.[0]?.content?.parts ?? [];
+    const audio = parts.find((part) => part.inlineData?.data || part.inline_data?.data);
+    const base64 = audio?.inlineData?.data ?? audio?.inline_data?.data;
+    const mimeType = audio?.inlineData?.mimeType ?? audio?.inline_data?.mime_type ?? 'audio/pcm;rate=24000';
+    if (!base64) throw new Error(`${model} returned no audio.`);
+    return {
+      model,
+      providerRequestId: data.responseId,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      audioBase64: base64,
+      mimeType,
+    };
+  }
+
   private async callTts(
     model: string,
     req: ProviderGenerateRequest,
@@ -247,6 +358,56 @@ export class AlibabaProviderClient implements ProviderClient {
       cachedTokens: 0,
       audioBase64: buf.toString('base64'),
       mimeType: 'audio/mpeg',
+    };
+  }
+
+  /** "Tell Bushi" transcription via Gemini multimodal generateContent. */
+  private async callGeminiStt(
+    model: string,
+    req: ProviderGenerateRequest,
+    baseUrl: string,
+  ): Promise<ProviderGenerateResult> {
+    const audioData = req.audioData ?? '';
+    if (!audioData.startsWith('data:audio/') || audioData.length > MAX_AUDIO_DATA_URL_LENGTH) {
+      throw new Error('A supported microphone recording is required.');
+    }
+    const comma = audioData.indexOf(',');
+    if (comma < 0) throw new Error('Invalid microphone recording.');
+    const mimeType = audioData.slice(5, comma).split(';')[0] || 'audio/webm';
+    const data = audioData.slice(comma + 1);
+    const endpoint = `${baseUrl.replace(/\\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-goog-api-key': this.geminiApiKey,
+      },
+      body: JSON.stringify({
+        contents: [{
+          role: 'user',
+          parts: [
+            { inlineData: { mimeType, data } },
+            { text: req.language === 'ar' ? 'Transcribe this recording in Arabic. Return only the spoken words.' : 'Transcribe this recording in English. Return only the spoken words.' },
+          ],
+        }],
+      }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as {
+      responseId?: string;
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number };
+      error?: { message?: string };
+    };
+    if (!res.ok) throw new Error(redactText(payload.error?.message || `Gemini transcription error (${res.status})`));
+    const text = (payload.candidates?.[0]?.content?.parts ?? []).map((part) => part.text ?? '').join(' ').trim().slice(0, 400);
+    if (!text) throw new Error(`${model} returned no transcription.`);
+    return {
+      model,
+      providerRequestId: payload.responseId,
+      inputTokens: Math.max(0, Number(payload.usageMetadata?.promptTokenCount ?? 0)),
+      outputTokens: Math.max(0, Number(payload.usageMetadata?.candidatesTokenCount ?? 0)),
+      cachedTokens: Math.max(0, Number(payload.usageMetadata?.cachedContentTokenCount ?? 0)),
+      text,
     };
   }
 
