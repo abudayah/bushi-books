@@ -1,5 +1,5 @@
 import { executeWithFallback, type ProviderClient } from './provider';
-import type { AgeBand, BookLanguage, CompiledCustomSkill, ModelRoutingConfig, SkillScope } from './types';
+import type { AgeBand, BookLanguage, CompiledCustomSkill, ModelRoutingConfig, SkillScope, UsageRouteAttempt } from './types';
 
 const VALID_SCOPES: SkillScope[] = ['outline', 'story', 'cover'];
 const VALID_AGE_BANDS: AgeBand[] = ['toddler', 'early', 'middle', 'older'];
@@ -67,7 +67,7 @@ export async function compileCustomSkill(
   rawText: string,
   provider: ProviderClient,
   routing: ModelRoutingConfig,
-): Promise<{ compiled: CompiledCustomSkill; model: string; inputTokens: number; outputTokens: number }> {
+): Promise<{ compiled: CompiledCustomSkill; model: string; inputTokens: number; outputTokens: number; routeAttempts?: UsageRouteAttempt[] }> {
   const trimmed = rawText.trim();
   if (trimmed.length < 4) {
     throw new Error('Please enter a short description of what you want the story to teach.');
@@ -103,5 +103,6 @@ export async function compileCustomSkill(
     model: result.model,
     inputTokens: result.inputTokens,
     outputTokens: result.outputTokens,
+    routeAttempts: result.routeAttempts,
   };
 }
