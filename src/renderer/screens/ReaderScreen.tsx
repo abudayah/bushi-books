@@ -33,7 +33,7 @@ type FlipDir = 'next' | 'prev';
 const FLIP_MS = 680;
 
 export function ReaderScreen({ bookId, onBack }: Props) {
-  const { config, notify, accessState, capabilities, online, requestAi } = useApp();
+  const { config, notify, accessState, capabilities, requestAi } = useApp();
   const { t, lang } = useI18n();
   const [book, setBook] = useState<Book | null>(null);
   const [spread, setSpread] = useState(0);
