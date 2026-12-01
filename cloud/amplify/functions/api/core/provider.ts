@@ -286,6 +286,8 @@ export class GeminiProviderClient implements ProviderClient {
       temperature: req.temperature ?? 0.8,
       maxOutputTokens: Math.min(16384, req.maxTokens ?? 4096),
       ...(req.jsonMode ? { responseMimeType: 'application/json' } : {}),
+      // Disable thinking on non-Pro Gemini models so story/outline calls stay well under API Gateway's 30s limit.
+      ...(!model.toLowerCase().includes('-pro') ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
     };
     const res = await fetch(endpoint, {
       method: 'POST',
