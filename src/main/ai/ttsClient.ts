@@ -441,6 +441,7 @@ export async function synthesizeBookPageTts(
     speed?: TtsSpeed;
   },
   cloud?: CloudGenerateBridge | null,
+  authorization?: { isOnline: () => boolean; authorizeNetwork: () => void },
 ): Promise<TtsSynthesizeResult> {
   const cloudActive = cloud?.isActivated() === true;
   const voice = (req.voice ?? api.ttsVoice ?? DEFAULT_TTS_VOICE).trim() || DEFAULT_TTS_VOICE;
@@ -509,6 +510,22 @@ export async function synthesizeBookPageTts(
       }
     }
   }
+
+  if (authorization && !authorization.isOnline()) {
+    return {
+      ok: false,
+      audioUrl: null,
+      mimeType: null,
+      model: null,
+      voice,
+      cached: false,
+      fallbackToSystem: true,
+      message: 'This page is not cached and the device is offline; using system voice.',
+    };
+  }
+
+  // Re-check the full online authorization only after a cache miss and before network synthesis.
+  authorization?.authorizeNetwork();
 
   try {
     const result = await synthesizeGeminiSpeech(api, {

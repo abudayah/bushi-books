@@ -12,10 +12,12 @@ const SYSTEM_RATE_FOR_SPEED: Record<TtsSpeed, number> = {
 };
 
 export interface ReadAloudOptions {
-  /** Activated + canUseReadAloud + online; the main process re-checks before every request. */
+  /** Activated + canUseReadAloud. Cached narration can play while offline. */
   aiEnabled: boolean;
   voice: TtsVoice;
   speed: TtsSpeed;
+  /** Called when a page's narration is about to start. Readers use this to follow the narration. */
+  onPageStart?: (page: BookPage) => void;
 }
 
 function pageRequestKey(page: BookPage, options: ReadAloudOptions): string {
@@ -23,7 +25,11 @@ function pageRequestKey(page: BookPage, options: ReadAloudOptions): string {
 }
 
 export function useReadAloud(book: Book | null, options: ReadAloudOptions) {
-  const { aiEnabled, voice, speed } = options;
+  const { aiEnabled, voice, speed, onPageStart } = options;
+  const onPageStartRef = useRef(onPageStart);
+  useEffect(() => {
+    onPageStartRef.current = onPageStart;
+  }, [onPageStart]);
   const [status, setStatus] = useState<ReadAloudStatus>('idle');
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const requestIdRef = useRef(0);
@@ -168,18 +174,27 @@ export function useReadAloud(book: Book | null, options: ReadAloudOptions) {
           ensurePrefetch(position);
           const item = ordered[position];
 
+          let pageStartNotified = false;
+          const notifyPageStart = () => {
+            if (pageStartNotified) return;
+            pageStartNotified = true;
+            onPageStartRef.current?.(item.page);
+          };
+
           if (useAiVoice) {
             setStatus('loading');
             const result = await pending.get(item.page.index);
             if (requestIdRef.current !== reqId) return;
 
             if (result?.ok && result.audioUrl) {
+              notifyPageStart();
               const played = await playAudioUrl(result.audioUrl, reqId);
               if (requestIdRef.current !== reqId) return;
               if (played) continue;
             }
           }
 
+          notifyPageStart();
           await speakWithSystem(item.text, book.language, speed, reqId);
           if (requestIdRef.current !== reqId) return;
         }

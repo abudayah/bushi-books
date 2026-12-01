@@ -494,8 +494,10 @@ export function registerIpc(services: Services): void {
   });
 
   handle('tts:synthesizePage', async (req) => {
-    services.cloud.authorizeAiOperation('readAloud');
     const currentConfig = config.load();
+    // Verify activation, revocation, and entitlement even for local cache hits.
+    // This check deliberately does not require connectivity.
+    services.cloud.authorizeAiOperation('readAloud', false);
     return synthesizeBookPageTts(
       currentConfig.api,
       library,
@@ -508,6 +510,10 @@ export function registerIpc(services: Services): void {
         speed: currentConfig.reading.speed,
       },
       services.cloud,
+      {
+        isOnline: () => services.cloud.getStatus().online,
+        authorizeNetwork: () => services.cloud.authorizeAiOperation('readAloud'),
+      },
     );
   });
 

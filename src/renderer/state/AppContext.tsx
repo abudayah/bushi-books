@@ -188,7 +188,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ? cloudStatus?.revoked
             ? 'revoked'
             : 'activation-required'
-          : !online
+          : operation !== 'readAloud' && !online
             ? 'offline'
             : !canPerform(capabilities, operation)
               ? 'capability-disabled'

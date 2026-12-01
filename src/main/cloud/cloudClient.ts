@@ -288,11 +288,11 @@ export class CloudClient {
    * Main-process authorization for every billable AI operation. The renderer prompt is a
    * convenience, not the boundary: this fails closed without a credential, config, or network.
    */
-  authorizeAiOperation(operation: AiOperation): void {
+  authorizeAiOperation(operation: AiOperation, requireOnline = true): void {
     const record = this.activation();
     if (!record || !this.token()) throw new Error(accessDeniedMessage('activation-required'));
     if (record.revoked) throw new Error(accessDeniedMessage('revoked'));
-    if (!this.isOnline()) throw new Error(accessDeniedMessage('offline'));
+    if (requireOnline && !this.isOnline()) throw new Error(accessDeniedMessage('offline'));
     const cached = this.configCache.load();
     const { capabilities } = resolveAccess({
       hasCredential: true,

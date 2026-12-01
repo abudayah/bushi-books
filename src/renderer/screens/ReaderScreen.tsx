@@ -33,7 +33,7 @@ type FlipDir = 'next' | 'prev';
 const FLIP_MS = 680;
 
 export function ReaderScreen({ bookId, onBack }: Props) {
-  const { config, notify, accessState, capabilities, online, requestAi } = useApp();
+  const { config, notify, accessState, capabilities, requestAi } = useApp();
   const { t, lang } = useI18n();
   const [book, setBook] = useState<Book | null>(null);
   const [spread, setSpread] = useState(0);
@@ -42,11 +42,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   const [fontScale, setFontScale] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const readAloud = useReadAloud(book, {
-    aiEnabled: accessState === 'activated' && online && capabilities.canUseReadAloud,
-    voice: config?.reading.voice ?? DEFAULT_TTS_VOICE,
-    speed: config?.reading.speed ?? DEFAULT_TTS_SPEED,
-  });
+
   const bookmarkKey = `bushi-books:bookmark:${bookId}`;
   const [bookmarkedSpread, setBookmarkedSpread] = useState<number | null>(() => {
     try {
@@ -127,8 +123,28 @@ export function ReaderScreen({ bookId, onBack }: Props) {
         }, FLIP_MS + 30),
       );
     },
-    [flip, readAloud, spread, totalSpreads],
+    [flip, spread, totalSpreads],
   );
+
+  const autoTurnToPage = useCallback(
+    (page: Book['pages'][number]) => {
+      const sheetIndex = sheets.findIndex((sheet) => sheet.kind === 'page' && sheet.page.index === page.index);
+      if (sheetIndex < 0) return;
+      const targetSpread = Math.floor(sheetIndex / 2);
+      if (targetSpread === spread || targetSpread < 0 || targetSpread >= totalSpreads) return;
+      if (targetSpread === spread + 1) go('next');
+      else if (targetSpread === spread - 1) go('prev');
+      else setSpread(targetSpread);
+    },
+    [go, sheets, spread, totalSpreads],
+  );
+
+  const readAloud = useReadAloud(book, {
+    aiEnabled: accessState === 'activated' && capabilities.canUseReadAloud,
+    voice: config?.reading.voice ?? DEFAULT_TTS_VOICE,
+    speed: config?.reading.speed ?? DEFAULT_TTS_SPEED,
+    onPageStart: autoTurnToPage,
+  });
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -136,13 +152,18 @@ export function ReaderScreen({ bookId, onBack }: Props) {
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       const delta = keyTurnDelta(event.key, rtl);
-      if (delta !== null) go(delta > 0 ? 'next' : 'prev');
-      else if (event.key.toLowerCase() === 'f') setFullscreen(true);
-      else if (event.key === 'Escape') onBack();
+      if (delta !== null) {
+        readAloud.stop();
+        go(delta > 0 ? 'next' : 'prev');
+      } else if (event.key.toLowerCase() === 'f') setFullscreen(true);
+      else if (event.key === 'Escape') {
+        readAloud.stop();
+        onBack();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go, rtl, fullscreen, onBack]);
+  }, [go, rtl, fullscreen, onBack, readAloud]);
 
   const exportPdf = async () => {
     setExporting(true);
@@ -219,8 +240,12 @@ export function ReaderScreen({ bookId, onBack }: Props) {
       }),
   });
   const nav = spreadNav(spread, totalSpreads, rtl, flip !== null);
-  const leftAction = () => go(navDelta(nav.left.action) > 0 ? 'next' : 'prev');
-  const rightAction = () => go(navDelta(nav.right.action) > 0 ? 'next' : 'prev');
+  const manualGo = (dir: FlipDir) => {
+    readAloud.stop();
+    go(dir);
+  };
+  const leftAction = () => manualGo(navDelta(nav.left.action) > 0 ? 'next' : 'prev');
+  const rightAction = () => manualGo(navDelta(nav.right.action) > 0 ? 'next' : 'prev');
   const leftDisabled = nav.left.disabled;
   const rightDisabled = nav.right.disabled;
   const readAloudDisabled = spreadPages.length === 0 && readAloud.status === 'idle';
@@ -345,7 +370,11 @@ export function ReaderScreen({ bookId, onBack }: Props) {
             <button
               key={index}
               aria-label={t('reader.spreadAria', { n: index + 1 })}
-              onClick={() => !flip && setSpread(index)}
+              onClick={() => {
+              if (flip) return;
+              readAloud.stop();
+              setSpread(index);
+            }}
               className={`h-2 rounded-full transition-all ${index === spread ? 'w-6 bg-gold' : 'w-2 bg-ink/20 hover:bg-purple'}`}
             />
           ))}
