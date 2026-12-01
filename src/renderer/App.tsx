@@ -5,6 +5,7 @@ import type { GenerationProgress, UpdateStatus } from '../shared/types';
 import { AccessPrompt } from './components/AccessPrompt';
 import { ProfileSwitcher } from './components/ProfileSwitcher';
 import { Toasts } from './components/Toasts';
+import { FeedbackButton } from './components/FeedbackButton';
 import { useI18n } from './i18n';
 import { api, errorMessage } from './lib/api';
 import { ActivationScreen } from './screens/ActivationScreen';
@@ -256,6 +257,24 @@ export function App() {
       />
 
       <Toasts />
+      <FeedbackButton
+        screen={
+          showActivation
+            ? 'activation'
+            : view === 'teacher-home'
+              ? 'home'
+              : view === 'library'
+                ? 'library'
+                : view === 'wizard'
+                  ? 'wizard'
+                  : view === 'progress'
+                    ? 'progress'
+                    : view === 'reader'
+                      ? 'reader'
+                      : 'settings'
+        }
+        bookId={bookId}
+      />
     </div>
   );
 }
