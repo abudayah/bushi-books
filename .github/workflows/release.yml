@@ -322,9 +322,12 @@ jobs:
           fi
 
           # The API also finds draft releases, which `gh release create` would refuse to duplicate.
-          release_id="$(gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.id' 2>/dev/null || true)"
+          # On a 404 `gh api` prints the error body to stdout, so clear the value on failure;
+          # otherwise the error JSON can be mistaken for an existing release.
+          release_id=""
+          release_id="$(gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.id // empty' 2>/dev/null)" || release_id=""
 
-          if [[ -n "$release_id" ]]; then
+          if [[ "$release_id" =~ ^[0-9]+$ ]]; then
             echo "Release $RELEASE_TAG already exists; uploading assets with --clobber."
             gh release upload "$RELEASE_TAG" "${files[@]}" --clobber --repo "$REPOSITORY"
             if [[ "$(gh api "repos/$REPOSITORY/releases/$release_id" --jq '.draft')" == "true" ]]; then
@@ -344,12 +347,17 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ "$(gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.draft')" != "false" ]]; then
+          release_json="$(gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" 2>/dev/null)" || {
+            echo "::error::Release $RELEASE_TAG was not created."
+            exit 1
+          }
+
+          if [[ "$(jq -r '.draft' <<<"$release_json")" != "false" ]]; then
             echo "::error::Release $RELEASE_TAG is still a draft."
             exit 1
           fi
 
-          assets="$(gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.assets[].name')"
+          assets="$(jq -r '.assets[].name' <<<"$release_json")"
           missing=0
           while IFS= read -r name; do
             if ! grep -Fxq "$name" <<<"$assets"; then
