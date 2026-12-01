@@ -27,6 +27,7 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
   const defaults = defaultServerConfig();
   const routing = { ...raw.routing };
   // Configs stored before voice transcription was proxied have no STT route.
+  if (!routing.geminiBaseUrl) routing.geminiBaseUrl = defaults.routing.geminiBaseUrl;
   if (!routing.sttModel) routing.sttModel = defaults.routing.sttModel;
   if (!routing.allowedModels?.includes(routing.sttModel)) {
     routing.allowedModels = [...(routing.allowedModels ?? []), routing.sttModel];
