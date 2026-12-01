@@ -1,5 +1,5 @@
 import { redactText } from './crypto';
-import type { AiTaskType, ModelRoutingConfig } from './types';
+import type { AiProvider, AiTaskType, ModelRoutingConfig } from './types';
 
 export interface ProviderChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -164,7 +164,7 @@ export class GeminiProviderClient implements ProviderClient {
     const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data || p.inline_data?.data);
     const inline = part?.inlineData ?? part?.inline_data;
     if (!inline?.data) throw new Error('Gemini TTS returned no audio.');
-    return { model, inputTokens: 0, outputTokens: 0, cachedTokens: 0, audioBase64: inline.data, mimeType: inline.mimeType ?? inline.inline_data?.mime_type };
+    return { model, inputTokens: 0, outputTokens: 0, cachedTokens: 0, audioBase64: inline.data, mimeType: (inline as { mimeType?: string; mime_type?: string }).mimeType ?? (inline as { mime_type?: string }).mime_type };
   }
 
   private async callStt(model: string, req: ProviderGenerateRequest, baseUrl: string): Promise<ProviderGenerateResult> {
