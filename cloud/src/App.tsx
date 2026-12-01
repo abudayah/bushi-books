@@ -1796,7 +1796,7 @@ function RoutingTab({
 
   const modelOptions = (provider: 'alibaba' | 'gemini', slot: RouteSlot, current?: string) => {
     const compatible = modelsForSlot(provider, slot, draft.allowedModels);
-    return Array.from(new Set([current, ...compatible].filter((model): model is string => Boolean(model) && compatible.includes(model))));
+    return Array.from(new Set([current, ...compatible].filter((model): model is string => typeof model === 'string' && compatible.includes(model))));
   };
 
   const backupsFor = (slot: RouteSlot): RouteCandidate[] => draft.fallbacks?.[slot] ?? [];
