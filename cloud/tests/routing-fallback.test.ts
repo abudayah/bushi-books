@@ -272,4 +272,34 @@ describe('normalizeServerConfig fallback pruning', () => {
     key = '  AIza-dynamic-key  ';
     expect(resolveProviderKey(() => key)).toBe('AIza-dynamic-key');
   });
+
+  it('validates /admin/routing/test requests and reports missing keys cleanly', async () => {
+    const { handler } = setup({ behavior: (_req, candidate) => ok(candidate) });
+    const prevGemini = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    try {
+      const badProvider = await handler(
+        makeEvent({ method: 'POST', path: '/admin/routing/test', admin: true, body: { provider: 'other' } }),
+      );
+      expect(badProvider.statusCode).toBe(400);
+
+      const res = await handler(
+        makeEvent({
+          method: 'POST',
+          path: '/admin/routing/test',
+          admin: true,
+          body: { provider: 'gemini', model: 'gemini-3.8-flash' },
+        }),
+      );
+      expect(res.statusCode).toBe(200);
+      expect(parse<{ ok: boolean; provider: string; model: string; message: string }>(res)).toMatchObject({
+        ok: false,
+        provider: 'gemini',
+        model: 'gemini-3.8-flash',
+        message: 'GEMINI_API_KEY is missing from the deployed Amplify function environment.',
+      });
+    } finally {
+      if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
+    }
+  });
 });

@@ -303,6 +303,26 @@ export function updateAdminConfig(
   });
 }
 
+export interface RoutingTestResult {
+  ok: boolean;
+  provider: 'alibaba' | 'gemini';
+  model?: string;
+  status: number;
+  durationMs: number;
+  message: string;
+}
+
+export function testAdminRouting(payload: {
+  provider: 'alibaba' | 'gemini';
+  model?: string;
+  baseUrl?: string;
+}): Promise<RoutingTestResult> {
+  return request<RoutingTestResult>('/admin/routing/test', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function fetchAdminExport(): Promise<AdminExportResponse> {
   return request<AdminExportResponse>('/admin/export');
 }

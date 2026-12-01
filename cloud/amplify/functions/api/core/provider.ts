@@ -251,6 +251,121 @@ export function resolveProviderKey(source: ApiKeySource): string {
   return raw;
 }
 
+export interface ProviderTestResult {
+  ok: boolean;
+  provider: AiProvider;
+  model?: string;
+  status: number;
+  durationMs: number;
+  message: string;
+}
+
+/**
+ * Verifies provider authentication, endpoint reachability, and (when provided) model availability
+ * using zero-cost endpoints (`:countTokens` / `GET /models`). Never exposes API keys.
+ */
+export async function testProviderConnection(options: {
+  provider: AiProvider;
+  baseUrl: string;
+  apiKeySource: ApiKeySource;
+  model?: string;
+}): Promise<ProviderTestResult> {
+  const { provider, baseUrl, apiKeySource, model } = options;
+  const startedAt = Date.now();
+  const apiKey = resolveProviderKey(apiKeySource);
+  if (!apiKey) {
+    const keyName = provider === 'gemini' ? 'GEMINI_API_KEY' : 'ALIBABA_API_KEY';
+    return {
+      ok: false,
+      provider,
+      ...(model ? { model } : {}),
+      status: 0,
+      durationMs: Date.now() - startedAt,
+      message: `${keyName} is missing from the deployed Amplify function environment.`,
+    };
+  }
+
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  try {
+    if (provider === 'gemini') {
+      const url = model
+        ? `${cleanBase}/models/${encodeURIComponent(model)}:countTokens`
+        : `${cleanBase}/models?pageSize=20`;
+      const res = await fetch(url, {
+        method: model ? 'POST' : 'GET',
+        headers: {
+          'x-goog-api-key': apiKey,
+          ...(model ? { 'content-type': 'application/json' } : {}),
+        },
+        ...(model ? { body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'ping' }] }] }) } : {}),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: { message?: string }; models?: unknown[] };
+      const durationMs = Date.now() - startedAt;
+      if (!res.ok || data.error?.message) {
+        return {
+          ok: false,
+          provider,
+          ...(model ? { model } : {}),
+          status: res.status,
+          durationMs,
+          message: redactText(data.error?.message || `Gemini returned HTTP ${res.status}`),
+        };
+      }
+      return {
+        ok: true,
+        provider,
+        ...(model ? { model } : {}),
+        status: res.status,
+        durationMs,
+        message: model ? `${model} reachable` : `Authenticated (${data.models?.length ?? 0} models listed)`,
+      };
+    }
+
+    const res = await fetch(`${cleanBase}/models`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${apiKey}` },
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      data?: { id?: string }[];
+      error?: { message?: string };
+      message?: string;
+    };
+    const durationMs = Date.now() - startedAt;
+    if (!res.ok || data.error?.message) {
+      return {
+        ok: false,
+        provider,
+        ...(model ? { model } : {}),
+        status: res.status,
+        durationMs,
+        message: redactText(data.error?.message || data.message || `Alibaba returned HTTP ${res.status}`),
+      };
+    }
+    const listed = Array.isArray(data.data) ? data.data.some((m) => m.id === model) : false;
+    return {
+      ok: true,
+      provider,
+      ...(model ? { model } : {}),
+      status: res.status,
+      durationMs,
+      message: model
+        ? listed
+          ? `${model} reachable`
+          : `Authenticated (key valid; ${model} uses multimodal endpoint)`
+        : `Authenticated (${data.data?.length ?? 0} models listed)`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      provider,
+      ...(model ? { model } : {}),
+      status: 0,
+      durationMs: Date.now() - startedAt,
+      message: redactText(err instanceof Error ? err.message : 'Network error'),
+    };
+  }
+}
+
 export class GeminiProviderClient implements ProviderClient {
   private readonly apiKeySource: ApiKeySource;
 

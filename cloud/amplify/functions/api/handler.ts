@@ -18,6 +18,7 @@ import {
   candidateChainForTask,
   executeWithFallback,
   RouteAttemptsError,
+  testProviderConnection,
 } from './core/provider';
 import type { ProviderClient, ProviderGenerateRequest } from './core/provider';
 import { compileCustomSkill } from './core/skillsCompiler';
@@ -1291,6 +1292,38 @@ async function handleAdminConfigPut(event: ApiEvent, store: BushiStore): Promise
   return json(200, { config: saved });
 }
 
+async function handleAdminRoutingTest(event: ApiEvent, store: BushiStore): Promise<ApiResult> {
+  const body = parseBody(event);
+  if (!body) return error(400, 'invalid_json', 'Request body must be valid JSON.');
+  const provider = body.provider;
+  if (provider !== 'alibaba' && provider !== 'gemini') {
+    return error(400, 'validation_error', 'provider must be alibaba or gemini.');
+  }
+  const model = body.model !== undefined ? (isNonEmptyString(body.model) ? body.model.trim() : null) : undefined;
+  if (model === null) return error(400, 'validation_error', 'model must be a non-empty string when provided.');
+
+  const config = await store.getServerConfig();
+  let baseUrl = provider === 'gemini' ? config.routing.geminiBaseUrl : config.routing.alibabaBaseUrl;
+  if (body.baseUrl !== undefined) {
+    if (!isNonEmptyString(body.baseUrl)) return error(400, 'validation_error', 'baseUrl must be a non-empty https:// URL.');
+    try {
+      const parsed = new URL(body.baseUrl.trim());
+      if (parsed.protocol !== 'https:') return error(400, 'validation_error', 'baseUrl must use the https:// protocol.');
+      baseUrl = body.baseUrl.trim();
+    } catch {
+      return error(400, 'validation_error', 'baseUrl must be a valid https:// URL.');
+    }
+  }
+
+  const result = await testProviderConnection({
+    provider,
+    baseUrl,
+    apiKeySource: () => (provider === 'gemini' ? (process.env.GEMINI_API_KEY ?? '') : (process.env.ALIBABA_API_KEY ?? '')),
+    ...(model ? { model } : {}),
+  });
+  return json(200, result);
+}
+
 async function handleAdminExport(store: BushiStore, now: () => Date): Promise<ApiResult> {
   const [usage, telemetry, teacherSkillLogs, config] = await Promise.all([
     store.listUsageLogs(100000),
@@ -1351,6 +1384,9 @@ async function dispatchAdmin(event: ApiEvent, method: string, path: string, stor
     }
     if (method === 'PUT') return handleAdminConfigPut(event, store);
     return error(405, 'method_not_allowed', 'Use GET or PUT /admin/config.');
+  }
+  if (section === 'routing' && segments.length === 3 && segments[2] === 'test') {
+    return method === 'POST' ? handleAdminRoutingTest(event, store) : error(405, 'method_not_allowed', 'Use POST /admin/routing/test.');
   }
   if (section === 'export' && segments.length === 2) {
     return method === 'GET' ? handleAdminExport(store, now) : error(405, 'method_not_allowed', 'Use GET /admin/export.');
