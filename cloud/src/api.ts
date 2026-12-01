@@ -11,6 +11,7 @@ import type {
   ModelRoutingConfig,
   ServerConfig,
   TeacherSkillLogRecord,
+  FeedbackRecord,
   UsageLogRecord,
   VerifiedReferenceEntry,
 } from '../amplify/functions/api/core/types';
@@ -304,4 +305,8 @@ export function updateAdminConfig(
 
 export function fetchAdminExport(): Promise<AdminExportResponse> {
   return request<AdminExportResponse>('/admin/export');
+}
+
+export function fetchAdminFeedback(): Promise<{ feedback: FeedbackRecord[] }> {
+  return request<{ feedback: FeedbackRecord[] }>('/admin/feedback');
 }
