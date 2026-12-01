@@ -18,7 +18,7 @@ export interface PendingFeedback {
 }
 
 const MAX_PENDING = 5;
-const MAX_SCREENSHOT_BYTES = 320_000;
+const MAX_SCREENSHOT_BYTES = 200_000;
 
 export function enqueueFeedback(userDataDir: string, item: PendingFeedback): void {
   const path = join(userDataDir, 'pending-feedback.json');
