@@ -1705,7 +1705,7 @@ function UsageTab({
 /* -------------------------------------------------------------------------- */
 
 const ROUTING_MODEL_FIELDS: Array<{
-  key: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'allowedModels'>;
+  key: Exclude<keyof ModelRoutingConfig, 'alibabaBaseUrl' | 'geminiBaseUrl' | 'allowedModels'>;
   label: string;
 }> = [
   { key: 'outlineModel', label: 'Outline Model · Gemini' },
