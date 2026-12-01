@@ -1,4 +1,5 @@
 import type { AgeBand, AiCapabilities, RouteCandidate, RouteSlot, SafetyPolicy, ServerConfig, VerifiedReferenceEntry } from './types';
+import { isModelCompatibleForSlot } from './modelRegistry';
 
 export const DEFAULT_AI_CAPABILITIES: AiCapabilities = {
   canGenerateStories: true,
@@ -52,6 +53,23 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
     }
   }
   routing.allowedModels = [...new Set([...(routing.allowedModels ?? []), ...defaults.routing.allowedModels])];
+  // Repair persisted primary routes that are no longer compatible with their task.
+  const primaryRoutes = [
+    ['outline', 'outlineProvider', 'outlineModel'],
+    ['story', 'storyProvider', 'storyModel'],
+    ['cover', 'coverProvider', 'coverModel'],
+    ['pageImage', 'pageImageProvider', 'pageImageModel'],
+    ['tts', 'ttsProvider', 'ttsModel'],
+    ['stt', 'sttProvider', 'sttModel'],
+    ['skillCompile', 'skillCompileProvider', 'skillCompileModel'],
+  ] as const;
+  for (const [slot, providerKey, modelKey] of primaryRoutes) {
+    if (!routing.allowedModels.includes(routing[modelKey]) ||
+        !isModelCompatibleForSlot(routing[providerKey], routing[modelKey], slot)) {
+      routing[providerKey] = defaults.routing[providerKey];
+      routing[modelKey] = defaults.routing[modelKey];
+    }
+  }
   // Prune fallback routes to valid, allowlisted, provider-compatible models so a stale
   // backup entry can never fail an otherwise-good task at runtime.
   if (routing.fallbacks) {
@@ -66,8 +84,7 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
         if (!candidate || (candidate.provider !== 'alibaba' && candidate.provider !== 'gemini')) continue;
         if (typeof candidate.model !== 'string' || !candidate.model) continue;
         if (!routing.allowedModels.includes(candidate.model)) continue;
-        const isGeminiModel = candidate.model.toLowerCase().startsWith('gemini-');
-        if (candidate.provider === 'gemini' ? !isGeminiModel : isGeminiModel) continue;
+        if (!isModelCompatibleForSlot(candidate.provider, candidate.model, slot)) continue;
         const key = `${candidate.provider}:${candidate.model}`;
         if (seen.has(key)) continue;
         seen.add(key);
