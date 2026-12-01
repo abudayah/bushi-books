@@ -27,7 +27,9 @@ function pageRequestKey(page: BookPage, options: ReadAloudOptions): string {
 export function useReadAloud(book: Book | null, options: ReadAloudOptions) {
   const { aiEnabled, voice, speed, onPageStart } = options;
   const onPageStartRef = useRef(onPageStart);
-  onPageStartRef.current = onPageStart;
+  useEffect(() => {
+    onPageStartRef.current = onPageStart;
+  }, [onPageStart]);
   const [status, setStatus] = useState<ReadAloudStatus>('idle');
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const requestIdRef = useRef(0);
