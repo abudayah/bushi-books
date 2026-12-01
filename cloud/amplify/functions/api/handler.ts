@@ -716,10 +716,10 @@ async function handleFeedback(
   }
   const screenshot = typeof body.screenshot === 'string' ? body.screenshot : undefined;
   if (screenshot) {
-    if (screenshot.length > 450_000) return error(400, 'screenshot_too_large', 'Screenshot is too large.');
+    if (screenshot.length > 300_000) return error(400, 'screenshot_too_large', 'Screenshot is too large.');
     try {
       const bytes = Buffer.from(screenshot, 'base64');
-      if (bytes.length > 320_000) return error(400, 'screenshot_too_large', 'Screenshot is too large.');
+      if (bytes.length > 200_000) return error(400, 'screenshot_too_large', 'Screenshot is too large.');
     } catch {
       return error(400, 'invalid_screenshot', 'Screenshot is invalid.');
     }
