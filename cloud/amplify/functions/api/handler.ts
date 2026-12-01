@@ -1114,10 +1114,18 @@ function validateRouting(value: unknown): string | null {
     return 'routing.allowedModels must be a non-empty array of strings.';
   }
   const allowed = new Set(value.allowedModels as string[]);
+  const geminiFields = ['outlineModel', 'storyModel', 'ttsModel', 'sttModel', 'skillCompileModel'];
+  const alibabaImageFields = ['coverModel', 'pageImageModel'];
   for (const field of modelFields) {
     const model = value[field] as string;
     if (!allowed.has(model)) {
       return `routing.${field} ("${model}") must be included in routing.allowedModels.`;
+    }
+    if (geminiFields.includes(field) && !model.toLowerCase().startsWith('gemini-')) {
+      return `routing.${field} must use a Gemini model because this task is served by Google AI Studio.`;
+    }
+    if (alibabaImageFields.includes(field) && model.toLowerCase().startsWith('gemini-')) {
+      return `routing.${field} must use an Alibaba image model.`;
     }
   }
   return null;
