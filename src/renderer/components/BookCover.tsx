@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BookOpen } from 'lucide-react';
 import { useI18n } from '../i18n';
 
@@ -17,11 +17,26 @@ export function BookCover({ src, thumbSrc, title, className, onOpen, children }:
   const preferred = thumbSrc ?? src;
   const [activeSrc, setActiveSrc] = useState<string | null>(preferred);
   const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
-    setActiveSrc(thumbSrc ?? src);
-    setLoaded(false);
-  }, [thumbSrc, src]);
+    setActiveSrc((prev) => {
+      if (prev === preferred) return prev;
+      setLoaded(false);
+      return preferred;
+    });
+  }, [preferred]);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (!activeSrc || !img) return;
+    // Cached images in Electron/Chromium may already be complete before React attaches onLoad
+    // (or after tab switches), which would otherwise leave the cover stuck at opacity-0.
+    if (img.complete) {
+      if (img.naturalWidth > 0) setLoaded(true);
+      else handleError();
+    }
+  });
 
   const handleError = () => {
     if (activeSrc && thumbSrc && activeSrc === thumbSrc && src && src !== thumbSrc) {
@@ -40,6 +55,7 @@ export function BookCover({ src, thumbSrc, title, className, onOpen, children }:
           <>
             {!loaded ? <span className="absolute inset-0 animate-pulse bg-subtle" aria-hidden="true" /> : null}
             <img
+              ref={imgRef}
               src={activeSrc}
               alt={title}
               // Covers are primary library content and must be available after route/tab remounts.
