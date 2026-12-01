@@ -2,8 +2,8 @@ import { useApp } from '../state/AppContext';
 
 const TONES: Record<string, string> = {
   info: 'bg-surface text-ink',
-  good: 'bg-[#DCFCE7] text-[#166534]',
-  bad: 'bg-[#FFE4E6] text-[#BE123C]',
+  good: 'bg-[var(--good-bg)] text-[var(--good-text)]',
+  bad: 'bg-[var(--danger-bg)] text-[var(--danger-text)]',
 };
 
 export function Toasts() {

@@ -134,13 +134,11 @@ export function CustomSkillsModal({ open, skills, onClose, onChanged }: Props) {
         type,
         payload: {
           skillId: skill.id,
-          rawText: skill.rawText,
           compiled: {
             title: skill.title,
             appliesTo: skill.appliesTo,
             ageBands: skill.ageBands,
             languages: skill.languages,
-            instruction: skill.instruction,
           },
         },
       })
@@ -273,7 +271,7 @@ export function CustomSkillsModal({ open, skills, onClose, onChanged }: Props) {
       widthClass="max-w-3xl"
     >
       <div className="space-y-5">
-        <p className="rounded-2xl border-2 border-ink bg-gold px-4 py-3 text-sm font-bold text-ink">
+        <p className="rounded-2xl border-2 border-ink bg-gold px-4 py-3 text-sm font-bold text-[var(--on-accent)]">
           {t('skills.privacyNote')}
         </p>
 
@@ -351,12 +349,12 @@ export function CustomSkillsModal({ open, skills, onClose, onChanged }: Props) {
         </section>
 
         {error ? (
-          <p className="rounded-2xl border-2 border-ink bg-[#FFE4E6] px-4 py-2 text-sm font-bold text-[#BE123C]">
+          <p className="rounded-2xl border-2 border-ink bg-[var(--danger-bg)] px-4 py-2 text-sm font-bold text-[var(--danger-text)]">
             {error}
           </p>
         ) : null}
         {notice ? (
-          <p className="rounded-2xl border-2 border-ink bg-gold px-4 py-2 text-sm font-bold text-ink">{notice}</p>
+          <p className="rounded-2xl border-2 border-ink bg-gold px-4 py-2 text-sm font-bold text-[var(--on-accent)]">{notice}</p>
         ) : null}
 
         <section className="space-y-3">
@@ -467,7 +465,7 @@ export function CustomSkillsModal({ open, skills, onClose, onChanged }: Props) {
                       <span className="block text-xs font-extrabold text-ink">{t('skills.instructionLabel')}</span>
                       <p className="text-xs font-semibold text-ink-muted">{draft.instruction}</p>
                       {draft.safetyWarning ? (
-                        <p className="text-xs font-bold text-[#BE123C]">
+                        <p className="text-xs font-bold text-[var(--danger-text)]">
                           {t('skills.safetyWarning', { text: draft.safetyWarning })}
                         </p>
                       ) : null}

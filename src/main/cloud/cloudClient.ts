@@ -37,7 +37,7 @@ export type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<CloudHttpResponse>;
 
-export type CloudTask = 'outline' | 'story' | 'cover' | 'page_image' | 'tts' | 'stt' | 'explain';
+export type CloudTask = 'outline' | 'story' | 'cover' | 'page_image' | 'tts' | 'stt' | 'explain' | 'safety';
 
 export interface CloudGenerateRequest {
   task: CloudTask;

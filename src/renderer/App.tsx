@@ -176,7 +176,7 @@ export function App() {
       </header>
 
       {showBanner ? (
-        <div className="flex shrink-0 items-center gap-3 border-b-2 border-ink bg-gold px-5 py-2 text-sm font-bold text-ink">
+        <div className="flex shrink-0 items-center gap-3 border-b-2 border-ink bg-gold px-5 py-2 text-sm font-bold text-[var(--on-accent)]">
           <span className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
             {update.message}

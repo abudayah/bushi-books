@@ -11,7 +11,7 @@ interface Props {
   hint: string;
   language: BookLanguage;
   onToggle: () => void;
-  /** Full-screen reader supplies its own button chrome so the controls match the night/paper theme. */
+  /** Full-screen reader supplies its own button chrome so the controls match the reader toolbar. */
   chromeClass?: string;
 }
 

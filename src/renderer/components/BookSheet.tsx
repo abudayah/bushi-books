@@ -47,8 +47,12 @@ function Illustration({
 }) {
   const src = imageUrl(book.id, page.image);
   const altText = page.image.prompt?.trim() || page.title || `Illustration for page ${page.index}`;
+  const aspect = page.image.aspect?.replace(':', ' / ');
   return (
-    <div className={`page-art-frame ${className}`}>
+    <div
+      className={`page-art-frame ${aspect ? 'page-art-hug' : ''} ${className}`}
+      style={aspect ? { aspectRatio: aspect } : undefined}
+    >
       {src ? (
         <img
           src={src}

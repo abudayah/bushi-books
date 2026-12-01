@@ -9,5 +9,8 @@ export function scrubSecrets(text: string, api: ApiConfig): string {
   return out
     .replace(/bearer\s+[^\s'"]+/gi, 'Bearer [redacted]')
     .replace(/(x-goog-api-key:\s*)[^\s'"]+/gi, '$1[redacted]')
-    .replace(/([?&]key=)[^&\s'"]+/gi, '$1[redacted]');
+    .replace(/([?&]key=)[^&\s'"]+/gi, '$1[redacted]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
+    .replace(/bb_inst_[A-Za-z0-9_-]+/g, '[redacted-token]')
+    .replace(/BUSHI-[A-Za-z0-9-]+/gi, '[redacted-code]');
 }

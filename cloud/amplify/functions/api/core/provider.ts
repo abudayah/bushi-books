@@ -61,6 +61,7 @@ export function resolveModelForTask(task: AiTaskType, routing: ModelRoutingConfi
     stt: routing.sttModel,
     skill_compile: routing.skillCompileModel,
     explain: routing.skillCompileModel,
+    safety: routing.outlineModel,
   };
   const chosen = map[task];
   if (!routing.allowedModels.includes(chosen)) {
@@ -89,7 +90,7 @@ export class AlibabaProviderClient implements ProviderClient {
     }
     const model = resolveModelForTask(req.task, routing);
 
-    if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain') {
+    if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain' || req.task === 'safety') {
       return this.callChat(model, req, routing.alibabaBaseUrl);
     }
     if (req.task === 'cover' || req.task === 'page_image') {

@@ -682,7 +682,7 @@ describe('cloud quota and revocation errors surface friendly messages', () => {
     expect(requests.length).toBeGreaterThan(0);
     for (const request of requests) {
       expect(request.bookId).toBe(bookId);
-      expect(request.task).toBe('outline');
+      expect(['safety', 'outline']).toContain(request.task);
     }
   });
 
@@ -768,6 +768,7 @@ describe('cloud-activated generator completes a book with no local keys', () => 
         requests.push(request);
         if (request.task === 'outline') return { content: JSON.stringify(outlinePayload), quota: null };
         if (request.task === 'story') return { content: JSON.stringify(storyPayload), quota: null };
+        if (request.task === 'safety') return { content: JSON.stringify({ safe: true, issues: [] }), quota: null };
         return { b64_json: PNG_BYTES.toString('base64'), quota: null };
       },
     };
@@ -814,7 +815,55 @@ describe('cloud-activated generator completes a book with no local keys', () => 
     expect(tasks).toContain('story');
     expect(tasks).toContain('cover');
     expect(tasks).toContain('page_image');
+    expect(tasks).toContain('safety');
     for (const r of requests) expect(r.bookId).toBe(bookId);
+  });
+
+  it('reviews safety through the cloud even when a legacy local provider key is still stored', async () => {
+    forbidLocalFetch();
+    const requests: CloudGenerateRequest[] = [];
+    const cloud = {
+      isActivated: () => true,
+      generate: async (request: CloudGenerateRequest) => {
+        requests.push(request);
+        if (request.task === 'outline') return { content: JSON.stringify(outlinePayload), quota: null };
+        if (request.task === 'story') return { content: JSON.stringify(storyPayload), quota: null };
+        if (request.task === 'safety') return { content: JSON.stringify({ safe: true, issues: [] }), quota: null };
+        return { b64_json: PNG_BYTES.toString('base64'), quota: null };
+      },
+    };
+    const config = new ConfigStore(root);
+    config.save({ ...config.load(), api: { ...config.load().api, apiKey: 'sk-legacy-local-key', geminiApiKey: 'AIzaLegacyLocalKey' } });
+    const profiles = new ProfileStore(root);
+    const library = new LibraryStore(root);
+    const profileId = profiles.create({ name: 'Omar', age: 8, avatar: '🦉' }).id;
+    const events: GenerationProgress[] = [];
+    const generator = new BookGenerator({
+      config,
+      skills: () => loadSkills(fileURLToPath(new URL('../skills', import.meta.url))),
+      library,
+      profiles,
+      state: new StateStore(root),
+      diagnostics: new DiagnosticsStore(root, config),
+      emit: (progress) => events.push(progress),
+      cloud,
+    });
+    const { bookId } = generator.start({
+      profileId,
+      title: 'The Kind Rocket',
+      idea: 'a rocket that helps friends',
+      format: 'chapter',
+      genre: 'adventure',
+      language: 'en',
+      pageCount: 4,
+      age: 8,
+    });
+    const last = await waitForDone(events);
+    expect(last.phase).toBe('done');
+    const safetyCalls = requests.filter((r) => r.task === 'safety');
+    expect(safetyCalls.length).toBeGreaterThanOrEqual(2);
+    for (const r of safetyCalls) expect(r.bookId).toBe(bookId);
+    expect(requests.every((r) => r.bookId === bookId)).toBe(true);
   });
 });
 

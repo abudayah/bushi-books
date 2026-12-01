@@ -220,7 +220,7 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
       {loading ? (
         <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
           {Array.from({ length: 6 }, (_, i) => (
-            <div key={i} className="aspect-[3/4] animate-pulse rounded-[6px_18px_18px_6px] border-2 border-ink/20 bg-subtle" />
+            <div key={i} className="aspect-[3/4] animate-pulse rounded-s-[6px] rounded-e-[18px] border-2 border-ink/20 bg-subtle" />
           ))}
         </div>
       ) : (

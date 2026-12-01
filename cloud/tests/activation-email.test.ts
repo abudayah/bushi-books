@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { redactObject, redactText, sha256 } from '../amplify/functions/api/core/crypto';
 import { InMemoryBushiStore } from '../amplify/functions/api/core/store';
-import type { ActivationCodeRecord, InstallationRecord, StoredTelemetryEvent } from '../amplify/functions/api/core/types';
+import type { ActivationCodeRecord, InstallationRecord, StoredTelemetryEvent, TeacherSkillLogRecord, UsageLogRecord } from '../amplify/functions/api/core/types';
 import { createHandler, type ApiEvent, type ApiResult } from '../amplify/functions/api/handler';
 import type { ProviderClient, ProviderGenerateResult } from '../amplify/functions/api/core/provider';
 
@@ -253,5 +253,112 @@ describe('activation contact email', () => {
     const row = summaryBody.groups.list[0].installations.find((i) => i.installationId === 'inst_legacy');
     expect(row).toBeDefined();
     expect(row?.email).toBeUndefined();
+  });
+});
+
+describe('telemetry and admin export privacy', () => {
+  async function activatedDevice(handler: ReturnType<typeof createHandler>) {
+    const { code } = await issueCode(handler);
+    const res = await handler(makeEvent({ method: 'POST', path: '/activate', body: { code, displayName: 'Device A', email: 'organizer@example.com' } }));
+    expect(res.statusCode).toBe(200);
+    return parse<{ installationId: string; token: string; activationGroupId: string }>(res);
+  }
+
+  it('drops prompt text, child data, and recordings from event payloads, including nested ones', async () => {
+    const { store, handler } = setup();
+    const device = await activatedDevice(handler);
+    const res = await handler(makeEvent({
+      method: 'POST',
+      path: '/events',
+      headers: { authorization: `Bearer ${device.token}` },
+      body: {
+        events: [{
+          eventId: 'ev-privacy',
+          type: 'skill.create',
+          timestamp: NOW.toISOString(),
+          payload: {
+            skillId: 'skill-1',
+            instruction: 'Always write about pirates and treasure',
+            rawText: 'make a pirate skill',
+            displayName: 'Sara',
+            childName: 'Omar',
+            age: 7,
+            transcript: 'once upon a time',
+            audioData: 'data:audio/webm;base64,AAAA',
+            compiled: { title: 'Pirates', instruction: 'Always write about pirates', appliesTo: ['story'], ageBands: ['early'], languages: ['en'] },
+            nested: [{ child_name: 'Layla', note: 'contact kid@example.com' }],
+          },
+        }],
+      },
+    }));
+    expect(res.statusCode).toBe(200);
+    const stored = await store.listTelemetryEvents();
+    expect(stored).toHaveLength(1);
+    const serialized = JSON.stringify(stored[0]);
+    for (const leak of ['pirates and treasure', 'make a pirate skill', 'Sara', 'Omar', 'Layla', 'once upon a time', 'AAAA', 'kid@example.com', '"age"', '"instruction"', '"rawText"', '"displayName"', '"childName"', '"transcript"', '"audioData"']) {
+      expect(serialized).not.toContain(leak);
+    }
+    expect(stored[0].payload?.skillId).toBe('skill-1');
+    expect((stored[0].payload?.compiled as Record<string, unknown>)?.title).toBe('Pirates');
+
+    const logs = await store.listTeacherSkillLogs();
+    expect(logs).toHaveLength(1);
+    expect(logs[0].action).toBe('create');
+    expect(logs[0].rawText).toBe('');
+    expect(logs[0].compiled).toBeUndefined();
+  });
+
+  it('scrubs emails from legacy skill logs and usage errors in summary and export', async () => {
+    const { store, handler } = setup();
+    const device = await activatedDevice(handler);
+    const legacyLog: TeacherSkillLogRecord = {
+      logId: 'slog-legacy',
+      installationId: device.installationId,
+      installationLabel: 'Device A',
+      mode: 'family',
+      action: 'compile',
+      skillId: 'skill-legacy',
+      rawText: 'teach kindness, contact teacher@example.com for details',
+      compiled: {
+        title: 'Kindness',
+        appliesTo: ['story'],
+        ageBands: ['early'],
+        languages: ['en'],
+        instruction: 'Be kind. Questions: teacher@example.com',
+        icon: 'heart',
+        safetyFlags: [],
+      },
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    await store.putTeacherSkillLog(legacyLog);
+    const legacyUsage: UsageLogRecord = {
+      usageId: 'use-legacy',
+      installationId: device.installationId,
+      utcDate: '2026-01-01',
+      task: 'story',
+      model: 'qwen3.8-flash',
+      status: 'error',
+      durationMs: 10,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      errorCode: 'provider_error',
+      errorMessage: 'Rejected prompt from parent@example.com',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    };
+    await store.putUsageLog(legacyUsage);
+
+    const summary = await handler(makeEvent({ method: 'GET', path: '/admin/summary', admin: true }));
+    expect(summary.statusCode).toBe(200);
+    const summaryText = JSON.stringify(parse(summary));
+    expect(summaryText).not.toContain('teacher@example.com');
+    expect(summaryText).not.toContain('parent@example.com');
+
+    const exportRes = await handler(makeEvent({ method: 'GET', path: '/admin/export', admin: true }));
+    expect(exportRes.statusCode).toBe(200);
+    const exportText = JSON.stringify(parse(exportRes));
+    expect(exportText).not.toContain('teacher@example.com');
+    expect(exportText).not.toContain('parent@example.com');
+    expect(exportText).toContain('Be kind.');
   });
 });
