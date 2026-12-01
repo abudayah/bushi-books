@@ -1760,21 +1760,51 @@ function RoutingTab({
         <p className="text-xs text-slate-500">
           Config version {config.version} · Last updated {formatDateTime(config.updatedAt)}
         </p>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <div className="rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900">
+            <strong>Google Gemini:</strong> writing, Story Bible, skills, STT and TTS
+          </div>
+          <div className="rounded-md border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-900">
+            <strong>Alibaba:</strong> cover and page illustrations
+          </div>
+        </div>
       </div>
 
-      <div>
-        <label className="block text-xs font-medium text-slate-700">
-          Alibaba Base URL
-        </label>
-        <input
-          type="url"
-          required
-          value={draft.alibabaBaseUrl}
-          onChange={(e) =>
-            setDraft((prev) => ({ ...prev, alibabaBaseUrl: e.target.value }))
-          }
-          className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-        />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label className="block text-xs font-medium text-slate-700">
+            Gemini / Google AI Studio Base URL
+          </label>
+          <input
+            type="url"
+            required
+            value={draft.geminiBaseUrl}
+            onChange={(e) =>
+              setDraft((prev) => ({ ...prev, geminiBaseUrl: e.target.value }))
+            }
+            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+          />
+          <p className="mt-1 text-[11px] text-slate-500">
+            Story, outline, Story Bible, skills, voice transcription and read-aloud use Gemini.
+          </p>
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-700">
+            Alibaba / DashScope Base URL
+          </label>
+          <input
+            type="url"
+            required
+            value={draft.alibabaBaseUrl}
+            onChange={(e) =>
+              setDraft((prev) => ({ ...prev, alibabaBaseUrl: e.target.value }))
+            }
+            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+          />
+          <p className="mt-1 text-[11px] text-slate-500">
+            Cover and page image generation remain on Alibaba.
+          </p>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
