@@ -45,9 +45,9 @@ export function UpdatesTab() {
 
   const tone =
     status?.state === 'ready' || status?.state === 'current'
-      ? 'text-[#166534]'
+      ? 'text-[var(--good-text)]'
       : status?.state === 'error'
-        ? 'text-[#B45309]'
+        ? 'text-[var(--warn-text)]'
         : 'text-ink-muted';
 
   return (

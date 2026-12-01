@@ -96,6 +96,11 @@ const BLOCKED_PAYLOAD_KEYS = new Set([
   'bookfile',
   'illustration',
   'illustrations',
+  'instruction',
+  'displayname',
+  'readername',
+  'child_name',
+  'story_text',
 ]);
 
 export function redactString(value: string): string {

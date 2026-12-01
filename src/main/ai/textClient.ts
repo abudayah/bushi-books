@@ -98,7 +98,7 @@ export interface TextCallOptions {
   onUsage?: (usage: TokenUsage) => void;
   /** When activated, outline/story calls go through the cloud proxy instead of a local provider key. */
   cloud?: CloudGenerateBridge | null;
-  cloudTask?: 'outline' | 'story' | 'explain';
+  cloudTask?: 'outline' | 'story' | 'explain' | 'safety';
   bookId?: string;
 }
 

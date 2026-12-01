@@ -1,8 +1,10 @@
 {
   "name": "bushi-books",
   "productName": "Bushi Books",
+  "desktopName": "bushi-books",
   "version": "1.0.15",
   "description": "Local-first illustrated storybook creator for kids, powered by Alibaba Token Plan models.",
+  "homepage": "https://github.com/abudayah/bushi-books",
   "private": true,
   "main": "dist-electron/main.js",
   "author": "Bushi Books",
@@ -18,6 +20,7 @@
     "icons": "node scripts/make-icons.mjs",
     "package:mac": "npm run build && electron-builder --mac",
     "package:win": "npm run build && electron-builder --win nsis",
+    "package:chromeos": "npm run build && electron-builder --linux deb AppImage --x64 --arm64",
     "start": "electron ."
   },
   "dependencies": {

@@ -48,7 +48,7 @@ export function PinPad({ busy, error, onSubmit }: Props) {
           <div
             key={index}
             className={`h-14 w-12 rounded-2xl border-2 border-ink text-center text-3xl leading-[3.2rem] transition ${
-              pin.length > index ? 'bg-gold text-ink shadow-ink-sm' : 'bg-surface text-ink-muted'
+              pin.length > index ? 'bg-gold text-[var(--on-accent)] shadow-ink-sm' : 'bg-surface text-ink-muted'
             }`}
           >
             {pin.length > index ? '•' : ''}
@@ -69,7 +69,7 @@ export function PinPad({ busy, error, onSubmit }: Props) {
           </button>
         ))}
       </div>
-      <p className={`mt-4 min-h-5 text-center text-sm font-semibold ${error ? 'text-[#BE123C]' : 'text-ink-muted'}`}>
+      <p className={`mt-4 min-h-5 text-center text-sm font-semibold ${error ? 'text-[var(--danger-text)]' : 'text-ink-muted'}`}>
         {error || t('settings.pinProtected')}
       </p>
     </div>

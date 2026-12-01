@@ -339,3 +339,71 @@ describe('pilot compatibility', () => {
     expect(await configFor(second.body.token)).toBe(false);
   });
 });
+
+describe('code rotation respects group redemption state', () => {
+  it('keeps a paused group paused after rotation, then accepts devices once resumed', async () => {
+    const { store, handler } = setup();
+    const { code, activationGroupId } = await issueCode(handler);
+    const first = await activate(handler, code, 'Device A');
+    expect(first.res.statusCode).toBe(200);
+
+    const pause = await handler(makeEvent({
+      method: 'PUT',
+      path: `/admin/groups/${activationGroupId}`,
+      admin: true,
+      body: { redemptionsPaused: true },
+    }));
+    expect(pause.statusCode).toBe(200);
+
+    const rotate = await handler(makeEvent({ method: 'POST', path: `/admin/groups/${activationGroupId}/rotate`, admin: true }));
+    expect(rotate.statusCode).toBe(201);
+    const rotated = parse<{ code: string; codeId: string }>(rotate);
+    expect(rotated.code).not.toBe(code);
+
+    const rotatedRecord = await store.getActivationCode(rotated.codeId);
+    expect(rotatedRecord?.redemptionsPaused).toBe(true);
+
+    const blocked = await activate(handler, rotated.code, 'Device B');
+    expect(blocked.res.statusCode).toBe(409);
+    expect(parse<{ error: { code: string } }>(blocked.res).error.code).toBe('redemptions_paused');
+
+    const oldCode = await activate(handler, code, 'Device C');
+    expect(oldCode.res.statusCode).toBe(409);
+    expect(parse<{ error: { code: string } }>(oldCode.res).error.code).toBe('code_revoked');
+
+    const resume = await handler(makeEvent({
+      method: 'PUT',
+      path: `/admin/groups/${activationGroupId}`,
+      admin: true,
+      body: { redemptionsPaused: false },
+    }));
+    expect(resume.statusCode).toBe(200);
+
+    const accepted = await activate(handler, rotated.code, 'Device B');
+    expect(accepted.res.statusCode).toBe(200);
+    expect(accepted.body.activationGroupId).toBe(activationGroupId);
+  });
+
+  it('cannot bypass group revocation by rotating the code', async () => {
+    const { handler } = setup();
+    const { code, activationGroupId } = await issueCode(handler);
+    const first = await activate(handler, code, 'Device A');
+    expect(first.res.statusCode).toBe(200);
+
+    const revoke = await handler(makeEvent({
+      method: 'PUT',
+      path: `/admin/groups/${activationGroupId}`,
+      admin: true,
+      body: { revoked: true },
+    }));
+    expect(revoke.statusCode).toBe(200);
+
+    const rotate = await handler(makeEvent({ method: 'POST', path: `/admin/groups/${activationGroupId}/rotate`, admin: true }));
+    expect(rotate.statusCode).toBe(201);
+    const rotated = parse<{ code: string }>(rotate);
+
+    const blocked = await activate(handler, rotated.code, 'Device B');
+    expect(blocked.res.statusCode).toBe(409);
+    expect(parse<{ error: { code: string } }>(blocked.res).error.code).toBe('code_revoked');
+  });
+});

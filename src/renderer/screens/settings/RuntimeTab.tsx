@@ -358,7 +358,7 @@ export function RuntimeTab() {
                       <span>{t('usage.in', { count: formatCount(entry.inputTokens) })}</span>
                       <span>{t('usage.out', { count: formatCount(entry.outputTokens) })}</span>
                       {entry.cachedTokens > 0 ? (
-                        <span className="text-[#166534]">
+                        <span className="text-[var(--good-text)]">
                           {t('usage.cached', { count: formatCount(entry.cachedTokens) })}
                           {hitPct !== null ? ` (${t('runtime.usageCachedPct', { pct: hitPct })})` : ''}
                         </span>
@@ -388,7 +388,7 @@ export function RuntimeTab() {
                                   <span>{t('usage.in', { count: formatCount(usage.inputTokens) })}</span>
                                   <span>{t('usage.out', { count: formatCount(usage.outputTokens) })}</span>
                                   {usage.cachedTokens > 0 ? (
-                                    <span className="text-[#166534]">
+                                    <span className="text-[var(--good-text)]">
                                       {t('usage.cached', { count: formatCount(usage.cachedTokens) })}
                                       {pHitPct !== null ? ` (${t('runtime.usageCachedPct', { pct: pHitPct })})` : ''}
                                     </span>

@@ -1,6 +1,14 @@
 import type { ApiConfig, StoryProvider, TokenUsage } from '../../shared/types';
 import { HttpError } from './http';
-import { chat, chatJson, type ChatMessage } from './textClient';
+import { chat, chatJson, isCloudTerminalError, type ChatMessage, type CloudGenerateBridge } from './textClient';
+
+export interface SafetyCallOptions {
+  signal?: AbortSignal;
+  onUsage?: (usage: TokenUsage) => void;
+  /** Activated installations must review through the backend, never a local provider key. */
+  cloud?: CloudGenerateBridge | null;
+  bookId?: string;
+}
 
 export type SafetyCheckKind = 'idea' | 'story' | 'imagePrompt';
 
@@ -145,7 +153,7 @@ export async function verifySafetyWithModel(
   provider: StoryProvider,
   kind: SafetyCheckKind,
   text: string,
-  options: { signal?: AbortSignal; onUsage?: (usage: TokenUsage) => void } = {},
+  options: SafetyCallOptions = {},
 ): Promise<SafetyCheckResult> {
   const blocklist = checkSafetyBlocklist(text, kind);
   if (!blocklist.safe) return blocklist;
@@ -174,6 +182,9 @@ export async function verifySafetyWithModel(
     retries: 1,
     validate: isValidSafetyPayload,
     onUsage: options.onUsage,
+    cloud: options.cloud,
+    cloudTask: 'safety',
+    ...(options.bookId ? { bookId: options.bookId } : {}),
   });
 
   const issues = (payload.issues ?? [])
@@ -221,7 +232,7 @@ export async function rewriteSafeImagePrompt(
   provider: StoryProvider,
   originalPrompt: string,
   issues: string[],
-  options: { signal?: AbortSignal; onUsage?: (usage: TokenUsage) => void } = {},
+  options: SafetyCallOptions = {},
 ): Promise<string> {
   if (!model) return sanitizeImagePromptForSafety(originalPrompt);
   try {
@@ -247,13 +258,17 @@ export async function rewriteSafeImagePrompt(
         thinkingTask: 'word',
         retries: 1,
         onUsage: options.onUsage,
+        cloud: options.cloud,
+        cloudTask: 'safety',
+        ...(options.bookId ? { bookId: options.bookId } : {}),
       },
     );
     const cleaned = rewritten.trim();
     if (!cleaned) return sanitizeImagePromptForSafety(originalPrompt);
     const blocklist = checkSafetyBlocklist(cleaned, 'imagePrompt');
     return blocklist.safe ? cleaned : sanitizeImagePromptForSafety(cleaned);
-  } catch {
+  } catch (error) {
+    if (isCloudTerminalError(error)) throw error;
     return sanitizeImagePromptForSafety(originalPrompt);
   }
 }

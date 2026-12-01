@@ -1222,6 +1222,8 @@ export class BookGenerator {
       const verdict = await verifySafetyWithModel(config.api, safetyModel, provider, kind, text, {
         signal: job.controller.signal,
         onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(safetyModel, provider)),
+        cloud: this.deps.cloud ?? null,
+        bookId: job.bookId,
       });
       if (!verdict.safe) {
         this.debug(job, {
@@ -1235,6 +1237,7 @@ export class BookGenerator {
       return verdict;
     } catch (error) {
       if (job.controller.signal.aborted || error instanceof CancelledError) throw error;
+      if (isCloudTerminalError(error)) throw error;
       this.debug(job, {
         phase: kind === 'idea' ? 'outline' : kind === 'story' ? 'story' : 'page',
         model: safetyModel,
@@ -1307,7 +1310,12 @@ export class BookGenerator {
           storyProvider,
           activePrompt,
           promptCheck.issues,
-          { signal: job.controller.signal, onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(safetyModel, storyProvider)) },
+          {
+            signal: job.controller.signal,
+            onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(safetyModel, storyProvider)),
+            cloud: this.deps.cloud ?? null,
+            bookId: job.bookId,
+          },
         );
       }
 
@@ -1380,7 +1388,12 @@ export class BookGenerator {
           storyProvider,
           activePrompt,
           ['Provider moderation rejected the previous prompt'],
-          { signal: job.controller.signal, onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(safetyModel, storyProvider)) },
+          {
+            signal: job.controller.signal,
+            onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(safetyModel, storyProvider)),
+            cloud: this.deps.cloud ?? null,
+            bookId: job.bookId,
+          },
         );
         result = await attemptPaint(activePrompt);
       }

@@ -76,6 +76,25 @@ describe('telemetry identifiers and privacy', () => {
     expect(serialized).not.toContain('Layla');
   });
 
+  it('drops skill prompt text and organizer display names from skill events', () => {
+    const payload = redactPayload({
+      skillId: 'skill-1',
+      selected: true,
+      rawText: 'make a pirate skill',
+      instruction: 'Always write about pirates and treasure',
+      displayName: 'Sara',
+      child_name: 'Omar',
+      story_text: 'Once upon a time',
+      compiled: { title: 'Pirates', instruction: 'Always write about pirates', appliesTo: ['story'] },
+    });
+    expect(payload).toMatchObject({ skillId: 'skill-1', selected: true });
+    expect((payload?.compiled as Record<string, unknown>)?.title).toBe('Pirates');
+    const serialized = JSON.stringify(payload);
+    for (const forbidden of ['pirates and treasure', 'make a pirate skill', 'Sara', 'Omar', 'Once upon a time', '"instruction"', '"rawText"', '"displayName"', '"child_name"', '"story_text"']) {
+      expect(serialized).not.toContain(forbidden);
+    }
+  });
+
   it('redacts secrets, codes, tokens, emails and local paths before persistence', () => {
     const dir = tempDir();
     try {

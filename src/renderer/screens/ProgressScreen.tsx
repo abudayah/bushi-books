@@ -134,10 +134,10 @@ const MODEL_TASKS: { task: RouteTask; labelKey: TranslationKey; phase: Generatio
 ];
 
 const STATUS_STYLE: Record<DebugLogEntry['status'], string> = {
-  start: 'bg-amber-100 text-amber-900 border-amber-300',
-  ok: 'bg-emerald-100 text-emerald-900 border-emerald-300',
-  fallback: 'bg-sky-100 text-sky-900 border-sky-300',
-  error: 'bg-rose-100 text-rose-900 border-rose-300',
+  start: 'bg-[var(--warn-bg)] text-[var(--warn-text)] border-[var(--warn-text)]/40',
+  ok: 'bg-[var(--good-bg)] text-[var(--good-text)] border-[var(--good-text)]/40',
+  fallback: 'bg-subtle text-ink border-ink/25',
+  error: 'bg-[var(--danger-bg)] text-[var(--danger-text)] border-[var(--danger-text)]/40',
 };
 
 function logTime(at: string): string {
@@ -198,9 +198,9 @@ function DebugPanel({ progress }: { progress: GenerationProgress }) {
               key={task}
               className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 ${
                 running
-                  ? 'border-amber-400 bg-amber-50 text-amber-900'
+                  ? 'border-[var(--warn-text)]/40 bg-[var(--warn-bg)] text-[var(--warn-text)]'
                   : model
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                    ? 'border-[var(--good-text)]/40 bg-[var(--good-bg)] text-[var(--good-text)]'
                     : 'border-ink/20 bg-surface text-ink-muted'
               }`}
             >
@@ -221,7 +221,7 @@ function DebugPanel({ progress }: { progress: GenerationProgress }) {
             {t('usage.out', { count: progress.usage.outputTokens.toLocaleString() })}
           </span>
           {progress.usage.cachedTokens > 0 ? (
-            <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-800">
+            <span className="rounded border border-[var(--good-text)]/40 bg-[var(--good-bg)] px-2 py-0.5 text-[var(--good-text)]">
               {t('usage.cached', { count: progress.usage.cachedTokens.toLocaleString() })}
             </span>
           ) : null}

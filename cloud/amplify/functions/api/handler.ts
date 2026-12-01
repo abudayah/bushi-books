@@ -92,8 +92,8 @@ const MAX_EVENT_BATCH = 200;
 const MAX_REDEMPTIONS_PER_WINDOW = 30;
 const MAX_DISPLAY_NAME_LENGTH = 60;
 const MAX_EMAIL_LENGTH = 254;
-const BOOK_TASKS: AiTaskType[] = ['outline', 'story'];
-const GENERATE_TASKS: AiTaskType[] = ['outline', 'story', 'cover', 'page_image', 'tts', 'stt', 'explain'];
+const BOOK_TASKS: AiTaskType[] = ['outline', 'story', 'safety'];
+const GENERATE_TASKS: AiTaskType[] = ['outline', 'story', 'cover', 'page_image', 'tts', 'stt', 'explain', 'safety'];
 const SKILL_EVENT_RE = /^(?:custom_)?skill\.(create|update|delete|select|compile)$/;
 
 /** Every provider task maps to an explicit entitlement; nothing is implicitly allowed. */
@@ -106,6 +106,7 @@ const TASK_CAPABILITY: Record<AiTaskType, keyof AiCapabilities> = {
   stt: 'canTranscribeVoice',
   skill_compile: 'canGenerateStories',
   explain: 'canGenerateStories',
+  safety: 'canGenerateStories',
 };
 
 /** UTC hour bucket: bounds brute force and runaway sharing without capping devices. */
@@ -417,7 +418,7 @@ async function handleGenerate(
   if (!body) return error(400, 'invalid_body', 'Request body must be a JSON object.');
   const task = body.task;
   if (!GENERATE_TASKS.includes(task as AiTaskType)) {
-    return error(400, 'invalid_task', 'task must be one of outline, story, cover, page_image, tts, stt, explain.');
+    return error(400, 'invalid_task', 'task must be one of outline, story, cover, page_image, tts, stt, explain, safety.');
   }
   const aiTask = task as AiTaskType;
   const isBookTask = BOOK_TASKS.includes(aiTask);
@@ -596,6 +597,19 @@ async function handleSkillsCompile(
 function skillActionFromType(type: string): TeacherSkillLogRecord['action'] | null {
   const match = SKILL_EVENT_RE.exec(type);
   return match ? (match[1] as TeacherSkillLogRecord['action']) : null;
+}
+
+/** Legacy rows may predate write-time scrubbing; scrub PII/secrets again on every Admin read. */
+function redactUsageRecord(record: UsageLogRecord): UsageLogRecord {
+  return record.errorMessage ? { ...record, errorMessage: redactText(record.errorMessage) } : record;
+}
+
+function redactSkillLog(log: TeacherSkillLogRecord): TeacherSkillLogRecord {
+  return {
+    ...log,
+    rawText: redactText(log.rawText),
+    ...(log.compiled ? { compiled: { ...log.compiled, instruction: redactText(log.compiled.instruction) } } : {}),
+  };
 }
 
 async function mirrorSkillEvent(store: BushiStore, installation: InstallationRecord, ev: StoredTelemetryEvent): Promise<void> {
@@ -812,11 +826,11 @@ async function handleAdminSummary(store: BushiStore, now: () => Date): Promise<A
       totals,
       byTask,
       byDay,
-      recent: usage.slice(0, 50),
-      recentErrors: usage.filter((u) => u.status === 'error').slice(0, 10),
+      recent: usage.slice(0, 50).map(redactUsageRecord),
+      recentErrors: usage.filter((u) => u.status === 'error').slice(0, 10).map(redactUsageRecord),
     },
     telemetry: { recentCount: events.length },
-    teacherSkillLogs: skillLogs,
+    teacherSkillLogs: skillLogs.map(redactSkillLog),
   });
 }
 
@@ -897,6 +911,15 @@ async function handleAdminUpdateGroup(event: ApiEvent, store: BushiStore, groupI
   if (Object.keys(patch).length === 0) return error(400, 'empty_patch', 'Provide at least one field to update.');
   const updated = await store.updateActivationGroup(groupId, patch);
   if (!updated) return error(404, 'not_found', 'Activation group not found.');
+  // Resuming a group reopens its codes, including a rotated code that inherited the pause.
+  if (patch.redemptionsPaused === false) {
+    const codes = await store.listActivationCodes();
+    for (const code of codes) {
+      if (code.activationGroupId === groupId && !code.revoked && code.redemptionsPaused) {
+        await store.updateActivationCode(code.codeHash, { redemptionsPaused: false });
+      }
+    }
+  }
   return json(200, { group: updated });
 }
 
@@ -919,7 +942,8 @@ async function handleAdminRotateCode(event: ApiEvent, store: BushiStore, groupId
     mode: 'family',
     dailyBookLimit: group.dailyBookLimit,
     activationGroupId: groupId,
-    redemptionsPaused: false,
+    // A rotated code must never reopen a group whose redemptions are paused.
+    redemptionsPaused: group.redemptionsPaused === true,
     redemptionCount: 0,
     createdAt: timestamp,
   };
@@ -1152,14 +1176,14 @@ async function handleAdminExport(store: BushiStore, now: () => Date): Promise<Ap
   return json(200, {
     exportedAt: now().toISOString(),
     configVersion: config.version,
-    usage,
+    usage: usage.map(redactUsageRecord),
     // Re-redact on the way out: pilot-era events may predate server-side email scrubbing.
     telemetry: telemetry.map((ev) => ({
       ...ev,
       type: redactText(ev.type),
       ...(ev.payload !== undefined ? { payload: redactObject(ev.payload) as Record<string, unknown> } : {}),
     })),
-    teacherSkillLogs,
+    teacherSkillLogs: teacherSkillLogs.map(redactSkillLog),
   });
 }
 

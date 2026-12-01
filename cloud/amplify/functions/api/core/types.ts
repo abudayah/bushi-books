@@ -11,7 +11,8 @@ export type AiTaskType =
   | 'tts'
   | 'stt'
   | 'skill_compile'
-  | 'explain';
+  | 'explain'
+  | 'safety';
 
 export interface ActivationCodeRecord {
   codeHash: string;

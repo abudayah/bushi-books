@@ -54,9 +54,6 @@
   --color-mint: #4ade80;
   --color-coral: #fb7185;
   --color-sky: #38bdf8;
-  --color-night: #1f1336;
-  --color-night-2: #352359;
-  --color-night-line: #c4b5fd;
   --font-ui: 'Fredoka', 'Nunito', 'Quicksand', ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
   --font-arabic-ui: 'Noto Naskh Arabic', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', 'Fredoka', ui-rounded, system-ui, sans-serif;
   --font-story: 'Iowan Old Style', 'Georgia', serif;
@@ -93,6 +90,8 @@
   --danger-text: #be123c;
   --good-bg: #dcfce7;
   --good-text: #166534;
+  --warn-bg: #fef3c7;
+  --warn-text: #b45309;
   --on-primary: #ffffff;
   --on-accent: var(--color-ink);
   --scrim: rgba(24, 18, 36, 0.45);
@@ -458,10 +457,6 @@ textarea:focus-visible {
     background: var(--color-cream);
     color: var(--color-ink);
   }
-  .paper-cozy {
-    background: #1f1336;
-    color: #faf5ff;
-  }
 
   .story-text {
     font-family: var(--font-story);
@@ -739,14 +734,12 @@ textarea:focus-visible {
 }
 
 /* ---------- editorial storybook layouts (zero-crop) ---------- */
-.paper,
-.paper-cozy {
+.paper {
   position: relative;
   overflow: hidden;
 }
 
-.paper::before,
-.paper-cozy::before {
+.paper::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -757,14 +750,6 @@ textarea:focus-visible {
     radial-gradient(rgba(45, 27, 78, 0.1) 0.4px, transparent 0.5px);
   background-size: 7px 7px, 11px 11px;
   mix-blend-mode: multiply;
-}
-
-.paper-cozy::before {
-  opacity: 0.09;
-  background-image:
-    radial-gradient(rgba(250, 245, 255, 0.35) 0.45px, transparent 0.55px),
-    radial-gradient(rgba(196, 181, 253, 0.25) 0.4px, transparent 0.5px);
-  mix-blend-mode: screen;
 }
 
 .sheet-host {
@@ -788,6 +773,17 @@ textarea:focus-visible {
   min-height: 0;
   width: 100%;
   height: 100%;
+}
+
+/* Frames sized from the artwork's own aspect ratio so pages never letterbox the image. */
+.split-art-frame.page-art-hug {
+  height: auto;
+}
+.chapter-art-frame.page-art-hug,
+.banner-art-frame.page-art-hug {
+  width: auto;
+  max-width: 100%;
+  margin-inline: auto;
 }
 
 /* Clean text-only page layout (used when illustrationFrequency omits interior art) */
@@ -861,11 +857,6 @@ textarea:focus-visible {
   box-shadow: 0 5px 0 var(--shadow-ink-soft);
 }
 
-.paper-cozy .page-art-img {
-  border-color: #c4b5fd;
-  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.35);
-}
-
 .page-art-missing {
   display: flex;
   align-items: center;
@@ -899,7 +890,7 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin: 0.45rem 0 0.7rem;
+  margin: 0.35rem 0 0.55rem;
   color: var(--color-gold-dark);
   font-size: 0.72rem;
 }
@@ -918,7 +909,7 @@ textarea:focus-visible {
 }
 
 .reading-prose .page-prose {
-  margin: 0 0 0.65rem;
+  margin: 0 0 0.5rem;
 }
 
 .reading-prose .page-prose + .page-prose {
@@ -939,10 +930,6 @@ textarea:focus-visible {
   color: var(--color-purple);
 }
 
-.paper-cozy .drop-cap:not(.arabic)::first-letter {
-  color: #c4b5fd;
-}
-
 .reading-footer {
   position: absolute;
   inset-inline: clamp(0.9rem, 3cqi, 2rem);
@@ -959,7 +946,7 @@ textarea:focus-visible {
 /* 1. Chapter Opener (4:3 top art + decorative heading & drop-cap prose) */
 .chapter-opener-inner {
   display: grid;
-  grid-template-rows: minmax(0, 38%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
   gap: clamp(0.6rem, 2cqi, 1.1rem);
   height: 100%;
   width: 100%;
@@ -977,7 +964,7 @@ textarea:focus-visible {
 /* 2. Top Banner (3:2 panoramic banner art + editorial prose below) */
 .top-banner-inner {
   display: grid;
-  grid-template-rows: minmax(0, 36%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 38%) minmax(0, 1fr);
   gap: clamp(0.6rem, 2cqi, 1.1rem);
   height: 100%;
   width: 100%;
@@ -1010,16 +997,19 @@ textarea:focus-visible {
   max-height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
 }
 
 @container (min-width: 24rem) {
   .split-inner.split-image-left {
-    grid-template-columns: minmax(42%, 47%) minmax(0, 1fr);
+    grid-template-columns: minmax(46%, 52%) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
 
   .split-inner.split-image-right {
-    grid-template-columns: minmax(0, 1fr) minmax(42%, 47%);
+    grid-template-columns: minmax(0, 1fr) minmax(46%, 52%);
     grid-template-rows: minmax(0, 1fr);
   }
 
@@ -1094,12 +1084,6 @@ textarea:focus-visible {
   box-shadow: 2.5px 2.5px 0 var(--shadow-ink-soft);
 }
 
-.comic-deck-cozy .comic-card {
-  background: #2b1a4a;
-  border-color: #c4b5fd;
-  box-shadow: 2.5px 2.5px 0 rgba(0, 0, 0, 0.35);
-}
-
 .comic-card-head {
   display: flex;
   flex-wrap: wrap;
@@ -1136,12 +1120,6 @@ textarea:focus-visible {
   font-weight: 800;
 }
 
-.comic-deck-cozy .comic-speaker-pill {
-  background: #3d2666;
-  border-color: #c4b5fd;
-  color: #e9d5ff;
-}
-
 .comic-sfx-tag {
   display: inline-block;
   margin-inline-start: auto;
@@ -1162,16 +1140,11 @@ textarea:focus-visible {
   padding: 0.2rem 0.45rem;
   border-radius: 0.45rem;
   border-inline-start: 3px solid var(--color-gold-dark);
-  background: #fef3c7;
-  color: var(--color-ink);
+  background: var(--warn-bg);
+  color: var(--warn-text);
   font-size: calc(0.68rem * var(--page-scale, 1));
   font-weight: 700;
   line-height: 1.45;
-}
-
-.comic-deck-cozy .comic-caption-bar {
-  background: #3a275e;
-  color: #fde68a;
 }
 
 .comic-speech .panel-text {
@@ -1183,11 +1156,6 @@ textarea:focus-visible {
   border-radius: 0.85rem;
   background: var(--color-surface);
   padding: 0.55rem 0.8rem;
-}
-
-.paper-cozy .comic-fallback-copy {
-  background: #2b1a4a;
-  border-color: #c4b5fd;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1228,9 +1196,6 @@ textarea:focus-visible {
   background: var(--color-gold);
   transition: width 240ms ease;
 }
-.reader-progress-fill-cozy {
-  background: #c4b5fd;
-}
 
 /* ---------- Global dark mode (semantic tokens; accent themes keep their identity) ---------- */
 :root[data-color-mode='dark'] {
@@ -1256,6 +1221,8 @@ textarea:focus-visible {
   --danger-text: #fda4af;
   --good-bg: #16301f;
   --good-text: #86efac;
+  --warn-bg: #3a2f14;
+  --warn-text: #fcd34d;
   --on-primary: #0c0c0f;
   --on-accent: #0c0c0f;
   --scrim: rgba(0, 0, 0, 0.66);
@@ -1511,6 +1478,43 @@ textarea:focus-visible {
     line-height: 1.55;
   }
   .page-prose.arabic {
-    line-height: 1.8;
+    line-height: 1.75;
+  }
+}
+
+/* Small desktop pages: give the text room first so the spread never needs an inner scrollbar. */
+@container (max-width: 32rem) {
+  .chapter-opener-inner {
+    grid-template-rows: minmax(0, 30%) minmax(0, 1fr);
+  }
+  .top-banner-inner {
+    grid-template-rows: minmax(0, 28%) minmax(0, 1fr);
+  }
+}
+@container (24rem <= width <= 32rem) {
+  .page-prose {
+    font-size: calc(0.86rem * var(--page-scale, 1));
+    line-height: 1.5;
+  }
+  .page-prose.arabic {
+    line-height: 1.7;
+  }
+}
+
+/* Full-screen single pages are much wider than a spread leaf: grow the art and center the measure. */
+@container (min-width: 48rem) {
+  .chapter-opener-inner {
+    grid-template-rows: minmax(0, 56%) minmax(0, 1fr);
+  }
+  .top-banner-inner {
+    grid-template-rows: minmax(0, 52%) minmax(0, 1fr);
+  }
+  .chapter-copy,
+  .banner-copy {
+    text-align: center;
+  }
+  .chapter-copy .reading-prose,
+  .banner-copy .reading-prose {
+    margin-inline: auto;
   }
 }

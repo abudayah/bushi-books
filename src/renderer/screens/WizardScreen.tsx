@@ -92,13 +92,11 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
         payload: {
           skillId: skill.id,
           selected: !selected,
-          rawText: skill.rawText,
           compiled: {
             title: skill.title,
             appliesTo: skill.appliesTo,
             ageBands: skill.ageBands,
             languages: skill.languages,
-            instruction: skill.instruction,
           },
         },
       })
@@ -159,12 +157,12 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
   return (
     <div className="fade-in mx-auto max-w-3xl space-y-4">
       {!hasStoryKey ? (
-        <div className="rounded-2xl border-2 border-ink bg-gold px-4 py-3 text-sm font-bold text-ink">
+        <div className="rounded-2xl border-2 border-ink bg-gold px-4 py-3 text-sm font-bold text-[var(--on-accent)]">
           {usingGemini ? t('wizard.noGeminiKeyBanner') : t('wizard.noApiBanner')}
         </div>
       ) : null}
       {limitReached ? (
-        <div className="rounded-2xl border-2 border-ink bg-[#FFE4E6] px-4 py-3 text-sm font-bold text-[#BE123C]">
+        <div className="rounded-2xl border-2 border-ink bg-[var(--danger-bg)] px-4 py-3 text-sm font-bold text-[var(--danger-text)]">
           {t('wizard.limitBanner')}
         </div>
       ) : null}

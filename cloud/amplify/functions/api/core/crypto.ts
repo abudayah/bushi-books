@@ -58,12 +58,12 @@ export function nextUtcResetIso(date = new Date()): string {
 }
 
 const SECRET_PATTERNS = [
-  /sk-[a-zA-Z0-9_-]{12,}/g,
-  /bb_inst_[a-zA-Z0-9_-]{12,}/g,
+  /sk-[a-zA-Z0-9_-]{8,}/g,
+  /bb_inst_[a-zA-Z0-9_-]+/g,
   // Before the code pattern so a code-shaped local part is scrubbed as one email.
   /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
-  /BUSHI-[A-Z0-9]{4}-[A-Z0-9]{4}/gi,
-  /Bearer\s+[a-zA-Z0-9._-]{12,}/gi,
+  /BUSHI-[A-Za-z0-9-]+/gi,
+  /Bearer\s+[a-zA-Z0-9._~+/-]+/gi,
   /AIza[0-9A-Za-z_-]{20,}/g,
 ];
 
@@ -75,19 +75,42 @@ export function redactText(input: string): string {
   return out;
 }
 
-export function redactObject(value: unknown): unknown {
-  if (typeof value === 'string') return redactText(value);
-  if (Array.isArray(value)) return value.map(redactObject);
-  if (value && typeof value === 'object') {
+/** Mirrors the client blocklist so pilot-era rows cannot carry child data or prompts to Admin. */
+const BLOCKED_KEY_RE =
+  /^(?:api.?key|secret|token|authorization|password|storytext|story_text|prompt|negativeprompt|email|rawtext|instruction|compiledtext|childname|child_name|studentname|profilename|readername|displayname|profile|profiles|age|dob|birthdate|transcript|transcription|recording|audio|audiodata|audiobase64|voiceblob|blob|base64|imagedata|imagebase64|dataurl|text|story|content|messages|pdf|bookfile|illustration|illustrations)$/i;
+
+const MAX_STRING_LENGTH = 240;
+const MAX_DEPTH = 4;
+const MAX_ARRAY_ITEMS = 20;
+const MAX_OBJECT_KEYS = 24;
+
+function redactValue(value: unknown, depth: number): unknown {
+  if (typeof value === 'string') {
+    const out = redactText(value);
+    return out.length > MAX_STRING_LENGTH ? `${out.slice(0, MAX_STRING_LENGTH)}…[truncated]` : out;
+  }
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'boolean' || value === null) return value;
+  if (depth >= MAX_DEPTH) return undefined;
+  if (Array.isArray(value)) {
+    return value.slice(0, MAX_ARRAY_ITEMS).map((item) => redactValue(item, depth + 1) ?? null);
+  }
+  if (typeof value === 'object') {
     const out: Record<string, unknown> = {};
+    let count = 0;
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (/api.?key|secret|token|authorization|password|storytext|prompt|email/i.test(k)) {
-        out[k] = '[REDACTED]';
-      } else {
-        out[k] = redactObject(v);
-      }
+      if (count >= MAX_OBJECT_KEYS) break;
+      if (BLOCKED_KEY_RE.test(k)) continue;
+      const redacted = redactValue(v, depth + 1);
+      if (redacted === undefined) continue;
+      out[k] = redacted;
+      count += 1;
     }
     return out;
   }
-  return value;
+  return undefined;
+}
+
+export function redactObject(value: unknown): unknown {
+  return redactValue(value, 0);
 }

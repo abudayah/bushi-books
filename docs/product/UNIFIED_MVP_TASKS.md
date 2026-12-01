@@ -519,11 +519,16 @@ deployed-backend and packaged-device scenarios still need an operator with AWS c
 
 - `cloud/package-lock.json` was regenerated: the committed lock was out of sync with `cloud/package.json`
   and `npm ci` could not run at all.
-- Local provider code paths still exist inside the AI clients but are unreachable: every AI entry point is
-  gated in the main process, and the renderer can no longer store provider credentials.
+- Local provider code paths still exist inside the AI clients for unactivated legacy installs, but every
+  AI entry point is gated in the main process and the renderer can no longer store provider credentials.
+  Activated installations route **all** model calls — including the M4 safety review and image-prompt
+  rewrite (`safety` task) — through the backend; a stored legacy key can no longer bypass it.
 - Word explanation shares the `canGenerateStories` entitlement rather than adding a new capability.
 - Deleting another reader's book still asks for the PIN; deleting a whole reader profile does not yet ask
   for one. Worth revisiting when Guide accounts arrive.
+- Code rotation inherits the group's `redemptionsPaused` state, and resuming a group reopens its codes;
+  group revocation still blocks redemption of rotated codes.
+- ChromeOS/Crostini packaging (`deb` + `AppImage`, x64 + arm64) is documented in `docs/CHROMEOS_BUILD.md`.
 
 ---
 

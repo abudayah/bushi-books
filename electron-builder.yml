@@ -73,3 +73,45 @@ nsis:
   allowToChangeInstallationDirectory: true
   artifactName: BushiBooks-Setup-${version}.exe
   shortcutName: Bushi Books
+
+# ChromeOS runs Linux apps inside the Crostini Debian container: .deb is the native
+# install path there; AppImage is the portable fallback for other Linux desktops.
+linux:
+  icon: build/icon.png
+  category: Education
+  maintainer: Anas Abu dayah <anas.abudayah@gmail.com>
+  synopsis: Local-first illustrated storybook creator for kids
+  description: Bushi Books turns a child's spoken or typed idea into an illustrated storybook, with read-aloud and a read-only library that works without activation.
+  executableName: bushi-books
+  syncDesktopName: true
+  desktop:
+    entry:
+      Name: Bushi Books
+      Comment: Illustrated storybook creator for kids
+      Keywords: books;stories;kids;reading;education;
+      StartupWMClass: bushi-books
+  target:
+    - target: deb
+      arch:
+        - x64
+        - arm64
+    - target: AppImage
+      arch:
+        - x64
+        - arm64
+
+deb:
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+  artifactName: BushiBooks-${version}-${arch}.deb
+
+appImage:
+  artifactName: BushiBooks-${version}-${arch}.AppImage
