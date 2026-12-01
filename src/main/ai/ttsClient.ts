@@ -303,7 +303,8 @@ async function synthesizeCloudSpeech(
     task: 'tts',
     ...(bookId ? { bookId } : {}),
     text,
-    voice,
+    // Keep supported Alibaba voice aliases normalized, while allowing Gemini voice IDs through.
+    voice: alibabaVoice ?? voice,
   });
   const audio = extractCloudAudio(result);
   if (!audio) throw new Error('The cloud read-aloud voice returned no audio.');
