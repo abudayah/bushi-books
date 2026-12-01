@@ -25,7 +25,6 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
   }
   const maxPages = Number(raw.policy?.maxPages);
   const defaults = defaultServerConfig();
-  const defaults = defaultServerConfig();
   const routing = { ...defaults.routing, ...raw.routing };
   // Configs stored before provider-aware routing default to Gemini for story/voice work
   // and Alibaba for image generation, matching the original local-app behavior.
