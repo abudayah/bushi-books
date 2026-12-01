@@ -16,6 +16,7 @@ export const apiFunction = defineFunction({
   memoryMB: 512,
   environment: {
     ALIBABA_API_KEY: secret('ALIBABA_API_KEY'),
+    GEMINI_API_KEY: secret('GEMINI_API_KEY'),
     ALIBABA_BASE_URL: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
     DEFAULT_DAILY_BOOK_LIMIT: '10',
   },
