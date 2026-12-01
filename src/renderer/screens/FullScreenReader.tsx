@@ -42,15 +42,20 @@ export function FullScreenReader({
   const [wordExplanation, setWordExplanation] = useState('');
   const [explainingWord, setExplainingWord] = useState(false);
   const readAloud = useReadAloud(book, {
-    aiEnabled: accessState === 'activated' && online && capabilities.canUseReadAloud,
+    aiEnabled: accessState === 'activated' && capabilities.canUseReadAloud,
     voice: config?.reading.voice ?? DEFAULT_TTS_VOICE,
     speed: config?.reading.speed ?? DEFAULT_TTS_SPEED,
+    onPageStart: (page) => {
+      const sheetIndex = sheets.findIndex((candidate) => candidate.kind === 'page' && candidate.page.index === page.index);
+      if (sheetIndex >= 0) setIndex(sheetIndex);
+    },
   });
   const rtl = book.language === 'ar';
   const bookmarkKey = `bushi-books:bookmark:${book.id}`;
 
   const step = useCallback(
     (delta: number) => {
+      readAloud.stop();
       setIndex((current) => Math.min(sheets.length - 1, Math.max(0, current + delta)));
     },
     [readAloud, sheets.length],
