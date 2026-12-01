@@ -62,6 +62,20 @@ export interface CloudGenerateResult {
   [key: string]: unknown;
 }
 
+export interface CloudFeedbackPayload {
+  type: 'suggestion' | 'issue';
+  message: string;
+  screen: string;
+  bookId?: string;
+  bookTitle?: string;
+  language: 'en' | 'ar';
+  appVersion?: string;
+  os?: string;
+  theme?: string;
+  colorMode?: string;
+  screenshot?: string;
+}
+
 export interface CloudCompileResult {
   skillId: string;
   compiled: CompiledCustomSkill | string;
@@ -434,6 +448,14 @@ export class CloudClient {
       model: typeof parsed.model === 'string' ? parsed.model : '',
       quota,
     };
+  }
+
+  async submitFeedback(payload: CloudFeedbackPayload): Promise<void> {
+    const res = await this.authedRequest('/feedback', { method: 'POST', body: payload });
+    if (!res.ok) {
+      const parsed = await parseBody(res);
+      throw this.apiError(res, parsed, null);
+    }
   }
 
   enqueueEvent(event: CloudEventInput): CloudEvent | null {
