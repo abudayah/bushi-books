@@ -50,15 +50,31 @@ Nothing is uploaded anywhere except the Alibaba API calls needed to transcribe a
 
 ## Releasing Updates
 
-1. Bump `version` in `package.json`.
-2. Commit and push the version change.
-3. Create and push the matching tag. The tag must match the package version exactly:
+A version tag is the only thing that publishes installers. Ordinary pushes to `main` run validation and both platform builds, but never publish a release.
+
+1. Make sure `main` is checked out, up to date, green, and has a clean working tree.
+2. Bump `package.json` and `package-lock.json` together and create the matching tag:
    ```bash
-   git tag v1.0.11
-   git push origin v1.0.11
+   npm version patch   # or: npm version 1.0.20
+   git push origin main --follow-tags
    ```
-4. GitHub Actions runs typechecking, linting, security audit, and tests, builds macOS (Apple Silicon `arm64`) and Windows (`x64`) installers, creates SHA-256 checksums, and generates GitHub build-provenance attestations.
-5. Once every build and attestation succeeds, the workflow creates or updates the GitHub Release and uploads all installers, updater metadata, blockmaps, and checksum files. The installed app checks GitHub Releases for updates on its next check.
+   `npm version` updates both files, commits the bump, and creates the annotated `vX.Y.Z` tag. Never create a tag without bumping both files: the release workflow rejects any tag whose version does not match `package.json`, `package-lock.json`, and `package-lock.json`'s root package entry.
+3. Pushing the `vX.Y.Z` tag starts the Release workflow. It verifies the tag matches the package version and is reachable from `main`, runs lint/typecheck/tests, and builds macOS (Apple Silicon `arm64`) and Windows (`x64`) installers on their native runners.
+4. Each platform uploads its installers, updater metadata, blockmaps, and a platform SHA-256 manifest as workflow artifacts.
+5. Only after both platform builds succeed, the publish job downloads both artifact sets, requires a `.dmg`, `.zip`, and `.exe`, writes a combined `SHA256SUMS.txt`, and generates build-provenance attestations.
+6. The job creates the GitHub Release if it does not exist, or uploads with `--clobber` if it does, then verifies every asset is present and the release is published (not a draft). A failed validation or build fails the publish job with an explicit error instead of silently skipping.
+
+### Recovering a failed release
+
+The tag is immutable. If a run fails, fix the problem on `main` and either create the next version (preferred) or rerun the existing tag after the source is fixed:
+
+```bash
+gh workflow run release.yml --ref main -f tag=v1.0.19
+```
+
+The dispatch path checks out the existing tag, re-runs the same validation and builds, and republishes missing assets. It refuses tags that are not on `main` or whose package version does not match.
+
+If the tag itself is wrong (for example, it points at a commit whose `package.json` version differs), do **not** delete or move it. Bump to the next version, tag that commit, and push the new tag.
 
 ### Optional Windows self-signing
 

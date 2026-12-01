@@ -6,35 +6,77 @@ on:
       - main
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to rebuild and publish (for example v1.0.19)'
+        required: true
+        type: string
+
+# One release at a time per ref/tag. Reruns wait instead of racing each other.
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build ${{ matrix.platform }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: macos
-            os: macos-latest
-            script: package:mac
-            attestation_subjects: "release/*.dmg\nrelease/*.zip\nrelease/SHA256SUMS-macos.txt"
-          - platform: windows
-            os: windows-latest
-            script: package:win
-            attestation_subjects: "release/*.exe\nrelease/SHA256SUMS-windows.txt"
+  validate:
+    name: Validate release source
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
-
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+      is_release: ${{ steps.release.outputs.is_release }}
+      checkout_ref: ${{ steps.release.outputs.checkout_ref }}
     steps:
+      - name: Resolve release ref
+        id: release
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="$INPUT_TAG"
+            is_release=true
+          elif [[ "$REF_TYPE" == "tag" ]]; then
+            tag="$REF_NAME"
+            is_release=true
+          else
+            tag=""
+            is_release=false
+          fi
+
+          if [[ "$is_release" == "true" ]]; then
+            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Release tag '$tag' must look like vMAJOR.MINOR.PATCH."
+              exit 1
+            fi
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+            echo "checkout_ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            echo "checkout_ref=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "is_release=$is_release" >> "$GITHUB_OUTPUT"
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.release.outputs.checkout_ref }}
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -42,14 +84,26 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Verify tag matches package version
-        if: github.ref_type == 'tag'
+      - name: Verify package and lockfile versions agree
+        run: node scripts/release/verify-version.mjs
+
+      - name: Verify tag matches package and lockfile versions
+        if: steps.release.outputs.is_release == 'true'
         shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: node scripts/release/verify-version.mjs --tag "$RELEASE_TAG"
+
+      - name: Require the release tag to be on main
+        if: steps.release.outputs.is_release == 'true'
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
-          package_version="$(node -p "require('./package.json').version")"
-          tag_version="${GITHUB_REF_NAME#v}"
-          if [[ "$tag_version" != "$package_version" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $package_version"
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::Tag $RELEASE_TAG points to a commit that is not on origin/main. Release tags must be created from main."
             exit 1
           fi
 
@@ -67,6 +121,50 @@ jobs:
 
       - name: Test
         run: npm test
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: validate
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            os: macos-latest
+            script: package:mac
+            required_assets: 'dmg zip'
+            attestation_subjects: |
+              release/*.dmg
+              release/*.zip
+              release/SHA256SUMS-macos.txt
+          - platform: windows
+            os: windows-latest
+            script: package:win
+            required_assets: 'exe'
+            attestation_subjects: |
+              release/*.exe
+              release/SHA256SUMS-windows.txt
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.checkout_ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Configure optional Windows signing certificate
         if: runner.os == 'Windows'
@@ -104,38 +202,13 @@ jobs:
         run: npm run ${{ matrix.script }} -- --publish never
 
       - name: Generate platform checksums
-        shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
-        run: |
-          node <<'NODE'
-          const crypto = require('node:crypto');
-          const fs = require('node:fs');
-          const path = require('node:path');
-
-          const releaseDir = 'release';
-          const installers = fs.readdirSync(releaseDir)
-            .filter((name) => /\.(dmg|zip|exe)$/i.test(name))
-            .sort();
-
-          if (installers.length === 0) {
-            throw new Error('No installer files were produced in release/.');
-          }
-
-          const lines = installers.map((name) => {
-            const bytes = fs.readFileSync(path.join(releaseDir, name));
-            const digest = crypto.createHash('sha256').update(bytes).digest('hex');
-            return `${digest}  ${name}`;
-          });
-
-          fs.writeFileSync(
-            path.join(releaseDir, `SHA256SUMS-${process.env.PLATFORM}.txt`),
-            `${lines.join('\n')}\n`,
-          );
-          NODE
+          REQUIRED_ASSETS: ${{ matrix.required_assets }}
+        run: node scripts/release/generate-checksums.mjs --dir release --output "release/SHA256SUMS-$PLATFORM.txt" --require "$REQUIRED_ASSETS"
 
       - name: Attest installer provenance
-        if: github.ref_type == 'tag'
+        if: needs.validate.outputs.is_release == 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: ${{ matrix.attestation_subjects }}
@@ -154,19 +227,53 @@ jobs:
             release/latest*.yml
             release/SHA256SUMS-*.txt
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
 
   publish:
-    if: github.ref_type == 'tag'
     name: Publish GitHub Release
-    needs: build
+    needs:
+      - validate
+      - build
+    # Run even after a failure so the publish job can explain why it could not proceed.
+    # Main-branch pushes validate and build, but never publish.
+    if: ${{ always() && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
       attestations: write
       artifact-metadata: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPOSITORY: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+
     steps:
+      - name: Fail loudly if validation or builds did not succeed
+        shell: bash
+        env:
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$VALIDATE_RESULT" != "success" ]]; then
+            echo "::error::Release validation failed ($VALIDATE_RESULT)."
+          fi
+          if [[ "$BUILD_RESULT" != "success" ]]; then
+            echo "::error::One or more platform builds failed ($BUILD_RESULT)."
+          fi
+          if [[ "$VALIDATE_RESULT" != "success" || "$BUILD_RESULT" != "success" ]]; then
+            echo "::error::No release was published for ${RELEASE_TAG:-the requested tag}. Fix the failing jobs and re-run this workflow; the tag was not changed."
+            exit 1
+          fi
+
+      - name: Check out release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.checkout_ref }}
+
       - name: Download all platform builds
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -174,33 +281,29 @@ jobs:
           merge-multiple: true
           path: release
 
-      - name: Generate combined checksums
+      - name: Verify installer filenames match the release version
+        shell: bash
         run: |
-          node <<'NODE'
-          const crypto = require('node:crypto');
-          const fs = require('node:fs');
-          const path = require('node:path');
+          set -euo pipefail
 
-          const releaseDir = 'release';
-          const installers = fs.readdirSync(releaseDir)
-            .filter((name) => /\.(dmg|zip|exe)$/i.test(name))
-            .sort();
+          mismatch=0
+          while IFS= read -r name; do
+            case "$name" in
+              *.dmg|*.zip|*.exe)
+                if [[ "$name" != *"$RELEASE_VERSION"* ]]; then
+                  echo "::error::Installer $name does not contain the release version $RELEASE_VERSION."
+                  mismatch=1
+                fi
+                ;;
+            esac
+          done < <(find release -maxdepth 1 -type f -printf '%f\n')
 
-          if (installers.length === 0) {
-            throw new Error('No installers were downloaded from the build jobs.');
-          }
+          if [[ "$mismatch" -ne 0 ]]; then
+            exit 1
+          fi
 
-          const lines = installers.map((name) => {
-            const bytes = fs.readFileSync(path.join(releaseDir, name));
-            const digest = crypto.createHash('sha256').update(bytes).digest('hex');
-            return `${digest}  ${name}`;
-          });
-
-          fs.writeFileSync(
-            path.join(releaseDir, 'SHA256SUMS.txt'),
-            `${lines.join('\n')}\n`,
-          );
-          NODE
+      - name: Generate combined checksums and require both platforms
+        run: node scripts/release/generate-checksums.mjs --dir release --output release/SHA256SUMS.txt --require "dmg zip exe"
 
       - name: Attest combined checksum manifest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
@@ -208,17 +311,56 @@ jobs:
           subject-path: release/SHA256SUMS.txt
 
       - name: Create or update GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
+        shell: bash
         run: |
-          if gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/* --clobber --repo "$REPOSITORY"
+          set -euo pipefail
+
+          mapfile -d '' files < <(find release -maxdepth 1 -type f -print0 | sort -z)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "::error::No release assets were downloaded."
+            exit 1
+          fi
+
+          # The API also finds draft releases, which `gh release create` would refuse to duplicate.
+          release_id="$(gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.id' 2>/dev/null || true)"
+
+          if [[ -n "$release_id" ]]; then
+            echo "Release $RELEASE_TAG already exists; uploading assets with --clobber."
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber --repo "$REPOSITORY"
+            if [[ "$(gh api "repos/$REPOSITORY/releases/$release_id" --jq '.draft')" == "true" ]]; then
+              echo "Publishing draft release $RELEASE_TAG."
+              gh release edit "$RELEASE_TAG" --draft=false --repo "$REPOSITORY"
+            fi
           else
-            gh release create "$TAG" release/* \
+            gh release create "$RELEASE_TAG" "${files[@]}" \
               --repo "$REPOSITORY" \
-              --title "$TAG" \
+              --title "$RELEASE_TAG" \
               --generate-notes \
               --verify-tag
           fi
+
+      - name: Verify the published release has every asset
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "$(gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.draft')" != "false" ]]; then
+            echo "::error::Release $RELEASE_TAG is still a draft."
+            exit 1
+          fi
+
+          assets="$(gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.assets[].name')"
+          missing=0
+          while IFS= read -r name; do
+            if ! grep -Fxq "$name" <<<"$assets"; then
+              echo "::error::Release $RELEASE_TAG is missing asset $name."
+              missing=1
+            fi
+          done < <(find release -maxdepth 1 -type f -printf '%f\n' | sort)
+
+          if [[ "$missing" -ne 0 ]]; then
+            exit 1
+          fi
+
+          echo "Published https://github.com/$REPOSITORY/releases/tag/$RELEASE_TAG"
+          printf '%s\n' "$assets"
