@@ -1,5 +1,6 @@
 import { redactText } from './crypto';
 import type { AiProvider, AiTaskType, ModelRoutingConfig, RouteCandidate, RouteSlot } from './types';
+import { isModelCompatibleForSlot } from './modelRegistry';
 
 export interface ProviderChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -63,9 +64,26 @@ export class RouteAttemptsError extends Error {
   }
 }
 
-/** 0 = network/timeout, 404 = model unavailable, 408/425 transient, 429 rate limited, 5xx upstream. */
+/** Retry only provider responses known to be transient; auth and validation failures stop. */
 function isRetryableStatus(status: number): boolean {
-  return status === 0 || status === 404 || status === 408 || status === 425 || status === 429 || status >= 500;
+  return status === 404 || status === 408 || status === 425 || status === 429 || (status >= 500 && status <= 599);
+}
+
+function isRetryableFailure(error: unknown): boolean {
+  if (error instanceof ProviderError) return error.retryable;
+  // fetch() uses TypeError for network failures; Node may use AbortError/TimeoutError.
+  if (error instanceof TypeError) return true;
+  return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
+}
+
+function geminiHttpError(operation: string, status: number, rawMessage?: string): ProviderError {
+  const detail = rawMessage?.trim();
+  const keyRejected = status === 401 || status === 403 ||
+    (status === 400 && Boolean(detail && /api[ _-]?key.*(not valid|invalid|rejected)|invalid.*api[ _-]?key|api_key_invalid/i.test(detail)));
+  const message = keyRejected
+    ? 'Gemini rejected the configured GEMINI_API_KEY (HTTP ' + status + '). Verify the secret value in Amplify and that the key is valid for the Google Gemini API.'
+    : redactText(detail || ('Gemini ' + operation + ' error (' + status + ')'));
+  return new ProviderError(message, status, !keyRejected && status !== 200 && isRetryableStatus(status));
 }
 
 export interface ProviderClient {
@@ -74,12 +92,24 @@ export interface ProviderClient {
 }
 
 const ALIBABA_TTS_VOICES = ['Cherry', 'Serena', 'Ethan', 'Chelsie'] as const;
+const GEMINI_TTS_VOICES = [
+  'Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe',
+  'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib',
+  'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima',
+  'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat',
+] as const;
 const MAX_AUDIO_DATA_URL_LENGTH = 14 * 1024 * 1024;
 
 function sanitizeTtsVoice(voice?: string): string {
   if (!voice) return 'Cherry';
   const normalized = voice.trim().toLowerCase();
   return ALIBABA_TTS_VOICES.find((v) => v.toLowerCase() === normalized) ?? 'Cherry';
+}
+
+function sanitizeGeminiTtsVoice(voice?: string): string {
+  if (!voice) return 'Sulafat';
+  const normalized = voice.trim().toLowerCase();
+  return GEMINI_TTS_VOICES.find((v) => v.toLowerCase() === normalized) ?? 'Sulafat';
 }
 
 const TASK_SLOT: Record<AiTaskType, RouteSlot> = {
@@ -158,9 +188,17 @@ export async function executeWithFallback(
   routing: ModelRoutingConfig,
   candidates: RouteCandidate[] = candidateChainForTask(request.task, routing),
 ): Promise<ProviderGenerateResult> {
-  const allowed = candidates.filter((candidate) => routing.allowedModels.includes(candidate.model));
+  const slot = TASK_SLOT[request.task];
+  const primary = candidates[0];
+  if (!primary || !routing.allowedModels.includes(primary.model) || !isModelCompatibleForSlot(primary.provider, primary.model, slot)) {
+    throw new ProviderError('The primary route for task "' + request.task + '" is not an allowed, task-compatible model.', 0, false);
+  }
+  const allowed = candidates.filter((candidate) =>
+    routing.allowedModels.includes(candidate.model) &&
+    isModelCompatibleForSlot(candidate.provider, candidate.model, slot),
+  );
   if (allowed.length === 0) {
-    throw new ProviderError(`No allowed model is configured for task "${request.task}".`, 0, false);
+    throw new ProviderError('No allowed model is configured for task "' + request.task + '".', 0, false);
   }
   const failures: RouteAttemptFailure[] = [];
   for (const candidate of allowed) {
@@ -169,8 +207,7 @@ export async function executeWithFallback(
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
       failures.push({ candidate, error: err });
-      const retryable = error instanceof ProviderError ? error.retryable : true;
-      if (!retryable) break;
+      if (!isRetryableFailure(error)) break;
     }
   }
   throw new RouteAttemptsError(failures);
@@ -191,7 +228,7 @@ export class GeminiProviderClient implements ProviderClient {
   }
 
   async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig, candidate?: RouteCandidate): Promise<ProviderGenerateResult> {
-    if (!this.apiKey) throw new ProviderError('Server Gemini provider key is not configured.', 0, true);
+    if (!this.apiKey.trim()) throw new ProviderError('GEMINI_API_KEY is missing from the deployed Amplify function environment.', 0, false);
     const route = candidate ?? primaryCandidateForTask(req.task, routing);
     if (route.provider !== 'gemini') throw new ProviderError(`Task "${req.task}" is configured for ${route.provider}, not Gemini.`, 0, false);
     const model = route.model;
@@ -234,9 +271,9 @@ export class GeminiProviderClient implements ProviderClient {
     };
     if (!res.ok || data.error?.message) {
       throw new ProviderError(
-        redactText(data.error?.message || `Gemini chat error (${res.status})`),
-        res.ok ? 0 : res.status,
-        Boolean(data.error?.message) || isRetryableStatus(res.status),
+        geminiHttpError('chat', res.status, data.error?.message).message,
+        res.status,
+        geminiHttpError('chat', res.status, data.error?.message).retryable,
       );
     }
     const text = (data.candidates?.[0]?.content?.parts ?? [])
@@ -261,7 +298,7 @@ export class GeminiProviderClient implements ProviderClient {
         contents: [{ role: 'user', parts: [{ text: req.text ?? '' }] }],
         generationConfig: {
           responseModalities: ['AUDIO'],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: req.voice || 'Sulafat' } } },
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: sanitizeGeminiTtsVoice(req.voice) } } },
         },
       }),
     });
@@ -271,9 +308,9 @@ export class GeminiProviderClient implements ProviderClient {
     };
     if (!res.ok || data.error?.message) {
       throw new ProviderError(
-        redactText(data.error?.message || `Gemini TTS error (${res.status})`),
-        res.ok ? 0 : res.status,
-        Boolean(data.error?.message) || isRetryableStatus(res.status),
+        geminiHttpError('TTS', res.status, data.error?.message).message,
+        res.status,
+        geminiHttpError('TTS', res.status, data.error?.message).retryable,
       );
     }
     const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data || p.inline_data?.data);
@@ -307,9 +344,9 @@ export class GeminiProviderClient implements ProviderClient {
     };
     if (!res.ok || data.error?.message) {
       throw new ProviderError(
-        redactText(data.error?.message || `Gemini STT error (${res.status})`),
-        res.ok ? 0 : res.status,
-        Boolean(data.error?.message) || isRetryableStatus(res.status),
+        geminiHttpError('STT', res.status, data.error?.message).message,
+        res.status,
+        geminiHttpError('STT', res.status, data.error?.message).retryable,
       );
     }
     const text = (data.candidates?.[0]?.content?.parts ?? [])
@@ -359,10 +396,11 @@ export class AlibabaProviderClient implements ProviderClient {
   }
 
   async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig, candidate?: RouteCandidate): Promise<ProviderGenerateResult> {
-    if (!this.apiKey) {
-      throw new ProviderError('Server provider key is not configured.', 0, true);
+    if (!this.apiKey.trim()) {
+      throw new ProviderError('ALIBABA_API_KEY is missing from the deployed Amplify function environment.', 0, false);
     }
     const route = candidate ?? primaryCandidateForTask(req.task, routing);
+    if (route.provider !== 'alibaba') throw new ProviderError('Task "' + req.task + '" is configured for ' + route.provider + ', not Alibaba.', 0, false);
     const model = route.model;
     if (!routing.allowedModels.includes(model)) {
       throw new ProviderError(`Model "${model}" is not in the server allowlist.`, 0, false);
