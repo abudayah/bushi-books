@@ -34,7 +34,7 @@ export function FullScreenReader({
   onFontScale,
   onClose,
 }: Props) {
-  const { config, accessState, capabilities, online, requestAi, reportAiError } = useApp();
+  const { config, accessState, capabilities, requestAi, reportAiError } = useApp();
   const { t, lang } = useI18n();
   const [index, setIndex] = useState(startIndex);
   const [bookmarked, setBookmarked] = useState(false);
