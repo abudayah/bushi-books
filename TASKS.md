@@ -1,159 +1,500 @@
-# Bushi Books v2 — Model-Routed Task Breakdown
+# Bushi Books — Unified MVP Implementation Tasks
 
-Each task below is **small, self-contained, and independently verifiable** so you can route it to the cheapest capable model without wasting tokens on broad codebase exploration.
+This task breakdown implements [the Unified MVP Product & Architecture Plan](TEACHER_PILOT_MVP_PLAN.md).
 
-**Model Tiers:**
-- **Tier 1 (Cheap / Fast — e.g. Flash / Flash-Lite / Qwen-Flash / Haiku):** Boilerplate, CRUD UI, JSON data packs, unit tests, docs, CSS/layout.
-- **Tier 2 (Standard — e.g. Medium / Sonnet / Qwen-Max):** API routing, Electron IPC + main-process wiring, prompt injection & caching.
-- **Tier 3 (Strong — use sparingly):** Security/auth review, live AWS deploy debugging, final release verification.
+The new direction replaces Family Mode, Teacher Mode, and Kids Mode with one application and two access levels: **Read-only** and **Activated**. The future adult role is **Guide (المُرْشِد)**; **Admin (المسؤول)** remains the Bushi Books operator in the private backend console.
 
----
+## Delivery rules
 
-## Already Completed (Foundation)
-- [x] [TEACHER_PILOT_MVP_PLAN.md](TEACHER_PILOT_MVP_PLAN.md) updated to v2 (`eu-central-1`, Family + Teacher modes, Amplify Gen 2, AI custom skills, Verified Kitab & Sunnah pack).
-- [x] Isolated `cloud/` in `.gitignore` and `eslint.config.mjs`.
-- [x] Scaffolded Amplify Gen 2 in `cloud/` (`package.json`, `tsconfig.json`, `vite.config.ts`, `index.html`, `amplify.yml`, `amplify/auth/resource.ts`, `amplify/functions/api/resource.ts`, `amplify/backend.ts`).
-- [x] Implemented backend core modules in `cloud/amplify/functions/api/core/`:
-  - `types.ts` — shared schemas
-  - `crypto.ts` — SHA-256 hashing, activation codes, bearer tokens, secret redaction
-  - `defaults.ts` — default routing, built-in skills, starter Verified Kitab & Sunnah pack + matcher
-  - `store.ts` — DynamoDB single-table store + `InMemoryBushiStore`
-  - `provider.ts` — Alibaba chat/image/TTS proxy with allowlist & token extraction
-  - `skillsCompiler.ts` — plain-text → structured JSON custom skill compiler
+- Keep tasks small enough to review independently.
+- Read the current implementation before editing; paths listed below are starting points, not permission to assume the code still matches the old plan.
+- Prefer existing services and contracts over parallel abstractions.
+- Do not change production activation or quota semantics without compatibility tests.
+- Never rely on renderer-only feature hiding for authorization.
+- Do not collect story contents, child profile details, transcripts, or voice recordings in telemetry.
+- Do not introduce accounts, billing, cloud library sync, rosters, or remote parent/teacher controls in this milestone.
 
-## Execution Progress
-- [x] **T1** — Implement Lambda HTTP Router (`handler.ts`) *(Qoder — `cd cloud && npx tsc --noEmit` PASS)*
-- [x] **T2** — Backend Unit Tests (`cloud/tests/api.test.ts`) *(Gemini Hydrogen — `cd cloud && npm test` 8/8 PASS)*
-- [x] **T3** — 4-Tab Owner Admin UI (`cloud/src/`) *(Gemini Hydrogen — `cd cloud && npx tsc --noEmit && npm test && npm run build` PASS, incl. `agentskills.io` compiler & Tab 4 large/modal editor)*
-- [x] **T4** — Deploy Sandbox & Smoke-Test in AWS `eu-central-1` *(Gemini 4 Neon High — live stack `CREATE_COMPLETE`, Cognito user created, `/health` 200, `/admin/summary` 401, `/activate` 404)*
-- [x] **T5** — Electron Cloud Client, Activation & Cached Config *(Qoder — `npm test` 310/310 & `npm run typecheck` PASS)*
-- [x] **T6** — Route Electron AI Calls Through Cloud Proxy *(Qoder — `npm run typecheck && npm test` 330/330 PASS)*
-- [x] **T7** — Activation Screen & Unified Family / Teacher Mode UI *(Gemini Hydrogen — `npm run build && npm run lint && npm run typecheck` PASS)*
-- [x] **T8** — Plain-Text Custom Skills UI + Kitab & Sunnah Story Toggles *(Qoder — `npm run typecheck && npm run lint && npm test && npm run build` 357/357 PASS, Chromium EN+AR/RTL verified)*
-- [x] **T9** — Expand Verified Kitab & Sunnah Pack *(Gemini Hydrogen — 33 Duas + 32 Hadiths, `cd cloud && npx tsc --noEmit && npm test` 8/8 PASS — Owner reviewed & approved)*
-- [x] **T10** — Arabic Teacher Guide PDF (`docs/teacher-guide-ar.pdf`) *(Gemini Hydrogen — 4-page A4 PDF verified, incl. Arabic skill-writing guide)*
-- [ ] **T11** — Final Security, Offline & Pilot Acceptance Check *(Security audit, zero-secret scan & macOS `arm64` DMG/ZIP packaging PASS; remaining: owner Admin UI sign-in to issue 2 teacher codes)*
+### Model tiers
+
+- **Tier 1 — UI/docs/simple tests:** Copy, layout, translations, simple component changes, deterministic tests.
+- **Tier 2 — application architecture:** Shared types, Electron IPC, local migration, cloud client, reader/TTS integration.
+- **Tier 3 — security/backend/release:** Activation groups, credential lifecycle, quotas, server authorization, live migration and security review.
 
 ---
 
-## Milestone 1: Cloud Backend + 4-Tab Owner Admin UI (`cloud/`)
+## Existing foundation to preserve
 
-### T1 — Implement Lambda HTTP Router (`handler.ts`)
-- **Model Tier:** Tier 2 (Standard)
-- **Files to create:** `cloud/amplify/functions/api/handler.ts`
-- **Read only:** `cloud/amplify/functions/api/core/{types,crypto,defaults,store,provider,skillsCompiler}.ts`
-- **Scope:**
-  - Export `createHandler(deps)` (injectable `store` + `provider` for tests) and default Lambda `handler`.
-  - Client routes (bearer token auth via `findInstallationByTokenHash`, rejecting revoked):
-    - `GET /health`
-    - `POST /activate` (redeem one-time code, create installation, return token + mode + initial quota)
-    - `GET /config` (return `ServerConfig` + current quota, supporting `If-None-Match` ETag → `304`)
-    - `POST /generate` (reserve UTC daily book slot by `bookId` idempotently, call `provider.execute`, log `UsageLogRecord`)
-    - `POST /skills/compile` (reserve secondary op, compile plain-text skill, log `TeacherSkillLogRecord`)
-    - `POST /events` (redact payload, deduplicate by `eventId`, update `lastActiveAt`/`appVersion`/`os`, also mirror skill events to `TeacherSkillLogRecord`)
-  - Owner Admin routes (`/admin/*`, protected by Cognito JWT authorizer in API Gateway):
-    - `GET /admin/summary` (installations, codes, usage aggregates, token totals, recent errors, skill logs)
-    - `POST /admin/codes` (generate one-time code, return plaintext **once**)
-    - `PUT /admin/installations/:id` (update mode, daily limits, revoke/unrevoke)
-    - `GET /admin/config` & `PUT /admin/config` (bump `version`, update routing, built-in skills, verified references)
-    - `GET /admin/export` (JSON export of usage, telemetry, and teacher skill logs)
-- **Exit check:** `cd cloud && npx tsc --noEmit` passes.
+The repository already contains a substantial backend and managed-client foundation. Verify current branch behavior before reimplementing any of it.
 
-### T2 — Backend Unit Tests (`cloud/tests/api.test.ts`)
-- **Model Tier:** Tier 1 (Cheap / Fast)
-- **Files to create:** `cloud/tests/api.test.ts`
-- **Read only:** `cloud/amplify/functions/api/handler.ts`, `core/store.ts`, `core/defaults.ts`
-- **Scope:** Using `InMemoryBushiStore` + mock `ProviderClient`, test:
-  1. Activation succeeds once; second reuse of same code fails (`409`).
-  2. Revoked installation is blocked (`403`).
-  3. Daily 10-book UTC quota blocks 11th distinct `bookId` (`429`), while retrying/resuming an existing `bookId` succeeds.
-  4. `GET /config` returns `304` on matching ETag and updates after `PUT /admin/config`.
-  5. `POST /skills/compile` compiles plain text and writes a `TeacherSkillLogRecord`.
-  6. `POST /events` deduplicates repeated `eventId` and redacts secrets (`sk-...`, `bb_inst_...`).
-  7. `matchVerifiedReferences` matches `سيارة` / `food` / `bedtime` accurately.
-- **Exit check:** `cd cloud && npm install && npm test` passes 100%.
+- [x] Amplify Gen 2 project scaffold and owner-only Admin application in `cloud/`.
+- [x] Backend core modules for configuration, provider routing, activation, storage, and usage.
+- [x] Electron cloud client, cached configuration, installation credential storage, and event queue.
+- [x] AI provider proxy for activated installations.
+- [x] Existing activation screen and activation status flow.
+- [x] Existing local library, pre-built books, reader, full-screen reader, and PDF export.
+- [x] Existing Storyteller Voice / TTS implementation and speed/tone presets.
+- [x] English and Arabic translations and RTL support.
+- [ ] New unified access model, reusable activation groups, simplified settings, and product cleanup — this task list covers the remaining work.
 
-### T3 — 4-Tab Owner Admin UI (`cloud/src/`)
-- **Model Tier:** Tier 1 (Cheap / Fast)
-- **Files to create:** `cloud/src/styles.css`, `cloud/src/api.ts`, `cloud/src/main.tsx`, `cloud/src/App.tsx`
-- **Read only:** `cloud/amplify/functions/api/core/types.ts`
-- **Scope:**
-  - Wrap app in `@aws-amplify/ui-react` `<Authenticator hideSignUp>` (owner-only login).
-  - Clean 4-tab layout (Tailwind CSS):
-    1. **Installations & Limits:** Generate activation code modal (copy once), table of installations with mode toggle (`teacher`/`family`), inline daily limit edit, revoke button.
-    2. **Usage, Tokens & Skill Logs:** Summary cards (books today, total tokens, failures), recent usage table, and **Teacher Custom Skills Log** table + Export JSON button.
-    3. **Models & Routing:** Form editing `alibabaBaseUrl`, task model dropdowns (`outline`, `story`, `cover`, `pageImage`, `tts`, `skillCompile`), and Save button.
-    4. **Built-in Skills & Kitab/Sunnah Pack:** Enable/disable & edit built-in skills, plus add/edit/toggle verified Duas & Hadiths (exact Arabic, English, source, tags).
-- **Exit check:** `cd cloud && npm run build` passes cleanly.
-
-### T4 — Deploy Sandbox & Smoke-Test in AWS `eu-central-1`
-- **Model Tier:** Tier 3 (Strong) — or run commands yourself
-- **Scope:**
-  - Set Amplify secret `ALIBABA_API_KEY` in `eu-central-1`.
-  - Run `AWS_REGION=eu-central-1 npx ampx sandbox` (or connect Amplify Hosting to git for `*.amplifyapp.com`).
-  - Create owner Cognito user via AWS CLI `admin-create-user`.
-  - Verify login on Admin UI, issue 1 test code, and curl `/health` + `/activate`.
-- **Exit check:** Live HTTPS endpoint + working owner login in `eu-central-1`.
+**Important:** The previous T7 implementation created Family/Teacher/Kids mode navigation. That implementation is no longer the desired product outcome. Reuse any working activation/backend pieces, but replace the mode-oriented product behavior as described below.
 
 ---
 
-## Milestone 2: Electron Managed Client + Unified Modes (`src/`)
+## Milestone 0 — Audit and compatibility baseline
 
-### T5 — Electron Cloud Client, Activation & Cached Config
-- **Model Tier:** Tier 2 (Standard)
-- **Files to create:** `src/main/cloud/cloudClient.ts`, `src/main/cloud/configCache.ts`, `src/main/cloud/eventQueue.ts`
-- **Read only:** `src/main/security/secrets.ts`, `src/main/store/configStore.ts`, `src/shared/types.ts`
-- **Scope:**
-  - Store installation token in `safeStorage` (`encryptSecret`/`decryptSecret`), never exposed to renderer.
-  - Fetch `GET /config` with ETag and cache in `userData/cloud-config.json` (offline fallback).
-  - Bounded local offline telemetry queue (`userData/event-queue.json`) with `eventId`, exponential backoff, and secret/PII redaction.
-- **Exit check:** Unit tests for cache fallback, queue retry/dedup, and redaction pass (`npm test`).
+### T0 — Audit existing access, activation, and settings contracts
 
-### T6 — Route Electron AI Calls Through Cloud Proxy
-- **Model Tier:** Tier 2 (Standard)
-- **Files to modify:** `src/main/ai/textClient.ts`, `src/main/ai/imageClient.ts`, `src/main/ai/ttsClient.ts`, `src/main/ipc.ts`
-- **Read only:** `src/main/cloud/cloudClient.ts`, `src/main/ai/generator.ts`
-- **Scope:**
-  - When installation is cloud-activated, route outline, story, cover, page image, and TTS calls through `POST /generate` (passing `bookId` for resume idempotency).
-  - Keep existing local Dad mode intact when running unactivated in local/dev mode.
-  - Surface friendly quota messages (*"You have used 7 of 10 books today"*) to the renderer.
-- **Exit check:** `npm run typecheck && npm test` pass.
+**Tier:** 2  
+**Goal:** Establish the current behavior and identify compatibility constraints before changing the data model.
 
-### T7 — Activation Screen & Unified Family / Teacher Mode UI
-- **Model Tier:** Tier 1 (Cheap / Fast)
-- **Files to create/modify:** `src/renderer/screens/ActivationScreen.tsx`, `src/renderer/screens/TeacherHomeScreen.tsx`, `src/renderer/App.tsx`, `src/renderer/screens/DadSettings.tsx`, `src/renderer/i18n/{en,ar}.ts`
-- **Read only:** `src/renderer/state/AppContext.tsx`, `src/renderer/screens/LibraryScreen.tsx`
-- **Scope:**
-  - First-launch activation code screen (Arabic + English) for managed installs.
-  - Hide Dad API-key / Under-the-Hood tabs on managed installs.
-  - Add clean mode switcher (**Teacher Mode** / **Family Mode** / **Kids Mode**) and **Classroom** badge filter in Library.
-- **Exit check:** `npm run build && npm run lint` pass.
+**Inspect:**
+- `src/renderer/App.tsx`
+- `src/renderer/state/AppContext.tsx`
+- `src/renderer/screens/ModeSelectScreen.tsx`
+- `src/renderer/screens/TeacherHomeScreen.tsx`
+- `src/renderer/screens/ActivationScreen.tsx`
+- `src/renderer/screens/DadSettings.tsx`
+- `src/renderer/screens/settings/ApiTab.tsx`
+- `src/renderer/screens/settings/LimitsTab.tsx`
+- `src/renderer/screens/settings/RuntimeTab.tsx`
+- `src/renderer/screens/ReaderScreen.tsx`
+- `src/renderer/screens/FullScreenReader.tsx`
+- `src/main/ipc.ts`
+- `src/main/cloud/`
+- `src/shared/types.ts`
+- `cloud/amplify/functions/api/handler.ts`
+- `cloud/amplify/functions/api/core/{types,store,defaults,provider}.ts`
+- `cloud/src/App.tsx`
 
-### T8 — Plain-Text Custom Skills UI + Kitab & Sunnah Story Toggles
-- **Model Tier:** Tier 2 (Standard)
-- **Files to create/modify:** `src/renderer/components/CustomSkillsModal.tsx`, `src/renderer/screens/WizardScreen.tsx`, `src/main/skills.ts`, `src/main/ai/prompts.ts`
-- **Read only:** `src/main/skills.ts`, `src/main/ai/prompts.ts`
-- **Scope:**
-  - "Add Skill" plain-text box → calls `POST /skills/compile` → displays editable chips (`title`, `appliesTo`, `ageBands`, `languages`).
-  - Preserve prefix caching: inject built-in skills first, custom skills last (cap ≤3 active custom skills).
-  - Add toggles in Wizard: *Include authentic daily Adhkar/Duas* and *Include a Sahih Hadith/lesson* → match against cached `verifiedReferences` and inject verbatim-quote prompt block with source citation.
-  - Emit skill create/edit/delete/select events to the telemetry queue.
-- **Exit check:** Unit tests verify prompt ordering (cache-safe) and verbatim Dua/Hadith injection (`npm test`).
+**Work:**
+1. Trace startup routing for fresh, family, teacher, kids, activated, revoked, and local-dev installations.
+2. List every renderer action that can invoke an AI/provider operation, including retries, regeneration, previews, and TTS.
+3. Confirm where each operation is authorized today: renderer, IPC/main process, backend, or more than one.
+4. Trace activation-code storage and determine whether codes are currently one-time, installation-bound, expiring, or revocable.
+5. Trace quota keys and determine whether current usage is per installation, activation code, or another identifier.
+6. Identify all legacy `workspaceMode`, `modeChosen`, `teacher`, `family`, `kids`, local API key, and local developer-bypass dependencies.
+7. Confirm where TTS voice and speed preferences are stored and how they reach the playback client.
+8. Document existing tests and add missing baseline tests before refactoring.
+
+**Deliverables:**
+- Short compatibility note in the PR description or task notes.
+- Inventory of all protected AI operations and their backend task types.
+- Explicit migration decision for existing activations and local settings.
+
+**Acceptance:**
+- No production behavior changes in this task.
+- Baseline `npm run typecheck`, `npm run lint`, `npm test`, and relevant cloud tests are recorded.
+- No activation or quota assumptions remain unverified.
 
 ---
 
-## Milestone 3 & 4: Polish, Docs & Pilot Launch
+## Milestone 1 — One application, one access model
 
-### T9 — Expand Verified Kitab & Sunnah Pack (30+ Duas & 30+ Sahih Hadiths)
-- **Model Tier:** Tier 1 (Cheap / Fast) — **human review required for religious accuracy**
-- **Files to modify:** `cloud/amplify/functions/api/core/defaults.ts` (or seed JSON)
-- **Scope:** Expand the starter pack to ~30 daily kids' Adhkar (*حصن المسلم*) and ~30 short Sahih Hadiths (*الصحيحين* / *الأربعين النووية*) with accurate *tashkeel*, English meaning, source, and tags.
+### T1 — Introduce generic access state and capability contract
 
-### T10 — Arabic Teacher Guide PDF (`docs/teacher-guide-ar.pdf`)
-- **Model Tier:** Tier 1 (Cheap / Fast)
-- **Files to create:** `docs/teacher-guide-ar.html`, `docs/teacher-guide-ar.pdf`
-- **Scope:** 3–5 page visual Arabic-only guide covering activation, Teacher/Kids mode, story toggles & custom skills, full-screen presentation & TTS, daily 10-book limit, and owner contact.
+**Tier:** 2  
+**Likely files:**
+- `src/shared/types.ts`
+- `src/renderer/state/AppContext.tsx`
+- `src/main/cloud/cloudClient.ts` and related cloud config/cache modules
+- `cloud/amplify/functions/api/core/types.ts`
+- `cloud/amplify/functions/api/core/defaults.ts`
+- Existing config/activation tests
 
-### T11 — Final Security, Offline & Pilot Acceptance Check
-- **Model Tier:** Tier 3 (Strong)
-- **Scope:** Verify zero secrets in packaged `.dmg`/`.exe`, test offline reading & crash recovery, issue 2 teacher activation codes from `*.amplifyapp.com`, and run through the acceptance checklist in [TEACHER_PILOT_MVP_PLAN.md](TEACHER_PILOT_MVP_PLAN.md).
+**Work:**
+1. Define a generic access state such as `read-only` / `activated`; represent revoked/expired as read-only with a reason rather than a separate workspace.
+2. Add an explicit server-provided capabilities object. Include generation, image generation/regeneration, read-aloud, voice preview, and Developer Mode.
+3. Ensure capability state is derived from validated server config and activation status; do not infer it from teacher/family mode.
+4. Keep UI language, app theme, local book access, and local profile state independent of activation.
+5. Remove new-code dependencies on `workspaceMode`, `modeChosen`, and classroom-only flags. Preserve a compatibility adapter while old persisted preferences may exist.
+6. Migrate legacy teacher/family/kids preferences to the same unified home. Do not let an old local mode choice block startup.
+7. Keep cached config versioning and ETag behavior. A stale cached capability must not authorize a new billable AI operation.
+8. Keep installation credentials in Electron main-process secure storage only.
+
+**Tests:**
+- Fresh install defaults to read-only.
+- Existing teacher/family installations resolve to the same activated state when their credential is valid.
+- Revoked/expired installations resolve to read-only and retain local data.
+- Missing or stale capability config fails closed for AI actions.
+- Theme/language preferences survive access-state migration.
+
+**Acceptance:**
+- One generic capability contract is available to renderer and main process.
+- Existing activations are not invalidated.
+- Typecheck and tests pass.
+
+### T2 — Replace Teacher/Family/Kids navigation with unified home
+
+**Tier:** 1–2  
+**Likely files:**
+- `src/renderer/App.tsx`
+- New or renamed unified home screen under `src/renderer/screens/`
+- `src/renderer/screens/TeacherHomeScreen.tsx`
+- `src/renderer/screens/ModeSelectScreen.tsx`
+- `src/renderer/screens/LibraryScreen.tsx`
+- `src/renderer/i18n/en.ts`
+- `src/renderer/i18n/ar.ts`
+
+**Work:**
+1. Remove the first-launch Parent/Teacher mode picker.
+2. Remove Teacher Mode and Family Mode home routing, the Kids Mode switch, and the settings mode switcher.
+3. Create one neutral landing screen for all installations.
+4. Use "Welcome to Bushi Books" before an activation display name exists and "Welcome back, {displayName}" after activation.
+5. Present three clear actions: Explore Stories, Create a Story, and My Books/Library.
+6. Keep Create a Story visible in read-only mode, but route it through the activation prompt before opening the wizard.
+7. Remove teacher-only copy, classroom cards, classroom-only library filters, and mode-specific empty states.
+8. Preserve useful local child profiles for author/age selection and local library filtering; do not present them as login accounts.
+9. Keep bundled/pre-built stories and saved local books reachable from the unified home.
+10. Ensure header navigation always returns to the same unified home.
+
+**Tests:**
+- Fresh install reaches unified home/library with no mode picker.
+- Teacher/family legacy preferences do not change the landing screen.
+- Read-only user can open and read a bundled book.
+- Create a Story opens activation, not the wizard, when read-only.
+- Arabic copy and RTL layout are verified.
+
+**Acceptance:**
+- No user-visible Parent Mode, Teacher Mode, Family Mode, Kids Mode, or classroom home remains.
+- Existing books, search, favorites, local profiles, and reading remain functional.
+
+### T3 — Implement the minimal activation prompt and form
+
+**Tier:** 1–2  
+**Likely files:**
+- `src/renderer/screens/ActivationScreen.tsx`
+- New reusable activation-required modal/prompt component
+- `src/renderer/App.tsx`
+- `src/renderer/i18n/en.ts`
+- `src/renderer/i18n/ar.ts`
+
+**Work:**
+1. Do not show activation on first launch.
+2. Build a small reusable prompt explaining that the requested AI feature requires activation.
+3. The prompt must offer Activate and a clear way back to the book/library.
+4. Activation form fields are exactly: required Display name and required Activation code.
+5. Trim and validate both values; enforce a reasonable display-name length and safe character handling.
+6. Remove the editable Cloud Server URL, URL toggle, and advanced server disclosure.
+7. Remove Family Mode escape links and the production local developer bypass.
+8. Display name is an installation label/greeting, not an account identity or child name.
+9. After activation, return to the action the user originally requested where practical.
+10. Show clear errors for invalid, revoked, expired, network-unavailable, or already-active states without exposing raw backend details.
+11. Keep the language switch available so an unactivated user can read the form.
+12. A revoked user must still be able to browse local books and retry activation with a valid code.
+
+**Tests:**
+- Empty display name is rejected.
+- Empty activation code is rejected.
+- Cloud Server URL is not rendered or submitted.
+- Invalid code does not partially activate the app.
+- User can cancel and return to reading.
+- Successful activation refreshes capabilities and display name.
+- Local developer bypass is absent from production UI.
+
+**Acceptance:**
+- Activation is only encountered when a protected action is requested.
+- The form contains no endpoint or persona selection.
+
+---
+
+## Milestone 2 — Reusable multi-device activation and server enforcement
+
+### T4 — Add activation groups and reusable activation codes
+
+**Tier:** 3  
+**Likely files:**
+- `cloud/amplify/functions/api/core/types.ts`
+- `cloud/amplify/functions/api/core/store.ts`
+- `cloud/amplify/functions/api/core/crypto.ts`
+- `cloud/amplify/functions/api/handler.ts`
+- `src/main/cloud/cloudClient.ts`
+- Cloud backend tests and migration utilities
+- Owner Admin UI in `cloud/src/App.tsx`
+
+**Work:**
+1. Introduce an `activationGroupId` or equivalent stable entitlement owner.
+2. Change an activation code from a one-time installation binding to a reusable code that registers multiple installations in the same group.
+3. Each successful redemption must create a new installation ID and unique bearer credential.
+4. Store only a hash of the activation code and installation credential; never persist plaintext codes after creation.
+5. Keep per-installation display name, app version, OS, created/last-active timestamps, and revocation state.
+6. Add group-level status, entitlement, quota, and revocation state.
+7. Support unlimited device registrations for the MVP. Do not add a fixed device cap.
+8. Allow Admin to revoke one installation or the whole activation group, and rotate/reissue a code if it is compromised.
+9. Rate-limit code redemption and fail safely on brute-force or malformed requests.
+10. Aggregate usage at the activation-group level so unlimited installations do not multiply daily allowances.
+11. Keep compatibility for active pilot installations and existing teacher/family activation records.
+12. Define whether existing issued codes can be migrated safely or must be reissued; do not silently invalidate pilot users.
+
+**Tests:**
+- One code can activate at least two distinct installations.
+- Each installation receives a different credential.
+- One installation can be revoked without revoking the others.
+- Group revocation blocks every linked installation.
+- Rotating a code blocks further use of the old code without unexpectedly invalidating valid installations.
+- Quota usage is shared across installations.
+- Existing pilot installation credentials continue to work through migration.
+
+**Acceptance:**
+- Unlimited device activation is supported without shared device credentials.
+- Group and installation revocation work.
+- No local book data is changed by server revocation.
+
+### T5 — Enforce all AI capabilities and limits server-side
+
+**Tier:** 3  
+**Likely files:**
+- `cloud/amplify/functions/api/handler.ts`
+- `cloud/amplify/functions/api/core/{types,provider,store,defaults}.ts`
+- `src/main/ipc.ts`
+- `src/main/ai/`
+- `src/main/cloud/`
+- Shared types and API tests
+
+**Work:**
+1. Inventory every provider operation: outline, story, cover image, page image, image regeneration, TTS generation, voice preview, and retries/resume.
+2. Map each operation to an explicit capability and an allowlisted server task type.
+3. Before calling a provider, validate installation credential, group state, capability, task type, and applicable quota.
+4. Reject unauthorized operations in the backend even if the renderer or a caller bypasses the UI.
+5. Add corresponding main-process checks so unauthorized requests do not unnecessarily reach the backend.
+6. Validate `bookId`/idempotency semantics so retrying or resuming an existing generation does not consume a second book slot.
+7. Enforce image and TTS operation limits separately where configured.
+8. Keep model IDs, provider secrets, provider endpoints, and arbitrary upstream URL selection server-side.
+9. Make quota errors clear and structured so the UI can show usage and reset information.
+10. Fail closed when authorization cannot be checked; do not fall back to local provider credentials for managed/read-only installations.
+11. Confirm offline mode continues to permit local reading/PDF export while rejecting new AI operations.
+
+**Tests:**
+- Unactivated client cannot generate story, image, or TTS.
+- Revoked installation is rejected for all AI task types.
+- A capability disabled in server config is rejected even if the renderer displays a stale button.
+- Unsupported task type/model/provider is rejected.
+- Group-level quota works across two devices.
+- Same-book retry/resume remains idempotent.
+- Provider secrets never appear in renderer payloads, telemetry, or packaged client config.
+
+**Acceptance:**
+- Server is authoritative for every AI operation.
+- No unauthorized provider request can be made by bypassing renderer controls.
+
+---
+
+## Milestone 3 — Settings and reading experience
+
+### T6 — Simplify user settings and remove infrastructure configuration
+
+**Tier:** 1–2  
+**Likely files:**
+- `src/renderer/screens/DadSettings.tsx`
+- `src/renderer/screens/settings/ApiTab.tsx`
+- `src/renderer/screens/settings/LimitsTab.tsx`
+- `src/renderer/screens/settings/RuntimeTab.tsx`
+- `src/renderer/screens/settings/AppearanceTab.tsx`
+- `src/renderer/screens/settings/UpdatesTab.tsx`
+- `src/renderer/i18n/en.ts`
+- `src/renderer/i18n/ar.ts`
+
+**Work:**
+1. Replace the current mode switcher and managed/unmanaged tab split with a short unified settings layout.
+2. Keep Appearance & Language available in read-only and activated states.
+3. Keep Safety & Limits, but convert server policy values to read-only display.
+4. Show current usage, remaining allowance, maximum page count, and a brief safety-policy summary where returned by the backend.
+5. Remove user editing of daily quota, page caps, model selection, provider, endpoint, API key, image endpoint, and TTS provider/model.
+6. Remove API & Endpoints from navigation.
+7. Remove Under the Hood / Runtime & Diagnostics from normal settings.
+8. Keep Updates & About and the existing update behavior.
+9. Remove the Family/Teacher mode selector and managed installation configuration tab from the normal user UI.
+10. Decide migration/removal behavior for local Dad PIN and local API credential settings based on T0. Do not delete stored secrets or PIN data until a safe migration is proven.
+11. Move user-friendly voice/speed preferences out of ApiTab before removing provider configuration.
+12. Keep basic redacted error logging enabled even when no diagnostics page is visible.
+
+**Tests:**
+- Read-only user can change theme and language.
+- Safety & Limits values cannot be modified by renderer input.
+- No API key, endpoint, model, or provider field is displayed.
+- Existing appearance preferences survive migration.
+- Updates still work on macOS and Windows.
+- Removed tabs cannot be opened by stale persisted tab IDs.
+
+**Acceptance:**
+- Normal settings contain Appearance & Language, Safety & Limits, Reading Preferences, and Updates & About.
+- No infrastructure configuration is exposed.
+
+### T7 — Put Storyteller Voice and Reading Speed in the reader
+
+**Tier:** 2  
+**Likely files:**
+- `src/renderer/screens/ReaderScreen.tsx`
+- `src/renderer/screens/FullScreenReader.tsx`
+- `src/renderer/lib/useReadAloud.ts`
+- `src/main/ai/ttsClient.ts`
+- `src/shared/types.ts`
+- Local preference store and English/Arabic translations
+
+**Work:**
+1. Separate user-facing voice/speed preferences from provider credentials, model selection, and TTS endpoints.
+2. Keep Storyteller Voice and the existing supported Reading Speed presets.
+3. Add compact controls beside the Read Aloud play/pause action.
+4. Make both controls accessible in Full Screen Reading Mode.
+5. Persist selected voice and speed locally so the reader remembers them.
+6. Keep voice preview behind activation; do not call TTS for a read-only installation.
+7. When preferences change during playback, apply changes safely at the next segment boundary or restart the current segment deterministically.
+8. Avoid duplicate audio requests, stale playback queues, or orphaned audio URLs.
+9. Keep the playback control state clear for idle, loading, playing, stopped, unavailable, and activation-required states.
+10. Provide Arabic/English labels and verify RTL positioning.
+11. Keep the current default voice/speed when no local preference exists.
+12. Do not add new provider settings to the reader.
+
+**Tests:**
+- Voice and speed preferences persist after restart.
+- Read-only user is prompted before TTS/voice preview.
+- Changing voice/speed during playback does not start overlapping audio.
+- Full-screen and standard readers use the same preferences.
+- Arabic labels and controls render correctly.
+
+**Acceptance:**
+- A user can adjust voice and speed without leaving the book.
+- Playback remains stable and all TTS generation remains activation-gated.
+
+---
+
+## Milestone 4 — Developer access and operational visibility
+
+### T8 — Replace Debug Mode with Admin-controlled Developer Mode
+
+**Tier:** 2–3  
+**Likely files:**
+- `cloud/amplify/functions/api/core/types.ts`
+- `cloud/amplify/functions/api/core/defaults.ts`
+- Admin installation/group controls in `cloud/src/App.tsx`
+- `src/renderer/screens/DadSettings.tsx`
+- `src/renderer/screens/settings/RuntimeTab.tsx`
+- `src/renderer/App.tsx`
+- English/Arabic translations
+
+**Work:**
+1. Rename the user-facing concept to Developer Mode.
+2. Add a server-owned `developerModeEnabled` entitlement at the activation-group or installation level.
+3. Add a clear Admin control for enabling/disabling it for one activation.
+4. Return the entitlement through versioned server config.
+5. Hide the Developer Mode entry when disabled.
+6. When enabled, show only approved diagnostics: redacted request metadata, task status, timing, model identifier, and diagnostic export.
+7. Never expose provider keys, activation codes, bearer credentials, raw headers, student/child names, full prompts, or story contents.
+8. Keep basic error telemetry active with Developer Mode disabled.
+9. Do not add email-based approval in this milestone.
+10. Preserve a local development workflow outside the production UI; packaged production builds must not expose a bypass.
+
+**Tests:**
+- Developer Mode defaults off.
+- Admin enablement appears after config refresh.
+- Admin disablement hides the entry after config refresh.
+- Disabled users cannot access the diagnostics route by direct renderer navigation.
+- Redaction tests cover secrets, activation codes, email addresses, and local paths.
+
+**Acceptance:**
+- Admin controls the entitlement remotely.
+- Developer Mode does not become a route for editing endpoints or provider secrets.
+
+### T9 — Telemetry, migration, and privacy verification
+
+**Tier:** 2–3  
+**Likely files:**
+- `src/main/cloud/eventQueue.ts`
+- `src/main/cloud/cloudClient.ts`
+- `src/main/ipc.ts`
+- `cloud/amplify/functions/api/handler.ts`
+- `cloud/amplify/functions/api/core/types.ts`
+- Existing tests and privacy documentation
+
+**Work:**
+1. Update event schemas to use installation and activation-group identifiers instead of user-facing workspace mode.
+2. Stop emitting new `teacher`, `family`, and `kids` mode events.
+3. Keep event IDs, bounded queue size, retries, exponential backoff, and deduplication.
+4. Ensure telemetry never blocks generation, reading, or app startup.
+5. Verify redaction runs before local persistence and before network transmission.
+6. Keep events limited to app/activation/config lifecycle, task type/status, model, timing, token/cost metadata, quota decisions, and redacted errors.
+7. Explicitly exclude book text, prompts, illustrations, PDFs, transcripts, voice recordings, child profile details, and student PII.
+8. Verify display name is treated as an installation label, not a student/child identity.
+9. Add migration tests for legacy local workspace mode, old API settings, and existing installation records.
+10. Ensure revoked/expired installations can still emit only the permitted minimal revocation/health events if policy allows; do not retry protected AI requests.
+11. Document what is collected in a short privacy/help entry if the app already has an appropriate location for it.
+
+**Tests:**
+- Legacy event payloads are safely normalized or ignored.
+- New events contain no workspace mode.
+- Secrets and sensitive paths are redacted before queue persistence.
+- Offline queue retries and deduplicates.
+- Prohibited content fields are not present in emitted event schemas.
+
+**Acceptance:**
+- Telemetry remains useful for cost and reliability without collecting children's content or identity.
+
+---
+
+## Milestone 5 — Release readiness
+
+### T10 — Unified MVP acceptance, security review, and packaging
+
+**Tier:** 3  
+**Scope:** End-to-end QA across a fresh install, existing pilot install, two devices, and read-only/revoked states.
+
+**Scenarios:**
+1. Fresh installation opens directly into the unified home.
+2. Browse a bundled story without activating.
+3. Read a bundled and locally generated book without activation.
+4. Change language/theme in read-only mode.
+5. Select Create Story and verify the activation prompt.
+6. Attempt every AI IPC operation directly without activation and confirm rejection.
+7. Activate with a required display name and valid code.
+8. Activate a second device with the same code and confirm unique installation credentials.
+9. Confirm group-level usage and quotas across both devices.
+10. Revoke one installation; confirm the other remains active.
+11. Revoke the group; confirm all linked devices return to read-only while local books remain accessible.
+12. Verify image generation, retry/resume, TTS, and voice preview limits.
+13. Change voice and reading speed during standard and full-screen reading.
+14. Verify Safety & Limits reflects server config and cannot edit it.
+15. Toggle Developer Mode from Admin and confirm the client reflects the entitlement.
+16. Test offline reading, PDF export, cached configuration display, and failed AI operations.
+17. Verify Arabic/RTL on home, activation, library, settings, reader, and full-screen reader.
+18. Scan packaged assets and logs for provider secrets, activation codes, or credentials.
+
+**Commands / checks:**
+- `npm run typecheck`
+- `npm run lint`
+- `npm test`
+- Cloud backend tests and typecheck
+- Electron production build
+- macOS arm64 and Windows packaging where available
+- Live backend smoke tests using non-production/test activation groups
+
+**Acceptance:**
+- All plan acceptance criteria pass.
+- Existing pilot users and local libraries remain intact.
+- No AI operation bypasses backend entitlements.
+- No secrets are shipped in the renderer/package.
+- Release notes describe the unified experience and activation behavior accurately.
+
+---
+
+## Deferred backlog — do not pull into MVP
+
+- [ ] Guide accounts and authentication.
+- [ ] Parent and teacher subscriptions/billing.
+- [ ] Family and classroom workspaces.
+- [ ] Child/student account identities and PIN-based sign-in.
+- [ ] Remote device management.
+- [ ] Cloud book synchronization and cross-device reading progress.
+- [ ] Parent/Guide reading dashboard and activity history.
+- [ ] Child book-sharing requests and Guide approval workflow.
+- [ ] Shared classroom/family library.
+- [ ] iPad/native tablet application.
+- [ ] Email-based Developer Mode approval.
+- [ ] Prominent parent/teacher custom-skill authoring experience.
+
+## Terminology guardrails
+
+- Do not use Parent Mode, Teacher Mode, Family Mode, or Kids Mode in new UI.
+- Use **Guide / المُرْشِد** only for the future adult account/oversight concept.
+- Use **Admin / المسؤول** for the Bushi Books service operator.
+- Use **Read-only** and **Activated** for the MVP capability states.
+- A local child profile is not an account.
+- An activation display name is not an identity or login.
