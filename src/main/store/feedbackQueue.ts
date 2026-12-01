@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { readJsonFile, writeJsonFileAtomic } from './cloud/configCache';
+import { readJsonFile, writeJsonFileAtomic } from '../cloud/configCache';
 
 export interface PendingFeedback {
   id: string;
