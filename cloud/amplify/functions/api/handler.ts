@@ -1133,6 +1133,26 @@ function validateRouting(value: unknown): string | null {
       return `routing.${field} ("${model}") must be included in routing.allowedModels.`;
     }
   }
+  const providerModelFields = [
+    ['outlineProvider', 'outlineModel'],
+    ['storyProvider', 'storyModel'],
+    ['coverProvider', 'coverModel'],
+    ['pageImageProvider', 'pageImageModel'],
+    ['ttsProvider', 'ttsModel'],
+    ['sttProvider', 'sttModel'],
+    ['skillCompileProvider', 'skillCompileModel'],
+  ] as const;
+  for (const [providerField, modelField] of providerModelFields) {
+    const provider = value[providerField];
+    const model = value[modelField] as string;
+    const isGeminiModel = model.toLowerCase().startsWith('gemini-');
+    if (provider === 'gemini' && !isGeminiModel) {
+      return `routing.${modelField} must use a Gemini model when ${providerField} is gemini.`;
+    }
+    if (provider === 'alibaba' && isGeminiModel) {
+      return `routing.${modelField} must use an Alibaba model when ${providerField} is alibaba.`;
+    }
+  }
   return null;
 }
 

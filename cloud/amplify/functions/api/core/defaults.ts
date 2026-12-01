@@ -26,20 +26,32 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
   const maxPages = Number(raw.policy?.maxPages);
   const defaults = defaultServerConfig();
   const routing = { ...defaults.routing, ...raw.routing };
-  // Configs stored before provider-aware routing default to Gemini for story/voice work
-  // and Alibaba for image generation, matching the original local-app behavior.
-  if (!raw.routing?.outlineProvider) routing.outlineProvider = defaults.routing.outlineProvider;
-  if (!raw.routing?.storyProvider) routing.storyProvider = defaults.routing.storyProvider;
-  if (!raw.routing?.coverProvider) routing.coverProvider = defaults.routing.coverProvider;
-  if (!raw.routing?.pageImageProvider) routing.pageImageProvider = defaults.routing.pageImageProvider;
-  if (!raw.routing?.ttsProvider) routing.ttsProvider = defaults.routing.ttsProvider;
-  if (!raw.routing?.sttProvider) routing.sttProvider = defaults.routing.sttProvider;
-  if (!raw.routing?.skillCompileProvider) routing.skillCompileProvider = defaults.routing.skillCompileProvider;
-  // Configs stored before voice transcription was proxied have no STT route.
-  if (!routing.sttModel) routing.sttModel = defaults.routing.sttModel;
-  if (!routing.allowedModels?.includes(routing.sttModel)) {
-    routing.allowedModels = [...(routing.allowedModels ?? []), routing.sttModel];
+  // Older unified configs stored Alibaba text/audio models without provider fields.
+  // Keep explicitly selected Alibaba routes, but move legacy Gemini routes to the
+  // current Gemini defaults so the saved configuration remains provider-compatible.
+  const legacyAlibabaTextModels = new Set([
+    'qwen4-max',
+    'qwen3.8-max',
+    'qwen3.8-flash',
+    'qwen3.7-plus',
+    'qwen3.7-max',
+    'qwen3.6-flash',
+    'qwen-audio-3.0-tts-plus',
+    'qwen-audio-3.0-asr-flash',
+  ]);
+  const legacyRoutes = [
+    ['outlineProvider', 'outlineModel'],
+    ['storyProvider', 'storyModel'],
+    ['ttsProvider', 'ttsModel'],
+    ['sttProvider', 'sttModel'],
+    ['skillCompileProvider', 'skillCompileModel'],
+  ] as const;
+  for (const [providerKey, modelKey] of legacyRoutes) {
+    if (routing[providerKey] === 'gemini' && legacyAlibabaTextModels.has(routing[modelKey])) {
+      routing[modelKey] = defaults.routing[modelKey];
+    }
   }
+  routing.allowedModels = [...new Set([...(routing.allowedModels ?? []), ...defaults.routing.allowedModels])];
   return {
     ...raw,
     routing,
