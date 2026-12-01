@@ -25,7 +25,17 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
   }
   const maxPages = Number(raw.policy?.maxPages);
   const defaults = defaultServerConfig();
-  const routing = { ...raw.routing };
+  const defaults = defaultServerConfig();
+  const routing = { ...defaults.routing, ...raw.routing };
+  // Configs stored before provider-aware routing default to Gemini for story/voice work
+  // and Alibaba for image generation, matching the original local-app behavior.
+  if (!raw.routing?.outlineProvider) routing.outlineProvider = defaults.routing.outlineProvider;
+  if (!raw.routing?.storyProvider) routing.storyProvider = defaults.routing.storyProvider;
+  if (!raw.routing?.coverProvider) routing.coverProvider = defaults.routing.coverProvider;
+  if (!raw.routing?.pageImageProvider) routing.pageImageProvider = defaults.routing.pageImageProvider;
+  if (!raw.routing?.ttsProvider) routing.ttsProvider = defaults.routing.ttsProvider;
+  if (!raw.routing?.sttProvider) routing.sttProvider = defaults.routing.sttProvider;
+  if (!raw.routing?.skillCompileProvider) routing.skillCompileProvider = defaults.routing.skillCompileProvider;
   // Configs stored before voice transcription was proxied have no STT route.
   if (!routing.sttModel) routing.sttModel = defaults.routing.sttModel;
   if (!routing.allowedModels?.includes(routing.sttModel)) {
@@ -830,13 +840,21 @@ export function defaultServerConfig(alibabaBaseUrl?: string): ServerConfig {
     updatedAt: new Date().toISOString(),
     routing: {
       alibabaBaseUrl: alibabaBaseUrl || 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
-      outlineModel: 'qwen3.8-flash',
-      storyModel: 'qwen4-max',
+      geminiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      outlineProvider: 'gemini',
+      outlineModel: 'gemini-3.8-flash',
+      storyProvider: 'gemini',
+      storyModel: 'gemini-3.8-flash',
+      coverProvider: 'alibaba',
       coverModel: 'wan2.7-image-pro',
+      pageImageProvider: 'alibaba',
       pageImageModel: 'wan2.7-image',
-      ttsModel: 'qwen-audio-3.0-tts-plus',
-      sttModel: 'qwen-audio-3.0-asr-flash',
-      skillCompileModel: 'qwen3.8-flash',
+      ttsProvider: 'gemini',
+      ttsModel: 'gemini-2.5-flash-preview-tts',
+      sttProvider: 'gemini',
+      sttModel: 'gemini-3.8-flash',
+      skillCompileProvider: 'gemini',
+      skillCompileModel: 'gemini-3.8-flash',
       allowedModels: [
         'qwen4-max',
         'qwen3.8-max',
@@ -850,6 +868,8 @@ export function defaultServerConfig(alibabaBaseUrl?: string): ServerConfig {
         'qwen-image-3.0-pro',
         'qwen-audio-3.0-tts-plus',
         'qwen-audio-3.0-asr-flash',
+        'gemini-3.8-flash',
+        'gemini-2.5-flash-preview-tts',
       ],
     },
     capabilities: { ...DEFAULT_AI_CAPABILITIES },
