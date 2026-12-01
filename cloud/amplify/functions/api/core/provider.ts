@@ -384,6 +384,7 @@ export class GeminiProviderClient implements ProviderClient {
     if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain' || req.task === 'safety') {
       return this.callChat(model, req, routing.geminiBaseUrl, apiKey);
     }
+    if (req.task === 'cover' || req.task === 'page_image') return this.callImage(model, req, routing.geminiBaseUrl, apiKey);
     if (req.task === 'tts') return this.callTts(model, req, routing.geminiBaseUrl, apiKey);
     if (req.task === 'stt') return this.callStt(model, req, routing.geminiBaseUrl, apiKey);
     throw new ProviderError(`Gemini does not support AI task: ${req.task}`, 0, false);
@@ -435,6 +436,52 @@ export class GeminiProviderClient implements ProviderClient {
       outputTokens: Math.max(0, Number(data.usageMetadata?.candidatesTokenCount ?? 0) + Number(data.usageMetadata?.thoughtsTokenCount ?? 0)),
       cachedTokens: Math.max(0, Number(data.usageMetadata?.cachedContentTokenCount ?? 0)),
       text,
+    };
+  }
+
+  private async callImage(model: string, req: ProviderGenerateRequest, baseUrl: string, apiKey: string): Promise<ProviderGenerateResult> {
+    const endpoint = `${baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
+    const promptText = req.negativePrompt
+      ? `${req.prompt ?? ''}\n\nAvoid: ${req.negativePrompt}`
+      : (req.prompt ?? '');
+    const size = (req.size ?? '').trim();
+    const aspectRatio =
+      size === '1024*1536' || size === '768*1024'
+        ? '3:4'
+        : size === '1536*1024' || size === '1024*768'
+          ? '4:3'
+          : '1:1';
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: promptText }] }],
+        generationConfig: {
+          responseModalities: ['IMAGE'],
+          imageConfig: { aspectRatio },
+        },
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string }; inline_data?: { mime_type?: string; data?: string } }[] } }[];
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number };
+      error?: { message?: string };
+    };
+    if (!res.ok || data.error?.message) {
+      const classified = geminiHttpError('image', res.status, data.error?.message);
+      throw new ProviderError(classified.message, res.status, classified.retryable);
+    }
+    const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data || p.inline_data?.data);
+    const inline = part?.inlineData ?? part?.inline_data;
+    if (!inline?.data) throw new ProviderError('Gemini image generation returned no image.', 0, true);
+    const mimeType = (inline as { mimeType?: string; mime_type?: string }).mimeType ?? (inline as { mime_type?: string }).mime_type ?? 'image/png';
+    return {
+      model,
+      inputTokens: Math.max(0, Number(data.usageMetadata?.promptTokenCount ?? 0)),
+      outputTokens: Math.max(0, Number(data.usageMetadata?.candidatesTokenCount ?? 0)),
+      cachedTokens: Math.max(0, Number(data.usageMetadata?.cachedContentTokenCount ?? 0)),
+      imageBase64: inline.data,
+      mimeType,
     };
   }
 

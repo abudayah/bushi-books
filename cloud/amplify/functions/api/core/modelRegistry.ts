@@ -27,6 +27,8 @@ export const MODEL_REGISTRY: readonly ModelDefinition[] = [
   { provider: 'alibaba', model: 'qwen-audio-3.0-asr-flash', capabilities: ['stt'] },
   { provider: 'gemini', model: 'gemini-3.8-flash', capabilities: ['text', 'stt'] },
   { provider: 'gemini', model: 'gemini-2.5-flash-preview-tts', capabilities: ['tts'] },
+  { provider: 'gemini', model: 'gemini-3.1-flash-image', capabilities: ['image'] },
+  { provider: 'gemini', model: 'gemini-2.5-flash-image', capabilities: ['image'] },
 ] as const;
 
 const SLOT_CAPABILITY: Record<RouteSlot, ModelCapability> = {

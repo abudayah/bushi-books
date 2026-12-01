@@ -1756,11 +1756,15 @@ const BACKUP_PREFERENCES: Record<RouteSlot, RouteCandidate[]> = {
     { provider: 'alibaba', model: 'qwen3.8-max' },
   ],
   cover: [
+    { provider: 'gemini', model: 'gemini-2.5-flash-image' },
+    { provider: 'gemini', model: 'gemini-3.1-flash-image' },
     { provider: 'alibaba', model: 'wan2.7-image' },
     { provider: 'alibaba', model: 'qwen-image-3.0-pro' },
     { provider: 'alibaba', model: 'wan2.7-image-pro' },
   ],
   pageImage: [
+    { provider: 'gemini', model: 'gemini-3.1-flash-image' },
+    { provider: 'gemini', model: 'gemini-2.5-flash-image' },
     { provider: 'alibaba', model: 'wan2.7-image' },
     { provider: 'alibaba', model: 'qwen-image-3.0-pro' },
     { provider: 'alibaba', model: 'wan2.7-image-pro' },

@@ -29,11 +29,34 @@ describe('model capability registry', () => {
   it('only offers models for capabilities they support', () => {
     const allowed = defaultServerConfig().routing.allowedModels;
     expect(modelsForSlot('gemini', 'story', allowed)).toContain('gemini-3.8-flash');
-    expect(modelsForSlot('gemini', 'cover', allowed)).toEqual([]);
+    expect(modelsForSlot('gemini', 'cover', allowed)).toEqual(['gemini-3.1-flash-image', 'gemini-2.5-flash-image']);
     expect(modelsForSlot('alibaba', 'story', allowed)).not.toContain('wan2.7-image');
     expect(modelsForSlot('alibaba', 'cover', allowed)).toContain('wan2.7-image');
     expect(isModelCompatibleForSlot('alibaba', 'qwen-audio-3.0-tts-plus', 'tts')).toBe(true);
     expect(isModelCompatibleForSlot('alibaba', 'qwen-audio-3.0-tts-plus', 'stt')).toBe(false);
+    expect(isModelCompatibleForSlot('gemini', 'gemini-3.1-flash-image', 'cover')).toBe(true);
+  });
+
+  it('generates base64 images via Gemini image models', async () => {
+    const routing = defaultServerConfig().routing;
+    let requestBody: Record<string, any> | undefined;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requestBody = JSON.parse(String(init?.body)) as Record<string, any>;
+      return jsonResponse({
+        candidates: [{ content: { parts: [{ inlineData: { data: 'iVBORw0KGgo=', mimeType: 'image/png' } }] } }],
+      });
+    }) as typeof fetch;
+
+    const result = await new GeminiProviderClient('gemini-key').execute(
+      { task: 'cover', prompt: 'A friendly desert fox', size: '1024*1024' },
+      routing,
+      { provider: 'gemini', model: 'gemini-3.1-flash-image' },
+    );
+
+    expect(result.imageBase64).toBe('iVBORw0KGgo=');
+    expect(result.mimeType).toBe('image/png');
+    expect(requestBody?.generationConfig?.responseModalities).toEqual(['IMAGE']);
+    expect(requestBody?.generationConfig?.imageConfig?.aspectRatio).toBe('1:1');
   });
 });
 
