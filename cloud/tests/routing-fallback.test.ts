@@ -157,7 +157,9 @@ describe('routing.fallbacks admin validation', () => {
     const baseRouting = defaultServerConfig().routing;
     const put = (fallbacks: unknown) =>
       handler(makeEvent({ method: 'PUT', path: '/admin/config', admin: true, body: { routing: { ...baseRouting, fallbacks } } }));
-    return { handler, put };
+    const putRouting = (routing: unknown) =>
+      handler(makeEvent({ method: 'PUT', path: '/admin/config', admin: true, body: { routing } }));
+    return { handler, put, putRouting };
   }
 
   it('persists a valid fallback and returns it from the saved config', async () => {
@@ -182,6 +184,10 @@ describe('routing.fallbacks admin validation', () => {
     expect(unknownSlot.statusCode).toBe(400);
     expect(parse<{ error: { message: string } }>(unknownSlot).error.message).toMatch(/Unknown routing\.fallbacks slot/);
 
+    const incompatibleCapability = await put({ story: [{ provider: 'alibaba', model: 'wan2.7-image' }] });
+    expect(incompatibleCapability.statusCode).toBe(400);
+    expect(parse<{ error: { message: string } }>(incompatibleCapability).error.message).toMatch(/not compatible/);
+
     const tooMany = await put({
       story: [
         { provider: 'alibaba', model: 'qwen3.8-flash' },
@@ -192,6 +198,15 @@ describe('routing.fallbacks admin validation', () => {
     });
     expect(tooMany.statusCode).toBe(400);
     expect(parse<{ error: { message: string } }>(tooMany).error.message).toMatch(/at most 3 backups/);
+  });
+
+  it('rejects a primary model that belongs to the provider but not the task capability', async () => {
+    const { putRouting } = adminSetup();
+    const base = defaultServerConfig().routing;
+    const invalid = { ...base, storyProvider: 'alibaba', storyModel: 'wan2.7-image' };
+    const res = await putRouting(invalid);
+    expect(res.statusCode).toBe(400);
+    expect(parse<{ error: { message: string } }>(res).error.message).toMatch(/not compatible/);
   });
 });
 
