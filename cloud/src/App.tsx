@@ -32,7 +32,7 @@ import {
   updateInstallation,
 } from './api';
 
-type TabId = 'groups' | 'usage' | 'routing' | 'skills';
+type TabId = 'groups' | 'usage' | 'routing' | 'skills' | 'feedback';
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'groups', label: 'Activation Groups & Devices' },
