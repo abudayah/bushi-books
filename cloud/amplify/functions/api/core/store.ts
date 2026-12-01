@@ -702,8 +702,6 @@ export class InMemoryBushiStore implements BushiStore {
       .slice(0, limit);
   }
 
-  private feedback: FeedbackRecord[] = [];
-
   async putFeedback(record: FeedbackRecord): Promise<void> {
     this.feedback.unshift({ ...record });
   }

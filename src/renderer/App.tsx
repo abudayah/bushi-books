@@ -259,19 +259,17 @@ export function App() {
       <Toasts />
       <FeedbackButton
         screen={
-          showActivation
+          view === 'activation'
             ? 'activation'
-            : view === 'teacher-home'
-              ? 'home'
-              : view === 'library'
-                ? 'library'
-                : view === 'wizard'
-                  ? 'wizard'
-                  : view === 'progress'
-                    ? 'progress'
-                    : view === 'reader'
-                      ? 'reader'
-                      : 'settings'
+            : view === 'library'
+              ? 'library'
+              : view === 'wizard'
+                ? 'wizard'
+                : view === 'progress'
+                  ? 'progress'
+                  : view === 'reader'
+                    ? 'reader'
+                    : 'settings'
         }
         bookId={bookId}
       />
