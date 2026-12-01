@@ -326,16 +326,17 @@ jobs:
             exit 1
           fi
 
-          # The API also finds draft releases, which `gh release create` would refuse to duplicate.
-          # On a 404 `gh api` prints the error body to stdout, so clear the value on failure;
-          # otherwise the error JSON can be mistaken for an existing release.
+          # `gh release view` (unlike GET /releases/tags/{tag}) finds draft releases, so a rerun
+          # uploads into an existing draft instead of failing to create a duplicate.
           release_id=""
-          release_id="$(gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.id // empty' 2>/dev/null)" || release_id=""
+          if release_json="$(gh release view "$RELEASE_TAG" --repo "$REPOSITORY" --json databaseId 2>/dev/null)"; then
+            release_id="$(jq -r '.databaseId' <<<"$release_json")"
+          fi
 
           if [[ "$release_id" =~ ^[0-9]+$ ]]; then
             echo "Release $RELEASE_TAG already exists; uploading assets with --clobber."
             gh release upload "$RELEASE_TAG" "${files[@]}" --clobber --repo "$REPOSITORY"
-            if [[ "$(gh api "repos/$REPOSITORY/releases/$release_id" --jq '.draft')" == "true" ]]; then
+            if [[ "$(gh release view "$RELEASE_TAG" --repo "$REPOSITORY" --json isDraft --jq '.isDraft')" == "true" ]]; then
               echo "Publishing draft release $RELEASE_TAG."
               gh release edit "$RELEASE_TAG" --draft=false --repo "$REPOSITORY"
             fi
@@ -352,12 +353,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          release_json="$(gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" 2>/dev/null)" || {
+          release_json="$(gh release view "$RELEASE_TAG" --repo "$REPOSITORY" --json isDraft,assets 2>/dev/null)" || {
             echo "::error::Release $RELEASE_TAG was not created."
             exit 1
           }
 
-          if [[ "$(jq -r '.draft' <<<"$release_json")" != "false" ]]; then
+          if [[ "$(jq -r '.isDraft' <<<"$release_json")" != "false" ]]; then
             echo "::error::Release $RELEASE_TAG is still a draft."
             exit 1
           fi
