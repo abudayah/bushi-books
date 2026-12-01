@@ -95,9 +95,17 @@ describe('server-side model fallback', () => {
 
     const res = await generate(handler, token, STORY_BODY);
     expect(res.statusCode).toBe(200);
-    const body = parse<{ model: string; quota: { books: { used: number; limit: number } } }>(res);
+    const body = parse<{
+      model: string;
+      quota: { books: { used: number; limit: number } };
+      routeAttempts?: Array<{ provider: string; model: string; outcome: string; status?: number }>;
+    }>(res);
     expect(body.model).toBe('qwen3.8-flash');
     expect(body.quota.books).toEqual({ used: 1, limit: 5 });
+    expect(body.routeAttempts?.map(({ provider, model, outcome, status }) => ({ provider, model, outcome, status }))).toEqual([
+      { provider: 'gemini', model: 'gemini-3.8-flash', outcome: 'error', status: 503 },
+      { provider: 'alibaba', model: 'qwen3.8-flash', outcome: 'ok', status: undefined },
+    ]);
     expect(calls).toEqual([
       { task: 'story', provider: 'gemini', model: 'gemini-3.8-flash' },
       { task: 'story', provider: 'alibaba', model: 'qwen3.8-flash' },
