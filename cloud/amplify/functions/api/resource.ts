@@ -4,7 +4,7 @@ import { defineFunction, secret } from '@aws-amplify/backend';
  * Single minimal HTTP API Lambda for Bushi Books:
  * - Activation & revocable installation tokens
  * - Versioned server-managed config (models, built-in skills, Kitab & Sunnah pack)
- * - Alibaba/Gemini AI proxy with UTC daily quota enforcement & token usage tracking
+ * - Gemini writing/voice + Alibaba image AI proxy with UTC daily quota enforcement & token usage tracking
  * - Plain-text -> structured custom skill compiler + research logging
  * - Offline-queued telemetry ingestion & owner-only Admin APIs
  */
