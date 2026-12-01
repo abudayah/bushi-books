@@ -491,6 +491,7 @@ async function handleGenerate(
       task: aiTask,
       ...(isNonEmptyString(bookId) ? { bookId: bookId.trim() } : {}),
       model: result.model,
+      ...(result.routeAttempts ? { routeAttempts: result.routeAttempts } : {}),
       status: 'ok',
       durationMs,
       inputTokens: result.inputTokens,
@@ -513,6 +514,7 @@ async function handleGenerate(
       task: aiTask,
       ...(isNonEmptyString(bookId) ? { bookId: bookId.trim() } : {}),
       model: failedModel,
+      ...(err instanceof RouteAttemptsError ? { routeAttempts: err.attempts } : {}),
       status: 'error',
       durationMs,
       inputTokens: 0,
@@ -557,7 +559,7 @@ async function handleSkillsCompile(
   const startedAt = Date.now();
   const createdAt = now().toISOString();
   try {
-    const { compiled, model, inputTokens, outputTokens } = await compileCustomSkill(rawText, provider, config.routing);
+    const { compiled, model, inputTokens, outputTokens, routeAttempts } = await compileCustomSkill(rawText, provider, config.routing);
     const durationMs = Date.now() - startedAt;
     const skillId = generateId('skill');
     await store.putTeacherSkillLog({
@@ -577,6 +579,7 @@ async function handleSkillsCompile(
       utcDate,
       task: 'skill_compile',
       model,
+      ...(routeAttempts ? { routeAttempts } : {}),
       status: 'ok',
       durationMs,
       inputTokens,
@@ -597,6 +600,7 @@ async function handleSkillsCompile(
       utcDate,
       task: 'skill_compile',
       model: failedModel,
+      ...(err instanceof RouteAttemptsError ? { routeAttempts: err.attempts } : {}),
       status: 'error',
       durationMs,
       inputTokens: 0,
