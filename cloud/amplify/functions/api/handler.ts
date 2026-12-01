@@ -1346,9 +1346,13 @@ let runtimeHandler: ((event: ApiEvent) => Promise<ApiResult>) | null = null;
 function getRuntimeHandler(): (event: ApiEvent) => Promise<ApiResult> {
   if (!runtimeHandler) {
     const tableName = process.env.TABLE_NAME ?? 'bushi-books';
-    const alibabaBaseUrl = process.env.ALIBABA_BASE_URL || defaultServerConfig().routing.alibabaBaseUrl;
+    const defaults = defaultServerConfig();
+    const alibabaBaseUrl = process.env.ALIBABA_BASE_URL || defaults.routing.alibabaBaseUrl;
     const store = new DynamoBushiStore(tableName, alibabaBaseUrl);
-    const provider = new AlibabaProviderClient(process.env.ALIBABA_API_KEY ?? '');
+    const provider = new HybridProviderClient(
+      process.env.ALIBABA_API_KEY ?? '',
+      process.env.GEMINI_API_KEY ?? '',
+    );
     runtimeHandler = createHandler({ store, provider });
   }
   return runtimeHandler;
