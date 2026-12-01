@@ -93,6 +93,11 @@
   --danger-text: #be123c;
   --good-bg: #dcfce7;
   --good-text: #166534;
+  --on-primary: #ffffff;
+  --on-accent: var(--color-ink);
+  --scrim: rgba(24, 18, 36, 0.45);
+  --frost: rgba(255, 255, 255, 0.82);
+  --frost-ink: #1c1917;
 }
 
 :root[data-theme='ocean'] {
@@ -215,6 +220,37 @@
   --good-text: #166534;
 }
 
+/* Minimalist default: crisp paper whites with charcoal ink and borders. */
+:root[data-theme='monochrome'] {
+  --color-canvas: #fafafa;
+  --color-surface: #ffffff;
+  --color-subtle: #efefef;
+  --color-cream: #fbfbfa;
+  --color-ink: #09090b;
+  --color-ink-muted: #52525b;
+  --color-purple: #18181b;
+  --color-purple-dark: #27272a;
+  --color-gold: #d4d4d8;
+  --color-gold-dark: #a1a1aa;
+  --btn-primary-hover: #3f3f46;
+  --dot-color: #e4e4e7;
+  --focus-ring: #d4d4d8;
+  --scrollbar-thumb: #a1a1aa;
+  --placeholder-ink: #71717a;
+  --page-edge-2: #e4e4e7;
+  --shadow-ink: rgba(9, 9, 11, 0.2);
+  --shadow-ink-hover: rgba(9, 9, 11, 0.28);
+  --shadow-ink-soft: rgba(9, 9, 11, 0.12);
+  --shadow-inset: rgba(9, 9, 11, 0.06);
+  --shadow-spine: rgba(9, 9, 11, 0.22);
+  --shadow-book: rgba(9, 9, 11, 0.22);
+  --danger-bg: #fee2e2;
+  --danger-bg-hover: #fecaca;
+  --danger-text: #b91c1c;
+  --good-bg: #dcfce7;
+  --good-text: #166534;
+}
+
 html,
 body,
 #root {
@@ -323,14 +359,14 @@ textarea:focus-visible {
   }
   .btn-primary {
     background: var(--color-purple);
-    color: #ffffff;
+    color: var(--on-primary);
   }
   .btn-primary:hover:not(:disabled) {
     background: var(--btn-primary-hover);
   }
   .btn-gold {
     background: var(--color-gold);
-    color: var(--color-ink);
+    color: var(--on-accent);
   }
   .btn-gold:hover:not(:disabled) {
     background: var(--color-gold-dark);
@@ -392,7 +428,7 @@ textarea:focus-visible {
   }
   .chip-gold {
     background: var(--color-gold);
-    color: var(--color-ink);
+    color: var(--on-accent);
   }
 
   /* Chunky wizard toggle tiles */
@@ -923,7 +959,7 @@ textarea:focus-visible {
 /* 1. Chapter Opener (4:3 top art + decorative heading & drop-cap prose) */
 .chapter-opener-inner {
   display: grid;
-  grid-template-rows: minmax(0, 44%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 38%) minmax(0, 1fr);
   gap: clamp(0.6rem, 2cqi, 1.1rem);
   height: 100%;
   width: 100%;
@@ -941,7 +977,7 @@ textarea:focus-visible {
 /* 2. Top Banner (3:2 panoramic banner art + editorial prose below) */
 .top-banner-inner {
   display: grid;
-  grid-template-rows: minmax(0, 42%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 36%) minmax(0, 1fr);
   gap: clamp(0.6rem, 2cqi, 1.1rem);
   height: 100%;
   width: 100%;
@@ -960,7 +996,7 @@ textarea:focus-visible {
 .split-inner {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 44%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
   gap: clamp(0.75rem, 2.5cqi, 1.5rem);
   align-items: center;
   height: 100%;
@@ -1194,4 +1230,287 @@ textarea:focus-visible {
 }
 .reader-progress-fill-cozy {
   background: #c4b5fd;
+}
+
+/* ---------- Global dark mode (semantic tokens; accent themes keep their identity) ---------- */
+:root[data-color-mode='dark'] {
+  --color-canvas: #0e0e11;
+  --color-surface: #16161a;
+  --color-subtle: #1f1f25;
+  --color-cream: #1a1a1f;
+  --color-ink: #f5f5f6;
+  --color-ink-muted: #a8a8b3;
+  --dot-color: #26262c;
+  --focus-ring: #52525b;
+  --scrollbar-thumb: #52525b;
+  --placeholder-ink: #8b8b96;
+  --page-edge-2: #26262c;
+  --shadow-ink: rgba(0, 0, 0, 0.6);
+  --shadow-ink-hover: rgba(0, 0, 0, 0.72);
+  --shadow-ink-soft: rgba(0, 0, 0, 0.45);
+  --shadow-inset: rgba(0, 0, 0, 0.4);
+  --shadow-spine: rgba(0, 0, 0, 0.55);
+  --shadow-book: rgba(0, 0, 0, 0.6);
+  --danger-bg: #40202a;
+  --danger-bg-hover: #552a36;
+  --danger-text: #fda4af;
+  --good-bg: #16301f;
+  --good-text: #86efac;
+  --on-primary: #0c0c0f;
+  --on-accent: #0c0c0f;
+  --scrim: rgba(0, 0, 0, 0.66);
+  --frost: rgba(18, 18, 22, 0.82);
+  --frost-ink: #f5f5f6;
+}
+
+:root[data-color-mode='dark'][data-theme='monochrome'] {
+  --color-canvas: #0a0a0a;
+  --color-surface: #141414;
+  --color-subtle: #1f1f1f;
+  --color-cream: #121212;
+  --color-purple: #fafafa;
+  --color-purple-dark: #e4e4e7;
+  --color-gold: #3f3f46;
+  --color-gold-dark: #52525b;
+  --btn-primary-hover: #d4d4d8;
+  --on-accent: #fafafa;
+}
+
+:root[data-color-mode='dark'][data-theme='classic'] {
+  --color-canvas: #14101d;
+  --color-surface: #1c1727;
+  --color-subtle: #251d36;
+  --color-cream: #1a1524;
+  --color-purple: #a78bfa;
+  --color-purple-dark: #c4b5fd;
+  --color-gold: #fcd34d;
+  --color-gold-dark: #fbbf24;
+  --btn-primary-hover: #c4b5fd;
+  --dot-color: #2b2340;
+  --focus-ring: #6d5aa8;
+  --scrollbar-thumb: #6d5aa8;
+  --page-edge-2: #2b2340;
+}
+
+:root[data-color-mode='dark'][data-theme='ocean'] {
+  --color-canvas: #0b141d;
+  --color-surface: #121e2a;
+  --color-subtle: #18293a;
+  --color-cream: #101a24;
+  --color-purple: #38bdf8;
+  --color-purple-dark: #7dd3fc;
+  --color-gold: #5eead4;
+  --color-gold-dark: #2dd4bf;
+  --btn-primary-hover: #7dd3fc;
+  --dot-color: #1b2c3d;
+  --focus-ring: #2b6cb0;
+  --scrollbar-thumb: #2b6cb0;
+  --page-edge-2: #1b2c3d;
+}
+
+:root[data-color-mode='dark'][data-theme='forest'] {
+  --color-canvas: #0d150f;
+  --color-surface: #14201a;
+  --color-subtle: #1b2b21;
+  --color-cream: #121a14;
+  --color-purple: #4ade80;
+  --color-purple-dark: #86efac;
+  --color-gold: #f5c969;
+  --color-gold-dark: #e6b44c;
+  --btn-primary-hover: #86efac;
+  --dot-color: #1e3024;
+  --focus-ring: #2f6b40;
+  --scrollbar-thumb: #2f6b40;
+  --page-edge-2: #1e3024;
+}
+
+:root[data-color-mode='dark'][data-theme='sunset'] {
+  --color-canvas: #170f12;
+  --color-surface: #21161a;
+  --color-subtle: #2c1d22;
+  --color-cream: #1c1316;
+  --color-purple: #fb7185;
+  --color-purple-dark: #fda4af;
+  --color-gold: #ffcf5c;
+  --color-gold-dark: #fbbf24;
+  --btn-primary-hover: #fda4af;
+  --dot-color: #33222a;
+  --focus-ring: #8a4a58;
+  --scrollbar-thumb: #8a4a58;
+  --page-edge-2: #33222a;
+}
+
+:root[data-color-mode='dark'][data-theme='lavender'] {
+  --color-canvas: #120f1a;
+  --color-surface: #1a1626;
+  --color-subtle: #231d33;
+  --color-cream: #171320;
+  --color-purple: #a78bfa;
+  --color-purple-dark: #c4b5fd;
+  --color-gold: #f5b8e8;
+  --color-gold-dark: #e89cd8;
+  --btn-primary-hover: #c4b5fd;
+  --dot-color: #29223c;
+  --focus-ring: #6d5aa8;
+  --scrollbar-thumb: #6d5aa8;
+  --page-edge-2: #29223c;
+}
+
+/* Paper grain and spine shadows must invert with the surface, not stay purple-on-dark. */
+:root[data-color-mode='dark'] .paper::before {
+  opacity: 0.1;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.22) 0.45px, transparent 0.55px),
+    radial-gradient(rgba(255, 255, 255, 0.12) 0.4px, transparent 0.5px);
+  mix-blend-mode: screen;
+}
+:root[data-color-mode='dark'] .spine {
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.35) 42%,
+    rgba(0, 0, 0, 0.55) 50%,
+    rgba(0, 0, 0, 0.35) 58%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+:root[data-color-mode='dark'] .flip-shadow {
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0));
+}
+:root[data-color-mode='dark'] .hardcover-spine {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ---------- Denser bookshelf cards with cover-pinned chrome ---------- */
+.book-card {
+  position: relative;
+  transition: transform 120ms ease;
+}
+.book-card:hover,
+.book-card:focus-within {
+  transform: translateY(-4px);
+}
+.book-card .hardcover:hover .hardcover-board,
+.book-card .hardcover:focus-within .hardcover-board {
+  transform: none;
+}
+.book-card-top {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.45rem 0.5rem;
+  background: var(--frost);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  border-bottom: 2px solid var(--color-ink);
+  border-radius: 4px 16px 0 0;
+}
+[dir='rtl'] .book-card-top {
+  border-radius: 16px 4px 0 0;
+}
+.book-card-title {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--frost-ink);
+}
+.book-card-fav {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border: 2px solid var(--color-ink);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.book-card-fav[aria-pressed='true'] {
+  background: var(--color-gold);
+  color: var(--on-accent);
+}
+.book-card-age {
+  position: absolute;
+  inset-inline-end: 0.5rem;
+  bottom: 0.5rem;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.9rem;
+  height: 1.9rem;
+  padding-inline: 0.3rem;
+  border: 2px solid var(--color-ink);
+  border-radius: 999px;
+  background: var(--frost);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  color: var(--frost-ink);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+.book-card-details {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  padding: 0.7rem 0.65rem;
+  background: var(--frost);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+  border-radius: 6px 18px 18px 6px;
+  overflow: hidden;
+}
+[dir='rtl'] .book-card-details {
+  border-radius: 18px 6px 6px 18px;
+}
+.book-card:hover .book-card-details,
+.book-card:focus-within .book-card-details {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ---------- Reader spread: fit the viewport at default zoom ---------- */
+.chapter-opener-inner,
+.top-banner-inner {
+  padding-bottom: 1.3rem;
+}
+.split-inner,
+.picture-book-page,
+.text-only-page {
+  padding-bottom: 1.35rem;
+}
+.chapter-copy,
+.banner-copy,
+.split-copy,
+.picture-book-copy,
+.text-only-page {
+  scrollbar-width: thin;
+}
+@container (min-width: 28rem) {
+  .page-prose {
+    font-size: calc(0.92rem * var(--page-scale, 1));
+    line-height: 1.55;
+  }
+  .page-prose.arabic {
+    line-height: 1.8;
+  }
 }

@@ -115,7 +115,7 @@ function ChipRow<T extends string>({
 
 export function CustomSkillsModal({ open, skills, onClose, onChanged }: Props) {
   const { t } = useI18n();
-  const { cloudStatus, workspaceMode, notify } = useApp();
+  const { cloudStatus, notify } = useApp();
   const [rawText, setRawText] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [editExpanded, setEditExpanded] = useState(false);
@@ -132,7 +132,6 @@ export function CustomSkillsModal({ open, skills, onClose, onChanged }: Props) {
     void api
       .invoke('cloud:enqueueEvent', {
         type,
-        ...(workspaceMode === 'teacher' || workspaceMode === 'family' ? { mode: workspaceMode } : {}),
         payload: {
           skillId: skill.id,
           rawText: skill.rawText,

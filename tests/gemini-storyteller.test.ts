@@ -28,11 +28,9 @@ import {
   geminiGenerateContentEndpoint,
   parseGeminiUsage,
   parseOpenAiUsage,
-  testGeminiConnection,
 } from '../src/main/ai/textClient';
-import { parseAudioDataUrl, transcribeVoice, voiceTranscriptionPrompt } from '../src/main/ai/voiceClient';
-import { createServices, handleTestGemini, registerIpc } from '../src/main/ipc';
-import { DadSession } from '../src/main/security/session';
+import { parseAudioDataUrl, transcribeVoice } from '../src/main/ai/voiceClient';
+import { createServices, registerIpc } from '../src/main/ipc';
 import { loadSkills } from '../src/main/skills';
 import { ConfigStore, defaultConfig, normalizeConfig, toSafeConfig } from '../src/main/store/configStore';
 import { LibraryStore, normalizeBook } from '../src/main/store/libraryStore';
@@ -463,11 +461,20 @@ describe('Gemini native textClient calls, usage parsing & error handling', () =>
   });
 });
 
-describe('Google Gemini Voice-to-Text (STT) & Alibaba fallback separation', () => {
+describe('Tell Bushi voice transcription is proxied and activation-gated', () => {
   const sampleBase64 = Buffer.from('fake-webm-child-voice').toString('base64');
   const sampleWebmDataUrl = `data:audio/webm;codecs=opus;base64,${sampleBase64}`;
+  const capabilities = {
+    canGenerateStories: true,
+    canTranscribeVoice: true,
+    canGenerateImages: true,
+    canRegenerateImages: true,
+    canUseReadAloud: true,
+    canPreviewVoices: true,
+    developerModeEnabled: false,
+  };
 
-  it('parses valid audio data URLs, strips codec params for Gemini inlineData, and rejects invalid/oversized audio', () => {
+  it('parses valid audio data URLs and rejects invalid/oversized audio', () => {
     const parsed = parseAudioDataUrl(sampleWebmDataUrl);
     expect(parsed.mimeType).toBe('audio/webm');
     expect(parsed.format).toBe('webm');
@@ -485,110 +492,96 @@ describe('Google Gemini Voice-to-Text (STT) & Alibaba fallback separation', () =
     expect(() => parseAudioDataUrl(`data:audio/webm;base64,${'A'.repeat(14 * 1024 * 1024 + 10)}`)).toThrow(/too large/i);
   });
 
-  it('routes voice:transcribe through Gemini gemini-2.5-flash generateContent with inlineData and thinkingBudget=0 for English and Arabic', async () => {
+  it('rejects transcription before activation without contacting any provider', async () => {
     const services = createServices(root, fileURLToPath(new URL('../skills', import.meta.url)), () => null);
     registerIpc(services);
+    services.config.update({ api: { apiKey: 'sk-alibaba-local', geminiApiKey: 'AIzaSy-local-stt-key' } });
 
-    services.config.update({
-      api: {
-        apiKey: 'sk-alibaba-for-art',
-        storyProvider: 'gemini',
-        geminiApiKey: 'AIzaSy-gemini-stt-key',
-      },
-    });
-
-    const requests: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
-    globalThis.fetch = vi.fn(async (input, init) => {
-      requests.push({
-        url: String(input),
-        headers: (init?.headers ?? {}) as Record<string, string>,
-        body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
-      });
-      const promptText = JSON.stringify(init?.body ?? '');
-      const reply = promptText.includes('Arabic script') ? '«أرنب صغير يحب القمر»' : '"A tiny fox who builds a kite"';
-      return jsonResponse(geminiCandidate(reply));
-    }) as typeof fetch;
-
-    const transcribe = ipcHandlers.get('voice:transcribe')!;
-
-    const enRes = await transcribe(null, { audioData: sampleWebmDataUrl, language: 'en' });
-    expect(enRes).toEqual({ text: 'A tiny fox who builds a kite' });
-
-    const arRes = await transcribe(null, { audioData: sampleWebmDataUrl, language: 'ar' });
-    expect(arRes).toEqual({ text: 'أرنب صغير يحب القمر' });
-
-    expect(requests).toHaveLength(2);
-    for (const req of requests) {
-      expect(req.url).toBe(geminiGenerateContentEndpoint(GEMINI_FLASH_MODEL));
-      expect(req.headers['x-goog-api-key']).toBe('AIzaSy-gemini-stt-key');
-      const contents = req.body.contents as { parts: { text?: string; inlineData?: { mimeType: string; data: string } }[] }[];
-      expect(contents[0].parts[1].inlineData).toEqual({
-        mimeType: 'audio/webm',
-        data: sampleBase64,
-      });
-      expect(req.body.generationConfig).toMatchObject({
-        temperature: 0,
-        thinkingConfig: { thinkingBudget: 0 },
-      });
-    }
-    expect(voiceTranscriptionPrompt('en')).toContain('English');
-    expect(voiceTranscriptionPrompt('ar')).toContain('Arabic');
-  });
-
-  it('handles Gemini STT errors cleanly (missing key, auth error, empty audio, network error)', async () => {
-    await expect(
-      transcribeVoice(makeApi({ storyProvider: 'gemini', geminiApiKey: '' }), sampleWebmDataUrl, 'en'),
-    ).rejects.toThrow(/Google Gemini API key/);
-
-    globalThis.fetch = vi.fn(async () =>
-      jsonResponse({ error: { message: 'API_KEY_INVALID' } }, 400),
-    ) as typeof fetch;
-    await expect(
-      transcribeVoice(makeApi({ storyProvider: 'gemini', geminiApiKey: 'AIza-bad' }), sampleWebmDataUrl, 'en'),
-    ).rejects.toThrow(/Google Gemini API key was rejected/);
-
-    globalThis.fetch = vi.fn(async () => jsonResponse(geminiCandidate('   '))) as typeof fetch;
-    await expect(
-      transcribeVoice(makeApi({ storyProvider: 'gemini', geminiApiKey: 'AIza-ok' }), sampleWebmDataUrl, 'en'),
-    ).rejects.toThrow(/couldn’t hear any words/i);
-
+    let called = false;
     globalThis.fetch = vi.fn(async () => {
-      throw new TypeError('network down');
+      called = true;
+      return jsonResponse({});
     }) as typeof fetch;
+
     await expect(
-      transcribeVoice(makeApi({ storyProvider: 'gemini', geminiApiKey: 'AIza-ok' }), sampleWebmDataUrl, 'ar'),
-    ).rejects.toThrow(/Could not reach Google Gemini/);
+      ipcHandlers.get('voice:transcribe')!(null, { audioData: sampleWebmDataUrl, language: 'en' }),
+    ).rejects.toThrow('bushi-access:activation-required');
+    expect(called).toBe(false);
   });
 
-  it('keeps voice:transcribe strictly on Alibaba ASR when storyProvider is alibaba', async () => {
-    const services = createServices(root, fileURLToPath(new URL('../skills', import.meta.url)), () => null);
-    registerIpc(services);
+  it('sends the recording to the cloud proxy and never to a provider from the device', async () => {
+    const previousUrl = process.env.BUSHI_CLOUD_URL;
+    process.env.BUSHI_CLOUD_URL = 'https://cloud.example.com';
+    try {
+      const services = createServices(root, fileURLToPath(new URL('../skills', import.meta.url)), () => null);
+      registerIpc(services);
+      services.config.update({ api: { apiKey: '', geminiApiKey: '' } });
 
-    services.config.update({
-      api: {
-        apiKey: 'sk-alibaba-voice',
-        storyProvider: 'alibaba',
-        geminiApiKey: 'AIzaSy-unused-when-alibaba',
-      },
-    });
+      const calls: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
+      globalThis.fetch = vi.fn(async (input, init) => {
+        const url = String(input);
+        calls.push({
+          url,
+          headers: (init?.headers ?? {}) as Record<string, string>,
+          body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+        });
+        if (url.endsWith('/activate')) {
+          return jsonResponse({ installationId: 'inst_1', token: 'bb_inst_stt_token', displayName: 'Family', capabilities });
+        }
+        if (url.endsWith('/config')) return jsonResponse({ config: { version: 1, capabilities }, quota: null });
+        if (url.endsWith('/generate')) {
+          return jsonResponse({ text: 'A tiny fox who builds a kite', model: 'qwen-audio-3.0-asr-flash', quota: null });
+        }
+        throw new Error(`unexpected cloud URL: ${url}`);
+      }) as typeof fetch;
 
-    let capturedUrl = '';
-    let capturedAuth = '';
-    let capturedModel = '';
-    globalThis.fetch = vi.fn(async (input, init) => {
-      capturedUrl = String(input);
-      capturedAuth = (init?.headers as Record<string, string>).Authorization;
-      capturedModel = (JSON.parse(String(init?.body ?? '{}')) as { model: string }).model;
-      return jsonResponse({ output: { text: 'A brave little owl' } });
-    }) as typeof fetch;
+      await ipcHandlers.get('cloud:activate')!(null, { code: 'BUSHI-TEST-CODE', displayName: 'Family', email: 'owner@example.com' });
+      const res = await ipcHandlers.get('voice:transcribe')!(null, { audioData: sampleWebmDataUrl, language: 'en' });
+      expect(res).toEqual({ text: 'A tiny fox who builds a kite' });
 
-    const transcribe = ipcHandlers.get('voice:transcribe')!;
-    const res = await transcribe(null, { audioData: sampleWebmDataUrl, language: 'en' });
+      const generate = calls.find((call) => call.url.endsWith('/generate'));
+      expect(generate?.url).toBe('https://cloud.example.com/generate');
+      expect(generate?.body).toMatchObject({ task: 'stt', audioData: sampleWebmDataUrl, language: 'en' });
+      expect(generate?.headers.Authorization).toBe('Bearer bb_inst_stt_token');
+      expect(JSON.stringify(generate?.headers)).not.toContain('AIza');
+      expect(calls.some((call) => call.url.includes('googleapis') || call.url.includes('aliyuncs'))).toBe(false);
+    } finally {
+      if (previousUrl === undefined) delete process.env.BUSHI_CLOUD_URL;
+      else process.env.BUSHI_CLOUD_URL = previousUrl;
+    }
+  });
 
-    expect(res).toEqual({ text: 'A brave little owl' });
-    expect(capturedUrl).toContain('aliyuncs.com');
-    expect(capturedAuth).toBe('Bearer sk-alibaba-voice');
-    expect(capturedModel).toBe('qwen-audio-3.0-asr-flash');
+  it('rejects a disabled transcription capability even when activated', async () => {
+    const previousUrl = process.env.BUSHI_CLOUD_URL;
+    process.env.BUSHI_CLOUD_URL = 'https://cloud.example.com';
+    try {
+      const services = createServices(root, fileURLToPath(new URL('../skills', import.meta.url)), () => null);
+      registerIpc(services);
+      globalThis.fetch = vi.fn(async (input) => {
+        const url = String(input);
+        if (url.endsWith('/activate')) {
+          return jsonResponse({
+            installationId: 'inst_1',
+            token: 'bb_inst_stt_token',
+            displayName: 'Family',
+            capabilities: { ...capabilities, canTranscribeVoice: false },
+          });
+        }
+        throw new Error(`unexpected cloud URL: ${url}`);
+      }) as typeof fetch;
+      await ipcHandlers.get('cloud:activate')!(null, { code: 'BUSHI-TEST-CODE', displayName: 'Family', email: 'owner@example.com' });
+      await expect(
+        ipcHandlers.get('voice:transcribe')!(null, { audioData: sampleWebmDataUrl, language: 'ar' }),
+      ).rejects.toThrow('bushi-access:capability-disabled');
+    } finally {
+      if (previousUrl === undefined) delete process.env.BUSHI_CLOUD_URL;
+      else process.env.BUSHI_CLOUD_URL = previousUrl;
+    }
+  });
+
+  it('turns an empty transcript into a friendly retry message', async () => {
+    const bridge = { isActivated: () => true, generate: async () => ({ quota: null, text: '   ' }) };
+    await expect(transcribeVoice(bridge, sampleWebmDataUrl, 'en')).rejects.toThrow(/hear any words/i);
   });
 });
 
@@ -860,124 +853,5 @@ describe('Illustrations remain strictly on Alibaba regardless of storyProvider',
     expect(img.transport).toBe('dashscope-multimodal');
     expect(capturedUrl).toContain('aliyuncs.com');
     expect(capturedAuth).toBe('Bearer sk-alibaba-img');
-  });
-});
-
-describe('Gemini connection test IPC handler', () => {
-  it('requires a valid Dad PIN session token', async () => {
-    const config = new ConfigStore(root);
-    const session = new DadSession();
-    await expect(handleTestGemini(config, session, { token: 'invalid-token' })).rejects.toThrow();
-  });
-
-  it('returns clear error when no Gemini key is provided or saved', async () => {
-    const config = new ConfigStore(root);
-    const { hashPin } = await import('../src/main/security/pin');
-    config.save({ ...config.load(), pin: hashPin('4271') });
-    const session = new DadSession();
-    const { token } = session.unlock('4271', config.load().pin);
-
-    const res = await handleTestGemini(config, session, { token: token! });
-    expect(res.ok).toBe(false);
-    expect(res.message).toMatch(/Add a Google Gemini API key first/);
-  });
-
-  it('succeeds against Gemini native models endpoint and strips models/ prefix', async () => {
-    const services = createServices(root, fileURLToPath(new URL('../skills', import.meta.url)), () => null);
-    registerIpc(services);
-    const { hashPin } = await import('../src/main/security/pin');
-    services.config.save({ ...services.config.load(), pin: hashPin('4271') });
-    const { token } = services.session.unlock('4271', services.config.load().pin);
-
-    let capturedKey = '';
-    let capturedUrl = '';
-    globalThis.fetch = vi.fn(async (input, init) => {
-      capturedUrl = String(input);
-      capturedKey = (init?.headers as Record<string, string>)['x-goog-api-key'];
-      return jsonResponse({
-        models: [{ name: 'models/gemini-2.5-pro' }, { name: 'models/gemini-2.5-flash' }],
-      });
-    }) as typeof fetch;
-
-    const testGemini = ipcHandlers.get('config:testGemini')!;
-    const res = (await testGemini(null, { token: token!, geminiApiKey: 'AIzaSy-valid-key' })) as {
-      ok: boolean;
-      message: string;
-      models: string[];
-    };
-
-    expect(res.ok).toBe(true);
-    expect(res.models).toEqual(['gemini-2.5-pro', 'gemini-2.5-flash']);
-    expect(capturedUrl).toBe(`${GEMINI_NATIVE_BASE_URL}/models`);
-    expect(capturedKey).toBe('AIzaSy-valid-key');
-    expect(services.config.load().api.geminiApiKey).toBe('');
-  });
-
-  it('falls back to a lightweight flash ping with thinkingBudget=0 when models endpoint returns 404', async () => {
-    const calls: string[] = [];
-    let pingThinkingBudget = -1;
-    globalThis.fetch = vi.fn(async (input, init) => {
-      const url = String(input);
-      calls.push(url);
-      if (url.endsWith('/models')) {
-        return jsonResponse({ error: { message: 'Not found' } }, 404);
-      }
-      const body = JSON.parse(String(init?.body ?? '{}')) as {
-        generationConfig?: { thinkingConfig?: { thinkingBudget?: number } };
-      };
-      pingThinkingBudget = body.generationConfig?.thinkingConfig?.thinkingBudget ?? -1;
-      return jsonResponse(geminiCandidate('ready'));
-    }) as typeof fetch;
-
-    const res = await testGeminiConnection(makeApi({ geminiApiKey: 'AIzaSy-ping-ok' }));
-    expect(res.ok).toBe(true);
-    expect(res.message).toContain('ready');
-    expect(res.models).toEqual([GEMINI_FLASH_MODEL]);
-    expect(pingThinkingBudget).toBe(0);
-    expect(calls).toEqual([
-      `${GEMINI_NATIVE_BASE_URL}/models`,
-      geminiGenerateContentEndpoint(GEMINI_FLASH_MODEL),
-    ]);
-  });
-
-  it('reports auth error clearly without issuing an extra fallback ping', async () => {
-    const fetchMock = vi.fn(async () =>
-      jsonResponse({ error: { message: 'API_KEY_INVALID: API key not valid' } }, 400),
-    );
-    globalThis.fetch = fetchMock as typeof fetch;
-
-    const res = await testGeminiConnection(makeApi({ geminiApiKey: 'AIzaSy-bad-key' }));
-    expect(res.ok).toBe(false);
-    expect(res.message).toMatch(/Google Gemini API key was rejected/);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('reports network errors clearly', async () => {
-    globalThis.fetch = vi.fn(async () => {
-      throw new TypeError('fetch failed: ENOTFOUND generativelanguage.googleapis.com');
-    }) as typeof fetch;
-
-    const res = await testGeminiConnection(makeApi({ geminiApiKey: 'AIzaSy-offline-key' }));
-    expect(res.ok).toBe(false);
-    expect(res.message).toMatch(/Could not reach Google Gemini/);
-  });
-
-  it('tests the saved Gemini key when request omits geminiApiKey', async () => {
-    const config = new ConfigStore(root);
-    const { hashPin } = await import('../src/main/security/pin');
-    config.save({ ...config.load(), pin: hashPin('4271') });
-    config.update({ api: { geminiApiKey: 'AIzaSy-saved-in-disk' } });
-    const session = new DadSession();
-    const { token } = session.unlock('4271', config.load().pin);
-
-    let capturedKey = '';
-    globalThis.fetch = vi.fn(async (_input, init) => {
-      capturedKey = (init?.headers as Record<string, string>)['x-goog-api-key'];
-      return jsonResponse({ models: [{ name: 'models/gemini-2.5-flash' }] });
-    }) as typeof fetch;
-
-    const res = await handleTestGemini(config, session, { token: token! });
-    expect(res.ok).toBe(true);
-    expect(capturedKey).toBe('AIzaSy-saved-in-disk');
   });
 });

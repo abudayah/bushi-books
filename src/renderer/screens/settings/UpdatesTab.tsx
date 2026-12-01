@@ -94,6 +94,11 @@ export function UpdatesTab() {
       </div>
 
       <p className="text-xs font-semibold text-ink-muted">{t('updates.hint')}</p>
+
+      <section className="space-y-1.5 rounded-xl border-2 border-ink/15 bg-subtle p-4">
+        <h3 className="text-sm font-extrabold text-ink">{t('about.privacyHeading')}</h3>
+        <p className="text-xs font-semibold text-ink-muted">{t('about.privacyBody')}</p>
+      </section>
     </div>
   );
 }

@@ -3,6 +3,8 @@
 import { fetchAuthSession } from 'aws-amplify/auth';
 import type {
   ActivationCodeRecord,
+  ActivationGroupRecord,
+  AiCapabilities,
   BuiltinSkillConfig,
   InstallationMode,
   InstallationRecord,
@@ -104,11 +106,21 @@ export interface UsageAggregateBucket {
 export type PublicInstallation = Omit<InstallationRecord, 'tokenHash'>;
 export type PublicActivationCode = Omit<ActivationCodeRecord, 'codeHash'>;
 
-export interface AdminInstallationSummary extends PublicInstallation {
+/** Admin view of a code: the hash is exposed as `codeId` for routes/keys only, never as a usable code. */
+export interface AdminGroupCode extends PublicActivationCode {
+  codeId: string;
+}
+
+/** Admin view of an activation group with its shared quota and linked codes/devices. */
+export interface AdminGroupSummary extends ActivationGroupRecord {
   todayQuota: {
     books: { used: number; limit: number };
     secondary: { used: number; limit: number };
   };
+  installationCount: number;
+  activeInstallations: number;
+  codes: AdminGroupCode[];
+  installations: PublicInstallation[];
 }
 
 export interface AdminSummaryResponse {
@@ -118,17 +130,22 @@ export interface AdminSummaryResponse {
     aiCallsToday: number;
     errorsLast24Hours: number;
   };
+  groups: {
+    total: number;
+    active: number;
+    paused: number;
+    revoked: number;
+    list: AdminGroupSummary[];
+  };
   installations: {
     total: number;
     active: number;
     revoked: number;
-    list: AdminInstallationSummary[];
   };
   codes: {
     total: number;
     redeemed: number;
     revoked: number;
-    list: PublicActivationCode[];
   };
   usage: {
     totals: UsageAggregateBucket;
@@ -145,17 +162,47 @@ export interface AdminSummaryResponse {
 
 export interface CreateCodeInput {
   label?: string;
-  mode: InstallationMode;
+  mode?: InstallationMode;
   dailyBookLimit?: number;
+  dailySecondaryLimit?: number;
 }
 
 export interface CreateCodeResponse {
+  /** Plaintext code, returned only once at creation time. */
   code: string;
   codePreview: string;
+  codeId: string;
+  activationGroupId: string;
   label: string;
   mode: InstallationMode;
   dailyBookLimit: number;
+  dailySecondaryLimit: number;
   createdAt: string;
+}
+
+export interface UpdateGroupInput {
+  label?: string;
+  revoked?: boolean;
+  redemptionsPaused?: boolean;
+  dailyBookLimit?: number;
+  dailySecondaryLimit?: number;
+  developerModeEnabled?: boolean;
+  capabilities?: Partial<AiCapabilities>;
+}
+
+export interface RotateCodeResponse {
+  /** Plaintext code, returned only once at rotation time. */
+  code: string;
+  codePreview: string;
+  codeId: string;
+  activationGroupId: string;
+  createdAt: string;
+}
+
+export interface UpdateCodeInput {
+  label?: string;
+  redemptionsPaused?: boolean;
+  revoked?: boolean;
 }
 
 export interface UpdateInstallationInput {
@@ -165,6 +212,9 @@ export interface UpdateInstallationInput {
   revoked?: boolean;
   label?: string;
   displayName?: string;
+  /** Adult/organizer contact correction; validated server-side like activation. */
+  email?: string;
+  developerModeEnabled?: boolean;
 }
 
 export interface UpdateConfigInput {
@@ -191,6 +241,39 @@ export function createActivationCode(input: CreateCodeInput): Promise<CreateCode
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+export function updateActivationGroup(
+  id: string,
+  patch: UpdateGroupInput,
+): Promise<{ group: ActivationGroupRecord }> {
+  return request<{ group: ActivationGroupRecord }>(
+    `/admin/groups/${encodeURIComponent(id)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    },
+  );
+}
+
+export function rotateActivationGroupCode(id: string): Promise<RotateCodeResponse> {
+  return request<RotateCodeResponse>(
+    `/admin/groups/${encodeURIComponent(id)}/rotate`,
+    { method: 'POST' },
+  );
+}
+
+export function updateActivationCode(
+  codeId: string,
+  patch: UpdateCodeInput,
+): Promise<{ code: AdminGroupCode }> {
+  return request<{ code: AdminGroupCode }>(
+    `/admin/codes/${encodeURIComponent(codeId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    },
+  );
 }
 
 export function updateInstallation(

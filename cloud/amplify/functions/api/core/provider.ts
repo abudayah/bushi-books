@@ -20,6 +20,9 @@ export interface ProviderGenerateRequest {
   // TTS task fields
   text?: string;
   voice?: string;
+  // Voice transcription ("Tell Bushi") fields
+  audioData?: string;
+  language?: string;
 }
 
 export interface ProviderGenerateResult {
@@ -40,6 +43,7 @@ export interface ProviderClient {
 }
 
 const ALIBABA_TTS_VOICES = ['Cherry', 'Serena', 'Ethan', 'Chelsie'] as const;
+const MAX_AUDIO_DATA_URL_LENGTH = 14 * 1024 * 1024;
 
 function sanitizeTtsVoice(voice?: string): string {
   if (!voice) return 'Cherry';
@@ -54,6 +58,7 @@ export function resolveModelForTask(task: AiTaskType, routing: ModelRoutingConfi
     cover: routing.coverModel,
     page_image: routing.pageImageModel,
     tts: routing.ttsModel,
+    stt: routing.sttModel,
     skill_compile: routing.skillCompileModel,
     explain: routing.skillCompileModel,
   };
@@ -92,6 +97,9 @@ export class AlibabaProviderClient implements ProviderClient {
     }
     if (req.task === 'tts') {
       return this.callTts(model, req, routing.alibabaBaseUrl);
+    }
+    if (req.task === 'stt') {
+      return this.callStt(model, req, routing.alibabaBaseUrl);
     }
     throw new Error(`Unsupported AI task: ${req.task}`);
   }
@@ -238,6 +246,67 @@ export class AlibabaProviderClient implements ProviderClient {
       cachedTokens: 0,
       audioBase64: buf.toString('base64'),
       mimeType: 'audio/mpeg',
+    };
+  }
+
+  /** "Tell Bushi" transcription: the provider key stays server-side and the op consumes group quota. */
+  private async callStt(
+    model: string,
+    req: ProviderGenerateRequest,
+    baseUrl: string,
+  ): Promise<ProviderGenerateResult> {
+    const audioData = req.audioData ?? '';
+    if (!audioData.startsWith('data:audio/') || audioData.length > MAX_AUDIO_DATA_URL_LENGTH) {
+      throw new Error('A supported microphone recording is required.');
+    }
+    const format = audioData.includes('audio/webm') ? 'webm' : audioData.includes('audio/ogg') ? 'ogg' : 'mp4';
+    const language = req.language === 'ar' ? 'ar' : 'en';
+    const root = dashscopeRoot(baseUrl);
+    const endpoint = `${root}/api/v1/services/aigc/multimodal-generation/generation`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${this.apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        input: {
+          messages: [
+            { role: 'user', content: [{ type: 'input_audio', input_audio: { data: audioData } }] },
+          ],
+        },
+        parameters: { format, language_hints: [language] },
+      }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      request_id?: string;
+      output?: {
+        text?: string;
+        sentence?: { text?: string };
+        choices?: { message?: { content?: string | { text?: string }[] } }[];
+      };
+      message?: string;
+      usage?: { input_tokens?: number; output_tokens?: number };
+    };
+    if (!res.ok) {
+      throw new Error(redactText(data.message || `Upstream transcription error (${res.status})`));
+    }
+    const choiceContent = data.output?.choices?.[0]?.message?.content;
+    const choiceText = Array.isArray(choiceContent)
+      ? choiceContent.map((part) => part?.text ?? '').join(' ')
+      : typeof choiceContent === 'string'
+        ? choiceContent
+        : '';
+    const text = (choiceText || data.output?.text || data.output?.sentence?.text || '').trim().slice(0, 400);
+    return {
+      model,
+      providerRequestId: data.request_id,
+      inputTokens: Math.max(0, Number(data.usage?.input_tokens ?? 0)),
+      outputTokens: Math.max(0, Number(data.usage?.output_tokens ?? 0)),
+      cachedTokens: 0,
+      text,
     };
   }
 }

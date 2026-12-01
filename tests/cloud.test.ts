@@ -87,11 +87,15 @@ function clock(startMs = 0) {
   };
 }
 
+const CLOUD_BASE = 'https://x.dev';
+
 const ACTIVATION_BODY = {
   installationId: 'inst_1',
   token: 'bb_inst_secret_token',
   mode: 'teacher',
   label: 'Room 3B',
+  displayName: 'Room 3B',
+        email: 'owner@example.com',
   quota: quota(),
 };
 
@@ -340,19 +344,24 @@ describe('CloudClient activation', () => {
     const dir = tempDir();
     try {
       const { fetchImpl, calls } = fakeFetch([res(200, ACTIVATION_BODY)]);
-      const client = new CloudClient({ userDataDir: dir, fetch: fetchImpl, secretAdapter: fakeAdapter() });
+      const client = new CloudClient({
+        userDataDir: dir,
+        apiBaseUrl: 'https://cloud.example.com/',
+        fetch: fetchImpl,
+        secretAdapter: fakeAdapter(),
+      });
       expect(client.isActivated()).toBe(false);
 
       const status = await client.activate({
-        apiBaseUrl: 'https://cloud.example.com/',
         code: 'BUSHI-TEACH-1234',
-        label: 'Room 3B',
+        displayName: 'Room 3B',
+        email: 'owner@example.com',
         appVersion: '1.0.15',
         os: 'darwin',
       });
       expect(status.activated).toBe(true);
-      expect(status.mode).toBe('teacher');
-      expect(status.label).toBe('Room 3B');
+      expect(status.accessState).toBe('activated');
+      expect(status.displayName).toBe('Room 3B');
       expect(status.apiBaseUrl).toBe('https://cloud.example.com');
       expect(status.quota?.books.limit).toBe(5);
       expect(JSON.stringify(status)).not.toContain('bb_inst_secret_token');
@@ -360,7 +369,8 @@ describe('CloudClient activation', () => {
       expect(calls[0].url).toBe('https://cloud.example.com/activate');
       expect(calls[0].body).toEqual({
         code: 'BUSHI-TEACH-1234',
-        label: 'Room 3B',
+        displayName: 'Room 3B',
+        email: 'owner@example.com',
         appVersion: '1.0.15',
         os: 'darwin',
       });
@@ -370,7 +380,7 @@ describe('CloudClient activation', () => {
       const stored = JSON.parse(raw) as { token: string };
       expect(stored.token.startsWith('safe:')).toBe(true);
 
-      const reopened = new CloudClient({ userDataDir: dir, fetch: fetchImpl, secretAdapter: fakeAdapter() });
+      const reopened = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
       expect(reopened.isActivated()).toBe(true);
       expect(reopened.getStatus().mode).toBe('teacher');
       expect(JSON.stringify(reopened.getStatus())).not.toContain('bb_inst_secret_token');
@@ -387,10 +397,11 @@ describe('CloudClient activation', () => {
         res(404, {}),
         res(409, {}),
       ]);
-      const client = new CloudClient({ userDataDir: dir, fetch: fetchImpl, secretAdapter: fakeAdapter() });
-      await expect(client.activate({ apiBaseUrl: 'https://x.dev', code: 'bad' })).rejects.toThrow('Bad code format');
-      await expect(client.activate({ apiBaseUrl: 'https://x.dev', code: 'BUSHI-X' })).rejects.toThrow(/not found/i);
-      await expect(client.activate({ apiBaseUrl: 'https://x.dev', code: 'BUSHI-X' })).rejects.toThrow(/already been used/i);
+      const client = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
+      await expect(client.activate({ code: 'bad', displayName: 'Room 3B', email: 'owner@example.com' })).rejects.toThrow('Bad code format');
+      await expect(client.activate({ code: 'BUSHI-X', displayName: 'Room 3B', email: 'owner@example.com' })).rejects.toThrow(/not found/i);
+      await expect(client.activate({ code: 'BUSHI-X', displayName: 'Room 3B', email: 'owner@example.com' })).rejects.toThrow(/not accepting new devices/i);
+      await expect(client.activate({ code: 'BUSHI-TEACH-1234', displayName: '   ', email: 'owner@example.com' })).rejects.toThrow(/display name/i);
       expect(client.isActivated()).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -406,11 +417,12 @@ describe('CloudClient activation', () => {
       ]);
       const client = new CloudClient({
         userDataDir: dir,
+        apiBaseUrl: CLOUD_BASE,
         fetch: fetchImpl,
         secretAdapter: fakeAdapter(),
         autoFlush: false,
       });
-      await client.activate({ apiBaseUrl: 'https://x.dev', code: 'BUSHI-TEACH-1234' });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
       await client.syncConfig();
       client.enqueueEvent({ type: 'book_created' });
       expect(client.getCachedConfig()).not.toBeNull();
@@ -436,8 +448,8 @@ describe('CloudClient syncConfig', () => {
         res(200, { config: { version: 7, feature: 'on' }, quota: quota(2) }, { etag: 'W/"v7"' }),
         res(304, null),
       ]);
-      const client = new CloudClient({ userDataDir: dir, fetch: fetchImpl, secretAdapter: fakeAdapter() });
-      await client.activate({ apiBaseUrl: 'https://x.dev', code: 'BUSHI-TEACH-1234' });
+      const client = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
 
       const first = await client.syncConfig();
       expect(first?.config).toEqual({ version: 7, feature: 'on' });
@@ -461,12 +473,13 @@ describe('CloudClient syncConfig', () => {
         res(200, ACTIVATION_BODY),
         res(200, { config: { version: 2 }, quota: quota() }, { etag: 'e2' }),
       ]);
-      const client = new CloudClient({ userDataDir: dir, fetch: fetchImpl, secretAdapter: fakeAdapter() });
-      await client.activate({ apiBaseUrl: 'https://x.dev', code: 'BUSHI-TEACH-1234' });
+      const client = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
       await client.syncConfig();
 
       const offline = new CloudClient({
         userDataDir: dir,
+        apiBaseUrl: CLOUD_BASE,
         fetch: async () => {
           throw new Error('ENOTFOUND');
         },
@@ -484,12 +497,12 @@ describe('CloudClient syncConfig', () => {
     const dir = tempDir();
     try {
       const { fetchImpl } = fakeFetch([res(200, ACTIVATION_BODY), res(403, { error: { code: 'revoked' } })]);
-      const client = new CloudClient({ userDataDir: dir, fetch: fetchImpl, secretAdapter: fakeAdapter() });
-      await client.activate({ apiBaseUrl: 'https://x.dev', code: 'BUSHI-TEACH-1234' });
+      const client = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
       await expect(client.syncConfig()).rejects.toBeInstanceOf(CloudRevokedError);
       expect(client.getStatus().revoked).toBe(true);
 
-      const reopened = new CloudClient({ userDataDir: dir, fetch: fetchImpl, secretAdapter: fakeAdapter() });
+      const reopened = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
       expect(reopened.getStatus().revoked).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -505,8 +518,8 @@ describe('CloudClient generate & compileSkill', () => {
         res(200, ACTIVATION_BODY),
         res(200, { text: 'story text', quota: quota(3) }),
       ]);
-      const client = new CloudClient({ userDataDir: dir, fetch: fetchImpl, secretAdapter: fakeAdapter() });
-      await client.activate({ apiBaseUrl: 'https://x.dev', code: 'BUSHI-TEACH-1234' });
+      const client = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
 
       const result = await client.generate({ task: 'story', bookId: 'b1', messages: [{ role: 'user', content: 'hi' }] });
       expect(result.text).toBe('story text');
@@ -530,8 +543,8 @@ describe('CloudClient generate & compileSkill', () => {
           quota: quota(5, 5),
         }),
       ]);
-      const client = new CloudClient({ userDataDir: dir, fetch: fetchImpl, secretAdapter: fakeAdapter() });
-      await client.activate({ apiBaseUrl: 'https://x.dev', code: 'BUSHI-TEACH-1234' });
+      const client = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
 
       const error = await client.generate({ task: 'story' }).catch((err: unknown) => err);
       expect(error).toBeInstanceOf(CloudQuotaError);
@@ -547,8 +560,8 @@ describe('CloudClient generate & compileSkill', () => {
     const dir = tempDir();
     try {
       const { fetchImpl } = fakeFetch([res(200, ACTIVATION_BODY), res(429, { quota: quota(5, 5) })]);
-      const client = new CloudClient({ userDataDir: dir, fetch: fetchImpl, secretAdapter: fakeAdapter() });
-      await client.activate({ apiBaseUrl: 'https://x.dev', code: 'BUSHI-TEACH-1234' });
+      const client = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
       const error = await client.generate({ task: 'cover', prompt: 'a fox' }).catch((err: unknown) => err);
       expect(error).toBeInstanceOf(CloudQuotaError);
       expect((error as CloudQuotaError).message).toContain('5/5');
@@ -562,8 +575,8 @@ describe('CloudClient generate & compileSkill', () => {
     const dir = tempDir();
     try {
       const { fetchImpl } = fakeFetch([res(200, ACTIVATION_BODY), res(403, {})]);
-      const client = new CloudClient({ userDataDir: dir, fetch: fetchImpl, secretAdapter: fakeAdapter() });
-      await client.activate({ apiBaseUrl: 'https://x.dev', code: 'BUSHI-TEACH-1234' });
+      const client = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
       await expect(client.generate({ task: 'outline' })).rejects.toBeInstanceOf(CloudRevokedError);
       expect(client.getStatus().revoked).toBe(true);
     } finally {
@@ -578,8 +591,8 @@ describe('CloudClient generate & compileSkill', () => {
         res(200, ACTIVATION_BODY),
         res(200, { skillId: 'sk_1', compiled: '# Compiled', model: 'qwen-plus', quota: quota(1) }),
       ]);
-      const client = new CloudClient({ userDataDir: dir, fetch: fetchImpl, secretAdapter: fakeAdapter() });
-      await client.activate({ apiBaseUrl: 'https://x.dev', code: 'BUSHI-TEACH-1234' });
+      const client = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
       const result = await client.compileSkill('raw skill text');
       expect(result).toEqual({ skillId: 'sk_1', compiled: '# Compiled', model: 'qwen-plus', quota: quota(1) });
       expect(calls[1].url).toBe('https://x.dev/skills/compile');
@@ -616,13 +629,14 @@ describe('CloudClient telemetry', () => {
       ]);
       const client = new CloudClient({
         userDataDir: dir,
+        apiBaseUrl: CLOUD_BASE,
         fetch: fetchImpl,
         secretAdapter: fakeAdapter(),
         appVersion: '1.0.15',
         os: 'darwin',
         autoFlush: false,
       });
-      await client.activate({ apiBaseUrl: 'https://x.dev', code: 'BUSHI-TEACH-1234' });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
 
       expect(client.enqueueEvent({ type: 'book_created', payload: { pages: 8 } })).not.toBeNull();
       expect(client.enqueueEvent({ type: 'tts_played' })).not.toBeNull();
@@ -633,9 +647,10 @@ describe('CloudClient telemetry', () => {
       expect(result.remaining).toBe(0);
       expect(calls[1].url).toBe('https://x.dev/events');
       expect(calls[1].headers.Authorization).toBe('Bearer bb_inst_secret_token');
-      const body = calls[1].body as { events: Array<{ mode: string; appVersion: string; os: string }> };
+      const body = calls[1].body as { events: Array<{ installationId: string; mode?: string; appVersion: string; os: string }> };
       expect(body.events).toHaveLength(3);
-      expect(body.events[0].mode).toBe('teacher');
+      expect(body.events[0].installationId).toBe('inst_1');
+      expect(body.events[0].mode).toBeUndefined();
       expect(body.events[0].appVersion).toBe('1.0.15');
       expect(body.events[0].os).toBe('darwin');
     } finally {

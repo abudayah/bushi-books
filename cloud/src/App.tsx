@@ -11,21 +11,30 @@ import type {
   VerifiedReferenceEntry,
 } from '../amplify/functions/api/core/types';
 import {
+  type AdminGroupCode,
+  type AdminGroupSummary,
   type AdminSummaryResponse,
   type CreateCodeResponse,
   type PublicInstallation,
+  type RotateCodeResponse,
+  type UpdateCodeInput,
+  type UpdateGroupInput,
+  type UpdateInstallationInput,
   createActivationCode,
   fetchAdminConfig,
   fetchAdminExport,
   fetchAdminSummary,
+  rotateActivationGroupCode,
+  updateActivationCode,
+  updateActivationGroup,
   updateAdminConfig,
   updateInstallation,
 } from './api';
 
-type TabId = 'installations' | 'usage' | 'routing' | 'skills';
+type TabId = 'groups' | 'usage' | 'routing' | 'skills';
 
 const TABS: Array<{ id: TabId; label: string }> = [
-  { id: 'installations', label: 'Installations & Limits' },
+  { id: 'groups', label: 'Activation Groups & Devices' },
   { id: 'usage', label: 'Usage, Tokens & Skill Logs' },
   { id: 'routing', label: 'Models & Routing' },
   { id: 'skills', label: 'Built-in Skills & Kitab/Sunnah Pack' },
@@ -66,7 +75,7 @@ function AdminDashboard({
   username: string;
   onSignOut: () => void;
 }) {
-  const [activeTab, setActiveTab] = useState<TabId>('installations');
+  const [activeTab, setActiveTab] = useState<TabId>('groups');
   const [summary, setSummary] = useState<AdminSummaryResponse | null>(null);
   const [config, setConfig] = useState<ServerConfig | null>(null);
   const [loading, setLoading] = useState(true);
@@ -179,8 +188,8 @@ function AdminDashboard({
           </div>
         ) : (
           <>
-            {activeTab === 'installations' && summary && (
-              <InstallationsTab
+            {activeTab === 'groups' && summary && (
+              <ActivationGroupsTab
                 summary={summary}
                 onRefresh={refreshAll}
                 onError={setError}
@@ -306,10 +315,183 @@ function PilotOverview({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Tab 1: Installations & Limits                                              */
+/* Tab 1: Activation Groups & Devices                                         */
 /* -------------------------------------------------------------------------- */
 
-function InstallationsTab({
+interface ConfirmAction {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  run: () => Promise<void>;
+}
+
+interface GroupLimitDraft {
+  books: number;
+  secondary: number;
+}
+
+interface GroupActions {
+  saveLimits: (group: AdminGroupSummary, draft: GroupLimitDraft) => void;
+  toggleGroupDeveloperMode: (group: AdminGroupSummary, enabled: boolean) => void;
+  toggleRedemptions: (group: AdminGroupSummary) => void;
+  toggleGroupRevoked: (group: AdminGroupSummary) => void;
+  rotate: (group: AdminGroupSummary) => void;
+  toggleCodePaused: (code: AdminGroupCode) => void;
+  toggleCodeRevoked: (code: AdminGroupCode) => void;
+  toggleInstallationDeveloperMode: (inst: PublicInstallation, enabled: boolean) => void;
+  toggleInstallationRevoked: (inst: PublicInstallation) => void;
+}
+
+const CHIP_TONES = {
+  emerald: 'bg-emerald-100 text-emerald-800',
+  amber: 'bg-amber-100 text-amber-800',
+  red: 'bg-red-100 text-red-800',
+  slate: 'bg-slate-100 text-slate-700',
+} as const;
+
+function StatusChip({
+  tone,
+  children,
+}: {
+  tone: keyof typeof CHIP_TONES;
+  children: React.ReactNode;
+}) {
+  return (
+    <span
+      className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${CHIP_TONES[tone]}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+function QuotaBar({
+  label,
+  used,
+  limit,
+  barClass,
+}: {
+  label: string;
+  used: number;
+  limit: number;
+  barClass: string;
+}) {
+  const percent = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-slate-600">
+        <span>{label}</span>
+        <span className="tabular-nums font-medium text-slate-800">
+          {used} / {limit}
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={Math.max(1, limit)}
+        aria-valuenow={Math.min(used, limit)}
+        className="h-1.5 overflow-hidden rounded-full bg-slate-100"
+      >
+        <div className={`h-full rounded-full ${barClass}`} style={{ width: `${percent}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** The only place a plaintext activation code is rendered: the one-time create/rotate response. */
+function OneTimeCodePanel({
+  code,
+  onError,
+}: {
+  code: string;
+  onError: (msg: string | null) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      onError('Could not copy to clipboard. Please select and copy manually.');
+    }
+  };
+
+  return (
+    <>
+      <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+        Copy this activation code now. It will <strong>not</strong> be shown again after
+        you close this dialog.
+      </div>
+      <div className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+        <code className="break-all font-mono text-sm font-semibold text-slate-900">
+          {code}
+        </code>
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          className="shrink-0 rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700"
+        >
+          {copied ? 'Copied!' : 'Copy'}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function ConfirmDialog({
+  action,
+  onClose,
+}: {
+  action: ConfirmAction;
+  onClose: () => void;
+}) {
+  const [running, setRunning] = useState(false);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={action.title}
+        className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl"
+      >
+        <h2 className="text-base font-semibold text-slate-900">{action.title}</h2>
+        <p className="mt-2 text-sm text-slate-600">{action.message}</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={running}
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={running}
+            onClick={() => {
+              setRunning(true);
+              void action
+                .run()
+                .catch(() => undefined)
+                .finally(() => {
+                  setRunning(false);
+                  onClose();
+                });
+            }}
+            className="rounded-md bg-red-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+          >
+            {running ? 'Working…' : action.confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ActivationGroupsTab({
   summary,
   onRefresh,
   onError,
@@ -324,19 +506,22 @@ function InstallationsTab({
   const [codeMode, setCodeMode] = useState<InstallationMode>('teacher');
   const [codeLabel, setCodeLabel] = useState('');
   const [codeLimit, setCodeLimit] = useState(20);
+  const [codeSecondaryLimit, setCodeSecondaryLimit] = useState(30);
   const [creatingCode, setCreatingCode] = useState(false);
   const [createdCode, setCreatedCode] = useState<CreateCodeResponse | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [rotatedCode, setRotatedCode] = useState<RotateCodeResponse | null>(null);
 
-  const [limitDrafts, setLimitDrafts] = useState<Record<string, number>>({});
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [limitDrafts, setLimitDrafts] = useState<Record<string, GroupLimitDraft>>({});
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
 
   const handleOpenModal = () => {
     setCodeMode('teacher');
     setCodeLabel('');
     setCodeLimit(20);
+    setCodeSecondaryLimit(30);
     setCreatedCode(null);
-    setCopied(false);
     setModalOpen(true);
   };
 
@@ -344,10 +529,14 @@ function InstallationsTab({
     const hadCreated = Boolean(createdCode);
     setModalOpen(false);
     setCreatedCode(null);
-    setCopied(false);
     if (hadCreated) {
       void onRefresh();
     }
+  };
+
+  const handleCloseRotated = () => {
+    setRotatedCode(null);
+    void onRefresh();
   };
 
   const handleCreateCode = async (e: React.FormEvent) => {
@@ -355,10 +544,13 @@ function InstallationsTab({
     setCreatingCode(true);
     onError(null);
     try {
+      const books = Number(codeLimit);
+      const secondary = Number(codeSecondaryLimit);
       const res = await createActivationCode({
         mode: codeMode,
         label: codeLabel.trim() || undefined,
-        dailyBookLimit: Number(codeLimit) || 20,
+        dailyBookLimit: Number.isInteger(books) && books >= 0 ? books : 20,
+        dailySecondaryLimit: Number.isInteger(secondary) && secondary >= 0 ? secondary : 30,
       });
       setCreatedCode(res);
     } catch (err) {
@@ -368,47 +560,191 @@ function InstallationsTab({
     }
   };
 
-  const handleCopyCode = async () => {
-    if (!createdCode) return;
-    try {
-      await navigator.clipboard.writeText(createdCode.code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      onError('Could not copy to clipboard. Please select and copy manually.');
-    }
-  };
-
-  const patchInstallation = async (
-    inst: PublicInstallation,
-    patch: Parameters<typeof updateInstallation>[1],
+  const runMutation = async (
+    key: string,
+    mutate: () => Promise<unknown>,
     successMsg: string,
+    fallbackMsg: string,
   ) => {
-    setBusyId(inst.installationId);
+    setBusyKey(key);
     onError(null);
     try {
-      await updateInstallation(inst.installationId, patch);
+      await mutate();
       onNotice(successMsg);
       await onRefresh();
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Failed to update installation');
+      onError(err instanceof Error ? err.message : fallbackMsg);
     } finally {
-      setBusyId(null);
+      setBusyKey(null);
     }
   };
 
+  const patchGroup = (group: AdminGroupSummary, patch: UpdateGroupInput, successMsg: string) =>
+    runMutation(
+      `group:${group.activationGroupId}`,
+      () => updateActivationGroup(group.activationGroupId, patch),
+      successMsg,
+      'Failed to update activation group',
+    );
+
+  const patchCode = (code: AdminGroupCode, patch: UpdateCodeInput, successMsg: string) =>
+    runMutation(
+      `code:${code.codeId}`,
+      () => updateActivationCode(code.codeId, patch),
+      successMsg,
+      'Failed to update activation code',
+    );
+
+  const patchInstallation = (
+    inst: PublicInstallation,
+    patch: UpdateInstallationInput,
+    successMsg: string,
+  ) =>
+    runMutation(
+      `inst:${inst.installationId}`,
+      () => updateInstallation(inst.installationId, patch),
+      successMsg,
+      'Failed to update installation',
+    );
+
+  const actions: GroupActions = {
+    saveLimits: (group, draft) => {
+      if (
+        !Number.isInteger(draft.books) ||
+        draft.books < 0 ||
+        !Number.isInteger(draft.secondary) ||
+        draft.secondary < 0
+      ) {
+        onError('Daily limits must be non-negative whole numbers.');
+        return;
+      }
+      void patchGroup(
+        group,
+        { dailyBookLimit: draft.books, dailySecondaryLimit: draft.secondary },
+        'Shared daily limits saved.',
+      );
+    },
+    toggleGroupDeveloperMode: (group, enabled) => {
+      void patchGroup(
+        group,
+        { developerModeEnabled: enabled },
+        enabled
+          ? 'Developer Mode enabled for the group.'
+          : 'Developer Mode disabled for the group.',
+      );
+    },
+    toggleRedemptions: (group) => {
+      void patchGroup(
+        group,
+        { redemptionsPaused: !group.redemptionsPaused },
+        group.redemptionsPaused
+          ? 'New redemptions resumed.'
+          : 'New redemptions paused. Activated devices keep working.',
+      );
+    },
+    toggleGroupRevoked: (group) => {
+      if (group.revoked) {
+        void patchGroup(group, { revoked: false }, 'Group restored. Its devices regain AI access.');
+        return;
+      }
+      setConfirmAction({
+        title: `Revoke "${group.label}"?`,
+        message: `All ${group.installationCount} device(s) in this group immediately lose AI access and fall back to read-only. You can restore the group later.`,
+        confirmLabel: 'Revoke group',
+        run: () =>
+          patchGroup(group, { revoked: true }, 'Group revoked. Its devices are read-only until restored.'),
+      });
+    },
+    rotate: (group) => {
+      setConfirmAction({
+        title: `Rotate code for "${group.label}"?`,
+        message:
+          'Every active code in this group will be revoked and a fresh code issued. Devices that already activated keep working. The new code is shown only once, so copy it before closing the dialog.',
+        confirmLabel: 'Rotate code',
+        run: async () => {
+          setBusyKey(`group:${group.activationGroupId}`);
+          onError(null);
+          try {
+            const res = await rotateActivationGroupCode(group.activationGroupId);
+            setRotatedCode(res);
+          } catch (err) {
+            onError(err instanceof Error ? err.message : 'Failed to rotate activation code');
+          } finally {
+            setBusyKey(null);
+          }
+        },
+      });
+    },
+    toggleCodePaused: (code) => {
+      void patchCode(
+        code,
+        { redemptionsPaused: !code.redemptionsPaused },
+        code.redemptionsPaused
+          ? 'Code redemptions resumed.'
+          : 'Code redemptions paused. Activated devices keep working.',
+      );
+    },
+    toggleCodeRevoked: (code) => {
+      if (code.revoked) {
+        void patchCode(code, { revoked: false }, 'Code restored.');
+        return;
+      }
+      setConfirmAction({
+        title: `Revoke code ${code.codePreview}?`,
+        message:
+          'New devices will no longer be able to activate with this code. Devices that already activated keep working.',
+        confirmLabel: 'Revoke code',
+        run: () => patchCode(code, { revoked: true }, 'Code revoked.'),
+      });
+    },
+    toggleInstallationDeveloperMode: (inst, enabled) => {
+      void patchInstallation(
+        inst,
+        { developerModeEnabled: enabled },
+        enabled
+          ? 'Developer Mode enabled for this device.'
+          : 'Developer Mode disabled for this device.',
+      );
+    },
+    toggleInstallationRevoked: (inst) => {
+      const name = inst.displayName || inst.label || inst.installationId;
+      if (inst.revoked) {
+        void patchInstallation(inst, { revoked: false }, 'Device restored.');
+        return;
+      }
+      setConfirmAction({
+        title: `Revoke "${name}"?`,
+        message:
+          'This device immediately loses AI access and falls back to read-only. Other devices in its group keep working. You can restore it later.',
+        confirmLabel: 'Revoke device',
+        run: () => patchInstallation(inst, { revoked: true }, 'Device revoked.'),
+      });
+    },
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex gap-4 text-sm text-slate-600">
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-600">
           <span>
-            Total: <strong className="text-slate-900">{summary.installations.total}</strong>
+            Groups: <strong className="text-slate-900">{summary.groups.total}</strong>{' '}
+            <span className="text-xs">
+              (<span className="text-emerald-700">{summary.groups.active} active</span>,{' '}
+              <span className="text-amber-700">{summary.groups.paused} paused</span>,{' '}
+              <span className="text-red-700">{summary.groups.revoked} revoked</span>)
+            </span>
           </span>
           <span>
-            Active: <strong className="text-emerald-700">{summary.installations.active}</strong>
+            Devices: <strong className="text-slate-900">{summary.installations.total}</strong>{' '}
+            <span className="text-xs">
+              ({summary.installations.active} active, {summary.installations.revoked} revoked)
+            </span>
           </span>
           <span>
-            Revoked: <strong className="text-red-700">{summary.installations.revoked}</strong>
+            Codes: <strong className="text-slate-900">{summary.codes.total}</strong>{' '}
+            <span className="text-xs">
+              ({summary.codes.redeemed} redeemed, {summary.codes.revoked} revoked)
+            </span>
           </span>
         </div>
         <button
@@ -420,227 +756,42 @@ function InstallationsTab({
         </button>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table className="min-w-full divide-y divide-slate-200 text-sm">
-          <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
-            <tr>
-              <th className="px-4 py-3">Label</th>
-              <th className="px-4 py-3">Mode</th>
-              <th className="px-4 py-3">Limits & Today’s Usage</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Last Active</th>
-              <th className="px-4 py-3">App Version</th>
-              <th className="px-4 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {summary.installations.list.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                  No installations activated yet. Generate an activation code to get started.
-                </td>
-              </tr>
-            ) : (
-              summary.installations.list.map((inst) => {
-                const draftLimit =
-                  limitDrafts[inst.installationId] ?? inst.dailyBookLimit;
-                const limitChanged = draftLimit !== inst.dailyBookLimit;
-                const isBusy = busyId === inst.installationId;
-                const bookUsagePercent = inst.todayQuota.books.limit > 0
-                  ? Math.min(100, (inst.todayQuota.books.used / inst.todayQuota.books.limit) * 100)
-                  : 0;
-                const secondaryUsagePercent = inst.todayQuota.secondary.limit > 0
-                  ? Math.min(100, (inst.todayQuota.secondary.used / inst.todayQuota.secondary.limit) * 100)
-                  : 0;
+      <p className="text-xs text-slate-500">
+        Each activation group owns a shared daily allowance across all of its devices.
+        Pausing redemptions blocks new activations only — devices that already activated
+        keep working. Revoking a group or device cuts its AI access.
+      </p>
 
-                return (
-                  <tr key={inst.installationId} className="hover:bg-slate-50">
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">
-                        {inst.label || inst.displayName || 'Unnamed'}
-                      </div>
-                      <div className="font-mono text-xs text-slate-400">
-                        {inst.installationId}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <select
-                        aria-label={`Mode for ${inst.label || inst.installationId}`}
-                        value={inst.mode}
-                        disabled={isBusy}
-                        onChange={(e) =>
-                          void patchInstallation(
-                            inst,
-                            { mode: e.target.value as InstallationMode },
-                            `Updated mode to ${e.target.value}.`,
-                          )
-                        }
-                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-800"
-                      >
-                        <option value="teacher">teacher</option>
-                        <option value="family">family</option>
-                      </select>
-                    </td>
-                    <td className="min-w-64 px-4 py-3">
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          max={10000}
-                          aria-label={`Daily book limit for ${inst.label || inst.installationId}`}
-                          value={draftLimit}
-                          disabled={isBusy}
-                          onChange={(e) =>
-                            setLimitDrafts((prev) => ({
-                              ...prev,
-                              [inst.installationId]: Number(e.target.value),
-                            }))
-                          }
-                          className="w-20 rounded border border-slate-300 px-2 py-1 text-xs"
-                        />
-                        <button
-                          type="button"
-                          disabled={isBusy || !limitChanged}
-                          onClick={() =>
-                            void patchInstallation(
-                              inst,
-                              { dailyBookLimit: draftLimit },
-                              `Saved daily limit (${draftLimit}).`,
-                            )
-                          }
-                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                        >
-                          Save
-                        </button>
-                      </div>
-                      <div className="mt-2 space-y-2">
-                        <div>
-                          <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-slate-600">
-                            <span>Books today</span>
-                            <span className="tabular-nums font-medium text-slate-800">
-                              {inst.todayQuota.books.used} / {inst.todayQuota.books.limit}
-                            </span>
-                          </div>
-                          <div
-                            role="progressbar"
-                            aria-label="Today's book quota"
-                            aria-valuemin={0}
-                            aria-valuemax={Math.max(1, inst.todayQuota.books.limit)}
-                            aria-valuenow={Math.min(inst.todayQuota.books.used, inst.todayQuota.books.limit)}
-                            className="h-1.5 overflow-hidden rounded-full bg-slate-100"
-                          >
-                            <div className="h-full rounded-full bg-indigo-500" style={{ width: `${bookUsagePercent}%` }} />
-                          </div>
-                        </div>
-                        <div>
-                          <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                            <span>Extra operations</span>
-                            <span className="tabular-nums">
-                              {inst.todayQuota.secondary.used} / {inst.todayQuota.secondary.limit}
-                            </span>
-                          </div>
-                          <div
-                            role="progressbar"
-                            aria-label="Today's extra operation quota"
-                            aria-valuemin={0}
-                            aria-valuemax={Math.max(1, inst.todayQuota.secondary.limit)}
-                            aria-valuenow={Math.min(inst.todayQuota.secondary.used, inst.todayQuota.secondary.limit)}
-                            className="h-1.5 overflow-hidden rounded-full bg-slate-100"
-                          >
-                            <div className="h-full rounded-full bg-amber-500" style={{ width: `${secondaryUsagePercent}%` }} />
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-                          inst.revoked
-                            ? 'bg-red-100 text-red-800'
-                            : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        {inst.revoked ? 'Revoked' : 'Active'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
-                      {formatDateTime(inst.lastActiveAt)}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
-                      {inst.appVersion || '—'}
-                      {inst.os ? ` (${inst.os})` : ''}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void patchInstallation(
-                            inst,
-                            { revoked: !inst.revoked },
-                            inst.revoked
-                              ? 'Installation restored.'
-                              : 'Installation revoked.',
-                          )
-                        }
-                        className={`rounded px-2.5 py-1 text-xs font-medium disabled:opacity-50 ${
-                          inst.revoked
-                            ? 'border border-emerald-300 text-emerald-700 hover:bg-emerald-50'
-                            : 'border border-red-300 text-red-700 hover:bg-red-50'
-                        }`}
-                      >
-                        {inst.revoked ? 'Unrevoke' : 'Revoke'}
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {summary.codes.list.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="text-sm font-semibold text-slate-700">
-            Activation Codes ({summary.codes.total})
-          </h2>
-          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-            <table className="min-w-full divide-y divide-slate-200 text-xs">
-              <thead className="bg-slate-50 text-left font-semibold uppercase tracking-wide text-slate-600">
-                <tr>
-                  <th className="px-4 py-2.5">Preview</th>
-                  <th className="px-4 py-2.5">Label</th>
-                  <th className="px-4 py-2.5">Mode</th>
-                  <th className="px-4 py-2.5">Daily Limit</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5">Created</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {summary.codes.list.map((c) => (
-                  <tr key={c.codePreview + c.createdAt}>
-                    <td className="px-4 py-2 font-mono text-slate-800">
-                      {c.codePreview}
-                    </td>
-                    <td className="px-4 py-2 text-slate-700">{c.label || '—'}</td>
-                    <td className="px-4 py-2 text-slate-700">{c.mode}</td>
-                    <td className="px-4 py-2 text-slate-700">{c.dailyBookLimit}</td>
-                    <td className="px-4 py-2">
-                      {c.revoked
-                        ? 'Revoked'
-                        : c.redeemedAt
-                          ? `Redeemed (${formatDateTime(c.redeemedAt)})`
-                          : 'Pending'}
-                    </td>
-                    <td className="px-4 py-2 text-slate-500">
-                      {formatDateTime(c.createdAt)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      {summary.groups.list.length === 0 ? (
+        <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          No activation groups yet. Generate an activation code to create the first group.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {summary.groups.list.map((group) => (
+            <GroupCard
+              key={group.activationGroupId}
+              group={group}
+              expanded={Boolean(expandedGroups[group.activationGroupId])}
+              onToggleExpand={() =>
+                setExpandedGroups((prev) => ({
+                  ...prev,
+                  [group.activationGroupId]: !prev[group.activationGroupId],
+                }))
+              }
+              busyKey={busyKey}
+              draft={
+                limitDrafts[group.activationGroupId] ?? {
+                  books: group.dailyBookLimit,
+                  secondary: group.dailySecondaryLimit,
+                }
+              }
+              onDraftChange={(draft) =>
+                setLimitDrafts((prev) => ({ ...prev, [group.activationGroupId]: draft }))
+              }
+              actions={actions}
+            />
+          ))}
         </div>
       )}
 
@@ -675,24 +826,45 @@ function InstallationsTab({
                     type="text"
                     value={codeLabel}
                     onChange={(e) => setCodeLabel(e.target.value)}
-                    placeholder="e.g. Grade 2 Classroom Mac"
+                    placeholder="e.g. Al-Noor Family"
                     className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Daily Book Limit
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10000}
-                    value={codeLimit}
-                    onChange={(e) => setCodeLimit(Number(e.target.value))}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Daily Book Limit
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000}
+                      step={1}
+                      value={codeLimit}
+                      onChange={(e) => setCodeLimit(Number(e.target.value))}
+                      className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700">
+                      Daily Extra Ops Limit
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000}
+                      step={1}
+                      value={codeSecondaryLimit}
+                      onChange={(e) => setCodeSecondaryLimit(Number(e.target.value))}
+                      className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
                 </div>
+
+                <p className="text-xs text-slate-500">
+                  Limits are shared across every device that activates with this code.
+                </p>
 
                 <div className="flex justify-end gap-2 pt-2">
                   <button
@@ -713,29 +885,26 @@ function InstallationsTab({
               </form>
             ) : (
               <div className="mt-4 space-y-4">
-                <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-                  Copy this activation code now. It will <strong>not</strong> be shown
-                  again after you close this dialog.
-                </div>
-
-                <div className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 p-3">
-                  <code className="break-all font-mono text-sm font-semibold text-slate-900">
-                    {createdCode.code}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyCode()}
-                    className="shrink-0 rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700"
-                  >
-                    {copied ? 'Copied!' : 'Copy'}
-                  </button>
-                </div>
+                <OneTimeCodePanel code={createdCode.code} onError={onError} />
 
                 <div className="text-xs text-slate-600">
-                  Mode: <strong>{createdCode.mode}</strong> · Limit:{' '}
-                  <strong>{createdCode.dailyBookLimit}</strong>/day
+                  Mode: <strong>{createdCode.mode}</strong> · Books:{' '}
+                  <strong>{createdCode.dailyBookLimit}</strong>/day · Extra ops:{' '}
+                  <strong>{createdCode.dailySecondaryLimit}</strong>/day
                   {createdCode.label ? ` · Label: ${createdCode.label}` : ''}
                 </div>
+
+                <div className="text-xs text-slate-500">
+                  Activation group:{' '}
+                  <span className="font-mono text-slate-700">
+                    {createdCode.activationGroupId}
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-500">
+                  This code can activate unlimited devices. Every device in the group
+                  shares the daily allowance.
+                </p>
 
                 <div className="flex justify-end pt-2">
                   <button
@@ -751,7 +920,433 @@ function InstallationsTab({
           </div>
         </div>
       )}
+
+      {rotatedCode && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-base font-semibold text-slate-900">
+              New Activation Code
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Previous codes in this group were revoked. Devices that already activated
+              keep working.
+            </p>
+            <div className="mt-4 space-y-4">
+              <OneTimeCodePanel code={rotatedCode.code} onError={onError} />
+              <div className="text-xs text-slate-500">
+                Activation group:{' '}
+                <span className="font-mono text-slate-700">
+                  {rotatedCode.activationGroupId}
+                </span>
+              </div>
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={handleCloseRotated}
+                  className="rounded-md bg-slate-900 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-slate-800"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmAction && (
+        <ConfirmDialog action={confirmAction} onClose={() => setConfirmAction(null)} />
+      )}
     </div>
+  );
+}
+
+function GroupCard({
+  group,
+  expanded,
+  onToggleExpand,
+  busyKey,
+  draft,
+  onDraftChange,
+  actions,
+}: {
+  group: AdminGroupSummary;
+  expanded: boolean;
+  onToggleExpand: () => void;
+  busyKey: string | null;
+  draft: GroupLimitDraft;
+  onDraftChange: (draft: GroupLimitDraft) => void;
+  actions: GroupActions;
+}) {
+  const groupBusy = busyKey === `group:${group.activationGroupId}`;
+  const limitsChanged =
+    draft.books !== group.dailyBookLimit || draft.secondary !== group.dailySecondaryLimit;
+
+  return (
+    <section className="rounded-lg border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-start justify-between gap-3 p-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              aria-expanded={expanded}
+              aria-label={`${expanded ? 'Hide' : 'Show'} codes and devices for ${group.label}`}
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-slate-300 text-slate-500 hover:bg-slate-100"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="currentColor"
+                aria-hidden="true"
+                className={`h-3.5 w-3.5 transition-transform ${expanded ? 'rotate-90' : ''}`}
+              >
+                <path
+                  fillRule="evenodd"
+                  d="M7.21 14.77a.75.75 0 0 1 .02-1.06L11.168 10 7.23 6.29a.75.75 0 1 1 1.04-1.08l4.5 4.25a.75.75 0 0 1 0 1.08l-4.5 4.25a.75.75 0 0 1-1.06-.02Z"
+                  clipRule="evenodd"
+                />
+              </svg>
+            </button>
+            <span className="font-medium text-slate-900">
+              {group.label || 'Unnamed group'}
+            </span>
+            <StatusChip
+              tone={group.revoked ? 'red' : group.redemptionsPaused ? 'amber' : 'emerald'}
+            >
+              {group.revoked ? 'Revoked' : group.redemptionsPaused ? 'Paused' : 'Active'}
+            </StatusChip>
+            {group.legacy && <StatusChip tone="slate">Legacy pilot</StatusChip>}
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+            <span className="font-mono text-slate-600">
+              {group.codes.length > 0
+                ? group.codes.map((code) => code.codePreview).join(' · ')
+                : 'No codes'}
+            </span>
+            <span>
+              <strong className="text-slate-700">{group.activeInstallations}</strong> active
+              / {group.installationCount} device{group.installationCount === 1 ? '' : 's'}
+            </span>
+            <span>Created {formatDateTime(group.createdAt)}</span>
+            <span>Updated {formatDateTime(group.updatedAt)}</span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={groupBusy}
+            onClick={() => actions.toggleRedemptions(group)}
+            title="Blocks new device activations only. Devices that already activated keep working."
+            className={`rounded px-2.5 py-1 text-xs font-medium disabled:opacity-50 ${
+              group.redemptionsPaused
+                ? 'border border-emerald-300 text-emerald-700 hover:bg-emerald-50'
+                : 'border border-amber-300 text-amber-700 hover:bg-amber-50'
+            }`}
+          >
+            {group.redemptionsPaused ? 'Resume redemptions' : 'Pause redemptions'}
+          </button>
+          <button
+            type="button"
+            disabled={groupBusy}
+            onClick={() => actions.rotate(group)}
+            className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+          >
+            Rotate code
+          </button>
+          <button
+            type="button"
+            disabled={groupBusy}
+            onClick={() => actions.toggleGroupRevoked(group)}
+            className={`rounded px-2.5 py-1 text-xs font-medium disabled:opacity-50 ${
+              group.revoked
+                ? 'border border-emerald-300 text-emerald-700 hover:bg-emerald-50'
+                : 'border border-red-300 text-red-700 hover:bg-red-50'
+            }`}
+          >
+            {group.revoked ? 'Unrevoke group' : 'Revoke group'}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid gap-3 border-t border-slate-100 px-4 py-3 sm:grid-cols-2">
+        <QuotaBar
+          label="Books today (shared)"
+          used={group.todayQuota.books.used}
+          limit={group.todayQuota.books.limit}
+          barClass="bg-indigo-500"
+        />
+        <QuotaBar
+          label="Extra operations today (shared)"
+          used={group.todayQuota.secondary.used}
+          limit={group.todayQuota.secondary.limit}
+          barClass="bg-amber-500"
+        />
+      </div>
+
+      {expanded && (
+        <div className="space-y-5 border-t border-slate-200 bg-slate-50/60 p-4">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label
+                  htmlFor={`group-books-${group.activationGroupId}`}
+                  className="block text-xs font-medium text-slate-700"
+                >
+                  Daily book limit (shared)
+                </label>
+                <input
+                  id={`group-books-${group.activationGroupId}`}
+                  type="number"
+                  min={0}
+                  max={10000}
+                  step={1}
+                  value={draft.books}
+                  disabled={groupBusy}
+                  onChange={(e) => onDraftChange({ ...draft, books: Number(e.target.value) })}
+                  className="mt-1 w-24 rounded border border-slate-300 px-2 py-1 text-xs"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor={`group-secondary-${group.activationGroupId}`}
+                  className="block text-xs font-medium text-slate-700"
+                >
+                  Daily extra ops limit (shared)
+                </label>
+                <input
+                  id={`group-secondary-${group.activationGroupId}`}
+                  type="number"
+                  min={0}
+                  max={10000}
+                  step={1}
+                  value={draft.secondary}
+                  disabled={groupBusy}
+                  onChange={(e) =>
+                    onDraftChange({ ...draft, secondary: Number(e.target.value) })
+                  }
+                  className="mt-1 w-24 rounded border border-slate-300 px-2 py-1 text-xs"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={groupBusy || !limitsChanged}
+                onClick={() => actions.saveLimits(group, draft)}
+                className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              >
+                Save limits
+              </button>
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={group.developerModeEnabled}
+                  disabled={groupBusy}
+                  onChange={(e) => actions.toggleGroupDeveloperMode(group, e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300"
+                />
+                Developer Mode for all devices
+              </label>
+            </div>
+            <p className="text-xs text-slate-500">
+              The daily allowance is shared by every device in this group. A device can
+              override Developer Mode individually below.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Activation codes ({group.codes.length})
+            </h3>
+            {group.codes.length === 0 ? (
+              <p className="text-xs text-slate-500">No codes linked to this group.</p>
+            ) : (
+              <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
+                <table className="min-w-full divide-y divide-slate-200 text-xs">
+                  <thead className="bg-slate-50 text-left font-semibold uppercase tracking-wide text-slate-600">
+                    <tr>
+                      <th className="px-3 py-2">Preview</th>
+                      <th className="px-3 py-2">Label</th>
+                      <th className="px-3 py-2">Mode</th>
+                      <th className="px-3 py-2">Redemptions</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2">Created</th>
+                      <th className="px-3 py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {group.codes.map((code) => {
+                      const codeBusy = busyKey === `code:${code.codeId}`;
+                      return (
+                        <tr key={code.codeId} className="hover:bg-slate-50">
+                          <td className="px-3 py-2 font-mono text-slate-800">
+                            {code.codePreview}
+                          </td>
+                          <td className="px-3 py-2 text-slate-700">{code.label || '—'}</td>
+                          <td className="px-3 py-2 text-slate-700">{code.mode}</td>
+                          <td className="px-3 py-2 text-slate-600">
+                            {code.redemptionCount ?? (code.redeemedAt ? 1 : 0)}
+                            {code.lastRedeemedAt
+                              ? ` · last ${formatDateTime(code.lastRedeemedAt)}`
+                              : code.redeemedAt
+                                ? ` · ${formatDateTime(code.redeemedAt)}`
+                                : ''}
+                          </td>
+                          <td className="px-3 py-2">
+                            <StatusChip
+                              tone={
+                                code.revoked
+                                  ? 'red'
+                                  : code.redemptionsPaused
+                                    ? 'amber'
+                                    : 'emerald'
+                              }
+                            >
+                              {code.revoked
+                                ? 'Revoked'
+                                : code.redemptionsPaused
+                                  ? 'Paused'
+                                  : 'Active'}
+                            </StatusChip>
+                            {code.rotatedAt && (
+                              <div className="mt-0.5 text-[10px] text-slate-400">
+                                Rotated {formatDateTime(code.rotatedAt)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-slate-500">
+                            {formatDateTime(code.createdAt)}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <div className="flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                disabled={codeBusy}
+                                onClick={() => actions.toggleCodePaused(code)}
+                                title="Blocks new activations with this code only. Activated devices keep working."
+                                className={`rounded px-2 py-0.5 font-medium disabled:opacity-50 ${
+                                  code.redemptionsPaused
+                                    ? 'border border-emerald-300 text-emerald-700 hover:bg-emerald-50'
+                                    : 'border border-amber-300 text-amber-700 hover:bg-amber-50'
+                                }`}
+                              >
+                                {code.redemptionsPaused ? 'Resume' : 'Pause'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={codeBusy}
+                                onClick={() => actions.toggleCodeRevoked(code)}
+                                className={`rounded px-2 py-0.5 font-medium disabled:opacity-50 ${
+                                  code.revoked
+                                    ? 'border border-emerald-300 text-emerald-700 hover:bg-emerald-50'
+                                    : 'border border-red-300 text-red-700 hover:bg-red-50'
+                                }`}
+                              >
+                                {code.revoked ? 'Unrevoke' : 'Revoke'}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Devices ({group.installations.length})
+            </h3>
+            {group.installations.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                No devices have activated with this group's codes yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
+                <table className="min-w-full divide-y divide-slate-200 text-xs">
+                  <thead className="bg-slate-50 text-left font-semibold uppercase tracking-wide text-slate-600">
+                    <tr>
+                      <th className="px-3 py-2">Device</th>
+                      <th className="px-3 py-2">Mode</th>
+                      <th className="px-3 py-2">OS / App</th>
+                      <th className="px-3 py-2">Contact Email</th>
+                      <th className="px-3 py-2">Last Active</th>
+                      <th className="px-3 py-2">Developer Mode</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {group.installations.map((inst) => {
+                      const instBusy = busyKey === `inst:${inst.installationId}`;
+                      const devMode = inst.developerModeEnabled ?? group.developerModeEnabled;
+                      return (
+                        <tr key={inst.installationId} className="hover:bg-slate-50">
+                          <td className="px-3 py-2">
+                            <div className="font-medium text-slate-900">
+                              {inst.displayName || inst.label || 'Unnamed device'}
+                            </div>
+                            <div className="font-mono text-[10px] text-slate-400">
+                              {inst.installationId}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2 text-slate-700">{inst.mode}</td>
+                          <td className="px-3 py-2 text-slate-600">
+                            {inst.os || '—'}
+                            {inst.appVersion ? ` · ${inst.appVersion}` : ''}
+                          </td>
+                          <td className="px-3 py-2 text-slate-700">
+                            {inst.email || '—'}
+                          </td>
+                          <td className="px-3 py-2 text-slate-600">
+                            {formatDateTime(inst.lastActiveAt)}
+                          </td>
+                          <td className="px-3 py-2">
+                            <label className="flex items-center gap-1.5 text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={devMode}
+                                disabled={instBusy}
+                                onChange={(e) =>
+                                  actions.toggleInstallationDeveloperMode(inst, e.target.checked)
+                                }
+                                className="h-3.5 w-3.5 rounded border-slate-300"
+                              />
+                              {devMode ? 'On' : 'Off'}
+                            </label>
+                            {inst.developerModeEnabled === undefined && (
+                              <div className="text-[10px] text-slate-400">inherits group</div>
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            <StatusChip tone={inst.revoked ? 'red' : 'emerald'}>
+                              {inst.revoked ? 'Revoked' : 'Active'}
+                            </StatusChip>
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <button
+                              type="button"
+                              disabled={instBusy}
+                              onClick={() => actions.toggleInstallationRevoked(inst)}
+                              className={`rounded px-2 py-0.5 font-medium disabled:opacity-50 ${
+                                inst.revoked
+                                  ? 'border border-emerald-300 text-emerald-700 hover:bg-emerald-50'
+                                  : 'border border-red-300 text-red-700 hover:bg-red-50'
+                              }`}
+                            >
+                              {inst.revoked ? 'Unrevoke' : 'Revoke'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -769,6 +1364,17 @@ function UsageTab({
   onNotice: (msg: string) => void;
 }) {
   const [exporting, setExporting] = useState(false);
+
+  // The flat installation list is gone; resolve device names through the group hierarchy.
+  const installationNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const group of summary.groups.list) {
+      for (const inst of group.installations) {
+        names.set(inst.installationId, inst.displayName || inst.label || inst.installationId);
+      }
+    }
+    return names;
+  }, [summary]);
 
   const todayUtc = new Date().toISOString().slice(0, 10);
   const todayStats = summary.usage.byDay[todayUtc];
@@ -870,7 +1476,7 @@ function UsageTab({
                       {formatDateTime(u.createdAt)}
                     </td>
                     <td className="px-4 py-3 text-slate-700">
-                      {summary.installations.list.find((inst) => inst.installationId === u.installationId)?.label || u.installationId}
+                      {installationNames.get(u.installationId) || u.installationId}
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-slate-900">{u.task}</div>
@@ -1049,6 +1655,7 @@ const ROUTING_MODEL_FIELDS: Array<{
   { key: 'coverModel', label: 'Cover Image Model' },
   { key: 'pageImageModel', label: 'Page Image Model' },
   { key: 'ttsModel', label: 'TTS Model' },
+  { key: 'sttModel', label: 'Voice Transcription (STT) Model' },
   { key: 'skillCompileModel', label: 'Skill Compile Model' },
 ];
 

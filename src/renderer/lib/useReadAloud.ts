@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Book, BookLanguage, BookPage, SafeConfig, TtsSpeed, TtsSynthesizeResult } from '../../shared/types';
+import type { Book, BookLanguage, BookPage, TtsSpeed, TtsSynthesizeResult, TtsVoice } from '../../shared/types';
 import { buildReadAloudQueue, extractPageSpeechText, READ_ALOUD_PREFETCH_PAGES } from '../../shared/readAloud';
 import { api } from './api';
 
@@ -11,19 +11,19 @@ const SYSTEM_RATE_FOR_SPEED: Record<TtsSpeed, number> = {
   lively: 1.12,
 };
 
-function pageRequestKey(page: BookPage, config: SafeConfig): string {
-  return [
-    page.index,
-    extractPageSpeechText(page),
-    config.api.ttsProvider,
-    config.api.ttsVoice,
-    config.api.ttsTone,
-    config.api.ttsCustomDirection,
-    config.api.ttsSpeed,
-  ].join('\u0000');
+export interface ReadAloudOptions {
+  /** Activated + canUseReadAloud + online; the main process re-checks before every request. */
+  aiEnabled: boolean;
+  voice: TtsVoice;
+  speed: TtsSpeed;
 }
 
-export function useReadAloud(book: Book | null, config: SafeConfig | null) {
+function pageRequestKey(page: BookPage, options: ReadAloudOptions): string {
+  return [page.index, extractPageSpeechText(page), options.voice, options.speed].join('\u0000');
+}
+
+export function useReadAloud(book: Book | null, options: ReadAloudOptions) {
+  const { aiEnabled, voice, speed } = options;
   const [status, setStatus] = useState<ReadAloudStatus>('idle');
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const requestIdRef = useRef(0);
@@ -53,7 +53,7 @@ export function useReadAloud(book: Book | null, config: SafeConfig | null) {
 
   useEffect(() => {
     synthesisCacheRef.current.clear();
-  }, [book?.id]);
+  }, [book?.id, voice, speed]);
 
   const speakWithSystem = useCallback(
     (text: string, language: BookLanguage, speed: TtsSpeed, reqId: number): Promise<void> => {
@@ -110,11 +110,11 @@ export function useReadAloud(book: Book | null, config: SafeConfig | null) {
 
   const synthesizePage = useCallback(
     (page: BookPage): Promise<TtsSynthesizeResult | null> => {
-      if (!book || !config || config.api.ttsProvider !== 'gemini' || !config.api.hasGeminiApiKey) {
+      if (!book || !aiEnabled) {
         return Promise.resolve(null);
       }
 
-      const key = pageRequestKey(page, config);
+      const key = pageRequestKey(page, { aiEnabled, voice, speed });
       const existing = synthesisCacheRef.current.get(key);
       if (existing) return existing;
 
@@ -131,7 +131,7 @@ export function useReadAloud(book: Book | null, config: SafeConfig | null) {
       synthesisCacheRef.current.set(key, promise);
       return promise;
     },
-    [book, config],
+    [book, aiEnabled, voice, speed],
   );
 
   const togglePages = useCallback(
@@ -148,14 +148,13 @@ export function useReadAloud(book: Book | null, config: SafeConfig | null) {
 
       const reqId = requestIdRef.current + 1;
       requestIdRef.current = reqId;
-      const useGemini = config?.api.ttsProvider === 'gemini' && config?.api.hasGeminiApiKey === true;
-      const speed: TtsSpeed = config?.api.ttsSpeed ?? 'normal';
+      const useAiVoice = aiEnabled;
 
       void (async () => {
         const pending = new Map<number, Promise<TtsSynthesizeResult | null>>();
 
         const ensurePrefetch = (from: number) => {
-          if (!useGemini) return;
+          if (!useAiVoice) return;
           for (let offset = 0; offset <= READ_ALOUD_PREFETCH_PAGES; offset += 1) {
             const target = ordered[from + offset]?.page;
             if (!target || pending.has(target.index)) continue;
@@ -169,7 +168,7 @@ export function useReadAloud(book: Book | null, config: SafeConfig | null) {
           ensurePrefetch(position);
           const item = ordered[position];
 
-          if (useGemini) {
+          if (useAiVoice) {
             setStatus('loading');
             const result = await pending.get(item.page.index);
             if (requestIdRef.current !== reqId) return;
@@ -188,7 +187,7 @@ export function useReadAloud(book: Book | null, config: SafeConfig | null) {
         if (requestIdRef.current === reqId) setStatus('idle');
       })();
     },
-    [book, config, playAudioUrl, speakWithSystem, status, stop, synthesizePage],
+    [book, aiEnabled, speed, playAudioUrl, speakWithSystem, status, stop, synthesizePage],
   );
 
   return { status, stop, togglePages };

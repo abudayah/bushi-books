@@ -486,6 +486,47 @@ The repository already contains a substantial backend and managed-client foundat
 
 ---
 
+## Implementation status
+
+T0–T9 are implemented in this repository. T10 is partially complete: every local check passes, but the
+deployed-backend and packaged-device scenarios still need an operator with AWS credentials.
+
+| Task | State | Notes |
+| --- | --- | --- |
+| T0 | Done | Baseline recorded: typecheck clean, lint 0 errors, 374 tests. STT was ungated and called providers directly; codes were single-use; quota was per installation. |
+| T1 | Done | `src/shared/access.ts` is the single capability contract. `CloudStatus` carries `accessState`, `capabilities`, `online`, `displayName`, `activationGroupId`. Legacy `bushi-mode` is cleared at startup. |
+| T2 | Done | Mode picker, Teacher home and Welcome gate deleted. `LibraryScreen` is the bookshelf home with All / Starter Stories / My Books, favorites and search. |
+| T3 | Done | `ActivationScreen` takes only display name + code. `AccessPrompt` distinguishes activation-required, revoked, offline, unavailable and capability-disabled. |
+| T4 | Done | Activation groups, reusable codes, per-code and per-group pause, rotation, group quota, redemption throttling, lazy pilot migration, Admin Group → Installations hierarchy. |
+| T5 | Done | `stt` task proxied through the backend (Alibaba ASR). Every AI IPC channel calls `CloudClient.authorizeAiOperation`; the server re-checks credential, group, capability, task and quota. |
+| T6 | Done | Settings are Appearance & Language, Safety & Limits (read-only), Reading Preferences, Updates & About. `ApiTab` deleted; `config:update` / `config:test` / `config:testGemini` channels removed. PIN scoped to destructive actions. |
+| T7 | Done | `ReadAloudControls` popover in both readers, shared `ReadingPreferencesFields`, persisted `config.reading`, macOS full-screen `pl-24` safe area. |
+| T8 | Done | Developer Mode is a server entitlement (`developerModeEnabled`) at group or installation level; diagnostics IPC gated by it, not by a PIN. |
+| T9 | Done | Events carry installation + activation group, never workspace mode. Legacy queued modes stripped. Transcripts, recordings, child names and ages blocked from payloads. Privacy note in Updates & About. |
+| T10 | Partial | Local: typecheck, lint, 410 client tests, 32 cloud tests, client production build, Admin console build, macOS package, secret scan of built assets. Pending: AWS deployment, live multi-device smoke tests, Windows packaging, on-device Arabic/RTL and full-screen visual checks. |
+
+### Decisions taken during T0
+
+- **STT:** proxied through the backend using the Alibaba ASR model; no provider key ships in the client.
+- **Local PIN:** kept, scoped to destructive actions only; no forced setup on first launch.
+- **Pilot migration:** in place. A legacy installation's group id is its own installation id, so credentials,
+  limits and existing daily quota rows keep working. Already-redeemed pilot codes stay paused for new
+  redemptions so a shared code cannot suddenly register more devices.
+- **API base URL:** build/deployment configuration (`BUSHI_CLOUD_URL`, baked in by `scripts/build-main.mjs`).
+  Existing installations keep the URL stored in their activation record.
+
+### Known follow-ups
+
+- `cloud/package-lock.json` was regenerated: the committed lock was out of sync with `cloud/package.json`
+  and `npm ci` could not run at all.
+- Local provider code paths still exist inside the AI clients but are unreachable: every AI entry point is
+  gated in the main process, and the renderer can no longer store provider credentials.
+- Word explanation shares the `canGenerateStories` entitlement rather than adding a new capability.
+- Deleting another reader's book still asks for the PIN; deleting a whole reader profile does not yet ask
+  for one. Worth revisiting when Guide accounts arrive.
+
+---
+
 ## Terminology guardrails
 
 - Do not use Parent Mode, Teacher Mode, Family Mode, or Kids Mode in new UI.

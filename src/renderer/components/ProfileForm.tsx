@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { MAX_AGE, MIN_AGE } from '../../shared/limits';
-import { AVATARS } from '../../shared/types';
-import { useI18n } from '../i18n';
+import { AVATARS, type AppTheme } from '../../shared/types';
+import { DEFAULT_THEME, THEME_DEFINITIONS } from '../../shared/themes';
+import { useI18n, type TranslationKey } from '../i18n';
 import { formatNumber } from '../lib/api';
 import { AvatarIcon } from './AvatarIcon';
 
@@ -11,6 +12,7 @@ export interface ProfileDraft {
   name: string;
   age: number;
   avatar: string;
+  theme: AppTheme;
 }
 
 interface Props {
@@ -25,6 +27,7 @@ export function ProfileForm({ initial, submitLabel, busy, onSubmit }: Props) {
   const [name, setName] = useState(initial?.name ?? '');
   const [age, setAge] = useState(initial?.age ?? 7);
   const [avatar, setAvatar] = useState(initial?.avatar ?? AVATARS[0]);
+  const [theme, setTheme] = useState<AppTheme>(initial?.theme ?? DEFAULT_THEME);
   const trimmedName = name.trim().slice(0, MAX_READER_NAME);
   const canSubmit = !busy && trimmedName.length > 0;
 
@@ -34,7 +37,7 @@ export function ProfileForm({ initial, submitLabel, busy, onSubmit }: Props) {
       onSubmit={(event) => {
         event.preventDefault();
         if (!trimmedName) return;
-        onSubmit({ name: trimmedName, age, avatar });
+        onSubmit({ name: trimmedName, age, avatar, theme });
       }}
     >
       <div>
@@ -101,6 +104,27 @@ export function ProfileForm({ initial, submitLabel, busy, onSubmit }: Props) {
             </button>
           ))}
         </div>
+      </div>
+
+      <div>
+        <label className="mb-2 block text-sm font-bold text-ink">{t('profile.themeLabel')}</label>
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t('profile.themeLabel')}>
+          {THEME_DEFINITIONS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={theme === option.id}
+              title={t(`appearance.theme.${option.id}` as TranslationKey)}
+              aria-label={t(`appearance.theme.${option.id}` as TranslationKey)}
+              onClick={() => setTheme(option.id)}
+              className={`flex h-9 w-9 items-center justify-center rounded-full border-2 border-ink transition ${
+                theme === option.id ? 'shadow-ink-sm ring-2 ring-[var(--focus-ring)]' : 'hover:scale-105'
+              }`}
+              style={{ background: `linear-gradient(135deg, ${option.swatches[0]} 50%, ${option.swatches[2]} 50%)` }}
+            />
+          ))}
+        </div>
+        <p className="mt-1.5 text-xs font-semibold text-ink-muted">{t('profile.themeHint')}</p>
       </div>
 
       <div className="space-y-1.5">

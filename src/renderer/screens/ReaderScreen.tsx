@@ -4,14 +4,10 @@ import {
   ArrowRight,
   Bookmark,
   Download,
-  FileText,
-  LoaderCircle,
   Maximize,
-  Moon,
   Palette,
-  Square,
-  Volume2,
 } from 'lucide-react';
+import { DEFAULT_TTS_SPEED, DEFAULT_TTS_VOICE } from '../../shared/catalog';
 import {
   formatSpreadLocation,
   keyTurnDelta,
@@ -21,7 +17,8 @@ import {
   type SheetRef,
 } from '../../shared/readerNav';
 import type { Book } from '../../shared/types';
-import { BookSheet, buildSheets, type ReaderTheme, type Sheet } from '../components/BookSheet';
+import { BookSheet, buildSheets, type Sheet } from '../components/BookSheet';
+import { ReadAloudControls } from '../components/ReadAloudControls';
 import { useI18n } from '../i18n';
 import { api, errorMessage, formatNumber } from '../lib/api';
 import { useReadAloud } from '../lib/useReadAloud';
@@ -38,18 +35,21 @@ type FlipDir = 'next' | 'prev';
 const FLIP_MS = 680;
 
 export function ReaderScreen({ bookId, onBack }: Props) {
-  const { config, notify } = useApp();
+  const { config, notify, accessState, capabilities, online, requestAi, reportAiError } = useApp();
   const { t, lang } = useI18n();
   const [book, setBook] = useState<Book | null>(null);
   const [spread, setSpread] = useState(0);
   const [flip, setFlip] = useState<FlipDir | null>(null);
   const [turned, setTurned] = useState(false);
-  const [theme, setTheme] = useState<ReaderTheme>('paper');
   const [fontScale, setFontScale] = useState(1);
   const [busy, setBusy] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const readAloud = useReadAloud(book, config);
+  const readAloud = useReadAloud(book, {
+    aiEnabled: accessState === 'activated' && online && capabilities.canUseReadAloud,
+    voice: config?.reading.voice ?? DEFAULT_TTS_VOICE,
+    speed: config?.reading.speed ?? DEFAULT_TTS_SPEED,
+  });
   const bookmarkKey = `bushi-books:bookmark:${bookId}`;
   const [bookmarkedSpread, setBookmarkedSpread] = useState<number | null>(() => {
     try {
@@ -148,6 +148,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   }, [go, rtl, fullscreen, onBack]);
 
   const regenerate = async (pageIndex: number | null) => {
+    if (!requestAi('regenerateImage')) return;
     setBusy(true);
     try {
       const updated = await api.invoke('library:regenerate', { bookId, pageIndex });
@@ -157,7 +158,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
         (pageIndex === null && updated.cover.source === 'placeholder');
       notify(usedPlaceholder ? t('reader.toastPlaceholderUsed') : t('reader.toastFreshArt'), usedPlaceholder ? 'info' : 'good');
     } catch (error) {
-      notify(errorMessage(error), 'bad');
+      if (!reportAiError('regenerateImage', error)) notify(errorMessage(error), 'bad');
     } finally {
       setBusy(false);
     }
@@ -213,13 +214,13 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   }
 
   const shellStyle = {
-    aspectRatio: '1.44 / 1',
+    aspectRatio: '1.62 / 1',
     height: '100%',
     maxWidth: '100%',
-    '--paper-bg': theme === 'cozy' ? '#1F1336' : 'var(--color-cream)',
+    '--paper-bg': 'var(--color-cream)',
   } as CSSProperties;
 
-  const sheetProps = { book, theme, fontScale };
+  const sheetProps = { book, fontScale };
   const spreadSheets = [sheetAt(2 * spread), sheetAt(2 * spread + 1)].filter((s): s is Sheet => s !== null);
   const spreadPages = spreadSheets
     .filter((sheet): sheet is Extract<Sheet, { kind: 'page' }> => sheet.kind === 'page')
@@ -246,7 +247,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   const readAloudHint = readAloudDisabled ? t('reader.readAloudDisabledNoPage') : t('reader.readAloudTooltip');
 
   return (
-    <div className="fade-in flex h-full flex-col gap-4">
+    <div className="fade-in flex h-full flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <button
           className="btn btn-ghost flex items-center gap-2"
@@ -278,26 +279,17 @@ export function ReaderScreen({ bookId, onBack }: Props) {
               {busy ? '…' : <Palette className="h-4 w-4" aria-hidden="true" />}
             </button>
           ) : null}
-          <button
-            className={`btn flex items-center gap-1.5 px-3 py-1.5 text-sm ${readAloud.status !== 'idle' ? 'btn-gold' : 'btn-ghost'}`}
+          <ReadAloudControls
+            status={readAloud.status}
             disabled={readAloudDisabled}
-            onClick={() => readAloud.togglePages(book.pages, spreadPages[0]?.index)}
-            title={readAloudHint}
-            aria-label={readAloudHint}
-          >
-            {readAloud.status === 'loading' ? (
-              <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : readAloud.status === 'playing' ? (
-              <Square className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Volume2 className="h-4 w-4" aria-hidden="true" />
-            )}
-            {readAloud.status === 'loading'
-              ? t('reader.loadingAloud')
-              : readAloud.status === 'playing'
-                ? t('reader.stopAloud')
-                : t('reader.readAloud')}
-          </button>
+            hint={readAloudHint}
+            language={book.language}
+            onToggle={() => {
+              if (readAloud.status !== 'idle' || requestAi('readAloud')) {
+                readAloud.togglePages(book.pages, spreadPages[0]?.index);
+              }
+            }}
+          />
           <button
             className={`btn flex items-center gap-1.5 px-3 py-1.5 text-sm ${bookmarkedSpread === spread ? 'btn-gold' : 'btn-ghost'}`}
             onClick={toggleBookmark}
@@ -323,19 +315,6 @@ export function ReaderScreen({ bookId, onBack }: Props) {
             onClick={() => setFontScale((v) => Math.min(1.6, +(v + 0.1).toFixed(2)))}
           >
             A+
-          </button>
-          <button
-            className="btn btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-sm"
-            title={t('reader.themeToggleTooltip')}
-            aria-label={t('reader.themeToggleTooltip')}
-            onClick={() => setTheme((value) => (value === 'paper' ? 'cozy' : 'paper'))}
-          >
-            {theme === 'paper' ? (
-              <Moon className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <FileText className="h-4 w-4" aria-hidden="true" />
-            )}
-            {theme === 'paper' ? t('reader.night') : t('reader.cream')}
           </button>
           <button
             className="btn btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-sm"
@@ -430,9 +409,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
               ? Math.min(sheets.length - 1, 2 * bookmarkedSpread)
               : Math.min(sheets.length - 1, 2 * spread)
           }
-          theme={theme}
           fontScale={fontScale}
-          onTheme={setTheme}
           onFontScale={setFontScale}
           onClose={() => setFullscreen(false)}
         />

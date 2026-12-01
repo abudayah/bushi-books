@@ -14,19 +14,18 @@ import {
 } from '../shared/ipc';
 import type {
   CloudCachedConfigSummary,
-  GeminiTestResult,
   GenerationProgress,
   Skill,
   UpdateStatus,
 } from '../shared/types';
 import { BookGenerator } from './ai/generator';
 import { normalizeVerifiedReferences } from './ai/prompts';
-import { chat, listModels, testGeminiConnection } from './ai/textClient';
-import { generateImage } from './ai/imageClient';
+import { chat } from './ai/textClient';
 import { previewGeminiVoice, synthesizeBookPageTts } from './ai/ttsClient';
 import { transcribeVoice } from './ai/voiceClient';
 import { CloudClient } from './cloud/cloudClient';
 import type { CachedCloudConfig } from './cloud/configCache';
+import { cloudApiBaseUrl, isElectronOnline } from './platform';
 import type { SecretStorageAdapter } from './security/secrets';
 import { ConfigStore, toSafeConfig } from './store/configStore';
 import { CustomSkillsStore } from './store/customSkillsStore';
@@ -84,9 +83,11 @@ export function createServices(
   }
   const cloud = new CloudClient({
     userDataDir: root,
+    apiBaseUrl: cloudApiBaseUrl(),
     appVersion,
     os: process.platform,
     secretAdapter: loadSafeStorage(),
+    isOnline: isElectronOnline,
   });
   const send = (channel: string, payload: unknown) => {
     const win = window();
@@ -210,20 +211,6 @@ function recordSoftFailure(diagnostics: DiagnosticsStore, channel: string, resul
   return true;
 }
 
-export async function handleTestGemini(
-  config: ConfigStore,
-  session: DadSession,
-  req: { token: string; geminiApiKey?: string },
-): Promise<GeminiTestResult> {
-  session.require(req.token);
-  const current = config.load();
-  const api =
-    req.geminiApiKey !== undefined
-      ? config.applyApiPatch(current.api, { geminiApiKey: req.geminiApiKey })
-      : current.api;
-  return testGeminiConnection(api);
-}
-
 function assertTrustedSender(event: IpcMainInvokeEvent | null | undefined, mainWindow: BrowserWindow | null): void {
   if (!event) return;
   if (mainWindow && !mainWindow.isDestroyed() && event.sender !== mainWindow.webContents) {
@@ -238,6 +225,13 @@ function assertTrustedSender(event: IpcMainInvokeEvent | null | undefined, mainW
     (devServer ? frameUrl.startsWith(devServer) : false);
   if (!allowed) {
     throw new Error('Untrusted IPC frame.');
+  }
+}
+
+/** Developer Mode is a server-granted entitlement, not a local preference or a PIN. */
+function assertDeveloperMode(services: Services): void {
+  if (!services.cloud.getStatus().capabilities.developerModeEnabled) {
+    throw new Error('Developer Mode is not enabled for this activation.');
   }
 }
 
@@ -337,56 +331,7 @@ export function registerIpc(services: Services): void {
       currentApi.geminiStoryModel,
     );
   });
-  handle('config:update', (req) => {
-    session.require(req.token);
-    return toSafeConfig(config.update(req.patch));
-  });
   handle('config:setPreferences', (req) => toSafeConfig(config.updatePreferences(req)));
-  handle('config:testGemini', (req) => handleTestGemini(config, session, req));
-  handle('config:test', async (req) => {
-    session.require(req.token);
-    const current = config.load();
-    const api = req.api ? config.applyApiPatch(current.api, req.api) : current.api;
-    if (!api.apiKey) {
-      return { ok: false, message: 'Add an API key first.', models: [], imageOk: null, imageMessage: '' };
-    }
-    let ok = false;
-    let message = '';
-    let models: string[] = [];
-    try {
-      models = await listModels(api);
-      ok = true;
-      message = `Connected. ${models.length} model(s) visible.`;
-    } catch (error) {
-      try {
-        const first = MODEL_CATALOG.find((m) => m.kind === 'text' && m.enabled);
-        const answer = await chat(
-          api,
-          first?.id ?? 'qwen3.8-flash',
-          [{ role: 'user', content: 'Reply with the single word: ready' }],
-          { maxTokens: 16, temperature: 0, provider: 'alibaba' },
-        );
-        ok = true;
-        message = `Chat works (${answer.trim().slice(0, 40)}). The model list endpoint is not available.`;
-      } catch (chatError) {
-        message = error instanceof Error ? error.message : String(error);
-        if (chatError instanceof Error) message += ` — ${chatError.message}`;
-      }
-    }
-
-    let imageOk: boolean | null = null;
-    let imageMessage = '';
-    const imageModel = 'wan2.7-image-pro';
-    try {
-      await generateImage(api, imageModel, 'a tiny purple star on a dark purple background, test image', { size: '1K' });
-      imageOk = true;
-      imageMessage = `Image generation works with ${imageModel}.`;
-    } catch (error) {
-      imageOk = false;
-      imageMessage = error instanceof Error ? error.message : String(error);
-    }
-    return { ok, message, models, imageOk, imageMessage };
-  });
 
   handle('customSkills:list', () => customSkills.list());
   handle('customSkills:save', (req) => {
@@ -458,21 +403,16 @@ export function registerIpc(services: Services): void {
     };
   });
   handle('library:favorite', (req) => toSummary(library.setFavorite(req.id, req.favorite)));
-  handle('library:regenerate', (req) => generator.regenerate(req.bookId, req.pageIndex, req.reason));
+  handle('library:regenerate', (req) => {
+    services.cloud.authorizeAiOperation('regenerateImage');
+    return generator.regenerate(req.bookId, req.pageIndex, req.reason);
+  });
   handle('reader:explainWord', async (req) => {
+    services.cloud.authorizeAiOperation('explainWord');
     const word = req.word.trim().replace(/[^\p{L}\p{N}'-]/gu, '').slice(0, 48);
     if (!word) throw new Error('Select a word first.');
     const currentConfig = config.load();
     const provider = resolveStoryProvider(currentConfig.api);
-    if (!services.cloud.isActivated()) {
-      if (provider === 'gemini') {
-        if (!currentConfig.api.geminiApiKey) {
-          throw new Error('Dad needs to add the Google Gemini API key in Settings first.');
-        }
-      } else if (!currentConfig.api.apiKey) {
-        throw new Error('Dad needs to add the reading API key in Settings first.');
-      }
-    }
     const model =
       provider === 'gemini'
         ? GEMINI_FLASH_MODEL
@@ -509,11 +449,12 @@ export function registerIpc(services: Services): void {
   });
 
   handle('voice:transcribe', async (req) => {
-    const currentConfig = config.load();
-    return transcribeVoice(currentConfig.api, req.audioData, req.language);
+    services.cloud.authorizeAiOperation('transcribeVoice');
+    return transcribeVoice(services.cloud, req.audioData, req.language);
   });
 
   handle('tts:synthesizePage', async (req) => {
+    services.cloud.authorizeAiOperation('readAloud');
     const currentConfig = config.load();
     return synthesizeBookPageTts(
       currentConfig.api,
@@ -523,20 +464,21 @@ export function registerIpc(services: Services): void {
         pageIndex: req.pageIndex,
         text: req.text,
         language: req.language,
+        voice: currentConfig.reading.voice,
+        speed: currentConfig.reading.speed,
       },
       services.cloud,
     );
   });
 
   handle('tts:previewVoice', async (req) => {
-    session.require(req.token);
+    services.cloud.authorizeAiOperation('previewVoice');
     const currentConfig = config.load();
     const effectiveApi = config.applyApiPatch(currentConfig.api, {
-      ...(req.geminiApiKey !== undefined ? { geminiApiKey: req.geminiApiKey } : {}),
-      ...(req.ttsVoice !== undefined ? { ttsVoice: req.ttsVoice } : {}),
+      ttsVoice: req.ttsVoice ?? currentConfig.reading.voice,
+      ttsSpeed: req.ttsSpeed ?? currentConfig.reading.speed,
       ...(req.ttsTone !== undefined ? { ttsTone: req.ttsTone } : {}),
       ...(req.ttsCustomDirection !== undefined ? { ttsCustomDirection: req.ttsCustomDirection } : {}),
-      ...(req.ttsSpeed !== undefined ? { ttsSpeed: req.ttsSpeed } : {}),
     });
     return previewGeminiVoice(effectiveApi, {
       language: req.language,
@@ -549,10 +491,12 @@ export function registerIpc(services: Services): void {
   });
 
   handle('generate:start', (req) => {
+    services.cloud.authorizeAiOperation('generateStory');
     refreshCloudConfigIfStale(services.cloud);
     return generator.start(req);
   });
   handle('generate:retry', (req) => {
+    services.cloud.authorizeAiOperation('generateStory');
     refreshCloudConfigIfStale(services.cloud);
     return generator.retry(req.bookId);
   });
@@ -579,19 +523,19 @@ export function registerIpc(services: Services): void {
     return { ok: !message, message: message || 'Opened the Bushi Books folder.' };
   });
 
-  handle('diagnostics:report', (req) => {
-    session.require(req.token);
+  handle('diagnostics:report', () => {
+    assertDeveloperMode(services);
     return diagnostics.report();
   });
 
-  handle('diagnostics:clear', (req) => {
-    session.require(req.token);
+  handle('diagnostics:clear', () => {
+    assertDeveloperMode(services);
     diagnostics.clear();
     return { ok: true, message: 'Diagnostics log cleared.' };
   });
 
   handle('diagnostics:export', async (req) => {
-    session.require(req.token);
+    assertDeveloperMode(services);
     let destination = req.destination;
     if (!destination) {
       const suggested = `bushi-books-diagnostics-${app.getVersion()}-${new Date().toISOString().slice(0, 10)}.json`;
@@ -616,14 +560,10 @@ export function registerIpc(services: Services): void {
 
   handle('cloud:getStatus', () => cloud.getStatus());
   handle('cloud:activate', async (req) => {
-    if (!req || typeof req.apiBaseUrl !== 'string' || typeof req.code !== 'string') {
-      throw new Error('Enter the cloud server address and an activation code.');
+    if (!req || typeof req.code !== 'string' || typeof req.displayName !== 'string' || typeof req.email !== 'string') {
+      throw new Error('Enter a display name, a contact email and an activation code.');
     }
-    const status = await cloud.activate({
-      apiBaseUrl: req.apiBaseUrl,
-      code: req.code,
-      ...(typeof req.label === 'string' && req.label.trim() ? { label: req.label.trim() } : {}),
-    });
+    const status = await cloud.activate({ code: req.code, displayName: req.displayName, email: req.email });
     kickCloudBackgroundSync(cloud);
     const win = services.window();
     if (win && !win.isDestroyed()) win.webContents.send(CLOUD_STATUS_EVENT, status);
@@ -639,6 +579,7 @@ export function registerIpc(services: Services): void {
   });
   handle('cloud:getCachedConfig', () => toCloudConfigSummary(cloud.getCachedConfig()));
   handle('cloud:compileSkill', (req) => {
+    services.cloud.authorizeAiOperation('generateStory');
     if (typeof req?.rawText !== 'string' || !req.rawText.trim()) {
       throw new Error('Paste the skill text to compile.');
     }
@@ -648,11 +589,8 @@ export function registerIpc(services: Services): void {
     if (!req || typeof req.type !== 'string' || !req.type.trim()) {
       throw new Error('An event type is required.');
     }
-    // 'kids' is a UI workspace, not an installation mode: let the client default to the activation mode.
-    const mode = req.mode === 'teacher' || req.mode === 'family' ? req.mode : undefined;
     cloud.enqueueEvent({
       type: req.type,
-      ...(mode ? { mode } : {}),
       ...(req.payload && typeof req.payload === 'object' ? { payload: req.payload } : {}),
     });
   });

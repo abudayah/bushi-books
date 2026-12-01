@@ -7,17 +7,20 @@ import {
   DEFAULT_TTS_VOICE,
 } from '../../shared/catalog';
 import { HARD_MAX_PAGES, MIN_PAGES } from '../../shared/limits';
-import { normalizeTheme, normalizeUiLanguage } from '../../shared/themes';
+import { DEFAULT_THEME, normalizeColorMode, normalizeTheme, normalizeUiLanguage } from '../../shared/themes';
 import {
   TTS_SPEEDS,
   TTS_TONES,
+  TTS_VOICES,
   type ApiConfig,
   type AppConfig,
   type Limits,
+  type ReadingPreferences,
   type SafeConfig,
   type TtsProvider,
   type TtsSpeed,
   type TtsTone,
+  type TtsVoice,
 } from '../../shared/types';
 import type { ApiConfigPatch, AppPreferencesPatch, ConfigPatch } from '../../shared/ipc';
 import { decryptSecret, encryptSecret, type SecretStorageAdapter } from '../security/secrets';
@@ -102,6 +105,16 @@ function normalizeLimits(input: unknown): Limits {
   };
 }
 
+function normalizeReading(input: unknown, fallback?: Partial<ReadingPreferences>): ReadingPreferences {
+  const raw = (input && typeof input === 'object' ? input : {}) as Partial<ReadingPreferences>;
+  const voice = TTS_VOICES.includes(raw.voice as TtsVoice) ? (raw.voice as TtsVoice) : undefined;
+  const speed = TTS_SPEEDS.includes(raw.speed as TtsSpeed) ? (raw.speed as TtsSpeed) : undefined;
+  return {
+    voice: voice ?? fallback?.voice ?? DEFAULT_TTS_VOICE,
+    speed: speed ?? fallback?.speed ?? DEFAULT_TTS_SPEED,
+  };
+}
+
 export function defaultConfig(): AppConfig {
   return {
     schemaVersion: CONFIG_SCHEMA_VERSION,
@@ -110,8 +123,10 @@ export function defaultConfig(): AppConfig {
     api: normalizeApi({}),
     limits: { maxPages: HARD_MAX_PAGES, dailyBookLimit: null },
     debugMode: false,
-    theme: 'classic',
+    theme: DEFAULT_THEME,
+    colorMode: 'system',
     uiLanguage: 'en',
+    reading: normalizeReading({}),
   };
 }
 
@@ -127,15 +142,22 @@ export function migrateConfig(input: unknown): { config: AppConfig; migrated: bo
           ...(raw.pin.algo === 'scrypt' || raw.pin.algo === 'sha256' ? { algo: raw.pin.algo } : {}),
         }
       : null;
+  const api = normalizeApi(raw.api);
   const config: AppConfig = {
     schemaVersion: CONFIG_SCHEMA_VERSION,
     version: CONFIG_VERSION,
     pin,
-    api: normalizeApi(raw.api),
+    api,
     limits: normalizeLimits(raw.limits),
     debugMode: raw.debugMode === true,
     theme: normalizeTheme(raw.theme),
+    colorMode: normalizeColorMode(raw.colorMode),
     uiLanguage: normalizeUiLanguage(raw.uiLanguage),
+    // Voice and speed used to live beside provider credentials; carry them over.
+    reading: normalizeReading(raw.reading, {
+      voice: TTS_VOICES.includes(api.ttsVoice as TtsVoice) ? (api.ttsVoice as TtsVoice) : undefined,
+      speed: api.ttsSpeed,
+    }),
   };
   return { config, migrated: !hadSchemaVersion };
 }
@@ -286,6 +308,7 @@ export class ConfigStore {
       limits: patch.limits ? normalizeLimits(patch.limits) : current.limits,
       debugMode: patch.debugMode !== undefined ? patch.debugMode === true : current.debugMode,
       theme: patch.theme !== undefined ? normalizeTheme(patch.theme) : current.theme,
+      colorMode: patch.colorMode !== undefined ? normalizeColorMode(patch.colorMode) : current.colorMode,
       uiLanguage: patch.uiLanguage !== undefined ? normalizeUiLanguage(patch.uiLanguage) : current.uiLanguage,
     });
   }
@@ -295,7 +318,9 @@ export class ConfigStore {
     return this.save({
       ...current,
       theme: patch.theme !== undefined ? normalizeTheme(patch.theme) : current.theme,
+      colorMode: patch.colorMode !== undefined ? normalizeColorMode(patch.colorMode) : current.colorMode,
       uiLanguage: patch.uiLanguage !== undefined ? normalizeUiLanguage(patch.uiLanguage) : current.uiLanguage,
+      reading: patch.reading !== undefined ? normalizeReading(patch.reading, current.reading) : current.reading,
     });
   }
 }

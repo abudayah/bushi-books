@@ -1,7 +1,15 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  accessDeniedMessage,
+  canPerform,
+  normalizeDisplayName,
+  resolveAccess,
+  type AiOperation,
+} from '../../shared/access';
 import { normalizeCompiledSkill } from '../../shared/customSkills';
-import type { CompiledCustomSkill } from '../../shared/types';
+import { isValidEmail, normalizeEmail } from '../../shared/email';
+import type { CloudStatus, CompiledCustomSkill } from '../../shared/types';
 import { decryptSecret, encryptSecret, type SecretStorageAdapter } from '../security/secrets';
 import {
   CloudConfigCache,
@@ -29,7 +37,7 @@ export type FetchLike = (
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<CloudHttpResponse>;
 
-export type CloudTask = 'outline' | 'story' | 'cover' | 'page_image' | 'tts' | 'explain';
+export type CloudTask = 'outline' | 'story' | 'cover' | 'page_image' | 'tts' | 'stt' | 'explain';
 
 export interface CloudGenerateRequest {
   task: CloudTask;
@@ -43,6 +51,10 @@ export interface CloudGenerateRequest {
   size?: string;
   text?: string;
   voice?: string;
+  audioData?: string;
+  language?: string;
+  /** Marks an image retry so the server can apply the regeneration entitlement. */
+  regenerate?: boolean;
 }
 
 export interface CloudGenerateResult {
@@ -58,21 +70,11 @@ export interface CloudCompileResult {
 }
 
 export interface ActivateParams {
-  apiBaseUrl: string;
   code: string;
-  label?: string;
+  displayName: string;
+  email: string;
   appVersion?: string;
   os?: string;
-}
-
-export interface CloudStatus {
-  activated: boolean;
-  mode: CloudMode | null;
-  label: string | null;
-  apiBaseUrl: string | null;
-  quota: QuotaInfo | null;
-  revoked: boolean;
-  configVersion: string | number | null;
 }
 
 export class CloudApiError extends Error {
@@ -105,12 +107,16 @@ export class CloudRevokedError extends CloudApiError {
 
 interface ActivationRecord {
   installationId: string;
+  activationGroupId: string | null;
+  displayName: string;
+  /** Legacy pilot fields; preserved so existing installations keep working. */
   mode: CloudMode;
   label: string;
   apiBaseUrl: string;
   /** Encrypted via safeStorage (encryptSecret); never exposed to the renderer. */
   token: string;
   revoked: boolean;
+  revokedReason: string | null;
   activatedAt: string;
 }
 
@@ -124,13 +130,17 @@ function parseRecord(input: unknown): ActivationRecord | null {
   if (typeof raw.installationId !== 'string' || !raw.installationId) return null;
   if (typeof raw.token !== 'string' || !raw.token) return null;
   if (typeof raw.apiBaseUrl !== 'string' || !raw.apiBaseUrl) return null;
+  const label = typeof raw.label === 'string' ? raw.label : '';
   return {
     installationId: raw.installationId,
+    activationGroupId: typeof raw.activationGroupId === 'string' && raw.activationGroupId ? raw.activationGroupId : null,
+    displayName: normalizeDisplayName(raw.displayName) || normalizeDisplayName(label),
     mode: raw.mode === 'family' ? 'family' : 'teacher',
-    label: typeof raw.label === 'string' ? raw.label : '',
+    label,
     apiBaseUrl: raw.apiBaseUrl,
     token: raw.token,
     revoked: raw.revoked === true,
+    revokedReason: typeof raw.revokedReason === 'string' && raw.revokedReason ? raw.revokedReason : null,
     activatedAt: typeof raw.activatedAt === 'string' ? raw.activatedAt : '',
   };
 }
@@ -153,6 +163,12 @@ function serverMessage(body: Record<string, unknown>): string | null {
   return typeof body.message === 'string' && body.message ? body.message : null;
 }
 
+function revocationReason(body: Record<string, unknown>): string {
+  const error = body.error;
+  const code = error && typeof error === 'object' ? (error as Record<string, unknown>).code : undefined;
+  return code === 'group_revoked' || code === 'expired' ? code : 'revoked';
+}
+
 function quotaMessage(quota: QuotaInfo | null): string {
   if (!quota) return 'The daily cloud limit has been reached. Please try again after it resets.';
   const resets = quota.resetsAt ? ` It resets at ${quota.resetsAt}.` : '';
@@ -161,6 +177,8 @@ function quotaMessage(quota: QuotaInfo | null): string {
 
 export interface CloudClientOptions {
   userDataDir: string;
+  /** Deployment/build configuration; never a user preference. Existing records keep their own URL. */
+  apiBaseUrl?: string;
   fetch?: FetchLike;
   secretAdapter?: SecretStorageAdapter | null;
   now?: () => Date;
@@ -168,16 +186,19 @@ export interface CloudClientOptions {
   os?: string;
   timeoutMs?: number;
   autoFlush?: boolean;
+  isOnline?: () => boolean;
 }
 
 export class CloudClient {
   private readonly userDataDir: string;
+  private readonly apiBaseUrl: string;
   private readonly fetchImpl: FetchLike;
   private readonly secretAdapter: SecretStorageAdapter | null | undefined;
   private readonly now: () => Date;
   private readonly appVersion?: string;
   private readonly os?: string;
   private readonly timeoutMs: number;
+  private readonly isOnline: () => boolean;
   private readonly configCache: CloudConfigCache;
   private readonly queue: CloudEventQueue;
   private record: ActivationRecord | null = null;
@@ -185,6 +206,7 @@ export class CloudClient {
 
   constructor(options: CloudClientOptions) {
     this.userDataDir = options.userDataDir;
+    this.apiBaseUrl = normalizeBaseUrl(options.apiBaseUrl ?? '');
     this.fetchImpl = options.fetch ?? ((url, init) => globalThis.fetch(url, init));
     // undefined lets encryptSecret/decryptSecret lazily resolve Electron safeStorage per call; explicit null keeps plaintext.
     this.secretAdapter = options.secretAdapter;
@@ -192,6 +214,7 @@ export class CloudClient {
     this.appVersion = options.appVersion;
     this.os = options.os;
     this.timeoutMs = options.timeoutMs ?? 180000;
+    this.isOnline = options.isOnline ?? (() => true);
     this.configCache = new CloudConfigCache(options.userDataDir, this.now);
     this.queue = new CloudEventQueue({
       userDataDir: options.userDataDir,
@@ -223,24 +246,62 @@ export class CloudClient {
     const record = this.activation();
     const cached = this.configCache.load();
     const version = cached?.config.version;
+    const hasCredential = this.isActivated();
+    const revoked = record?.revoked ?? false;
+    const { accessState, capabilities } = resolveAccess({
+      hasCredential,
+      revoked,
+      serverCapabilities: cached?.config.capabilities,
+    });
     return {
-      activated: this.isActivated(),
+      activated: hasCredential,
+      accessState,
+      capabilities,
+      displayName: record?.displayName || null,
+      activationGroupId: record?.activationGroupId ?? null,
+      online: this.isOnline(),
+      revoked,
+      revokedReason: record?.revokedReason ?? null,
       mode: record?.mode ?? null,
       label: record?.label ?? null,
       apiBaseUrl: record?.apiBaseUrl ?? null,
       quota: cached?.quota ?? null,
-      revoked: record?.revoked ?? false,
       configVersion: typeof version === 'string' || typeof version === 'number' ? version : null,
     };
   }
 
+  /**
+   * Main-process authorization for every billable AI operation. The renderer prompt is a
+   * convenience, not the boundary: this fails closed without a credential, config, or network.
+   */
+  authorizeAiOperation(operation: AiOperation): void {
+    const record = this.activation();
+    if (!record || !this.token()) throw new Error(accessDeniedMessage('activation-required'));
+    if (record.revoked) throw new Error(accessDeniedMessage('revoked'));
+    if (!this.isOnline()) throw new Error(accessDeniedMessage('offline'));
+    const cached = this.configCache.load();
+    const { capabilities } = resolveAccess({
+      hasCredential: true,
+      revoked: false,
+      serverCapabilities: cached?.config.capabilities,
+    });
+    if (!cached || !cached.config.capabilities) throw new Error(accessDeniedMessage('config-unavailable'));
+    if (!canPerform(capabilities, operation)) throw new Error(accessDeniedMessage('capability-disabled'));
+  }
+
   async activate(params: ActivateParams): Promise<CloudStatus> {
-    const apiBaseUrl = normalizeBaseUrl(params.apiBaseUrl ?? '');
-    const code = typeof params.code === 'string' ? params.code.trim() : '';
-    if (!apiBaseUrl) throw new CloudApiError('A cloud API base URL is required.', 0);
+    const existing = this.activation();
+    const apiBaseUrl = normalizeBaseUrl(existing?.apiBaseUrl || this.apiBaseUrl);
+    if (!apiBaseUrl) {
+      throw new CloudApiError('This build of Bushi Books is not set up for activation yet.', 0, 'not_configured');
+    }
+    const code = typeof params.code === 'string' ? params.code.trim().toUpperCase() : '';
+    const displayName = normalizeDisplayName(params.displayName);
     if (!code) throw new CloudApiError('Enter an activation code to continue.', 0);
-    const body: Record<string, unknown> = { code };
-    if (params.label) body.label = params.label;
+    if (!displayName) throw new CloudApiError('Enter a display name to continue.', 0);
+    const email = normalizeEmail(params.email);
+    if (!isValidEmail(email)) throw new CloudApiError('Enter a valid contact email to continue.', 0);
+    const body: Record<string, unknown> = { code, displayName, email };
     const appVersion = params.appVersion ?? this.appVersion;
     const os = params.os ?? this.os;
     if (appVersion) body.appVersion = appVersion;
@@ -252,7 +313,7 @@ export class CloudClient {
         res.status === 404
           ? 'That activation code was not found. Double-check it and try again.'
           : res.status === 409
-            ? 'That activation code has already been used on another device.'
+            ? 'That activation code is not accepting new devices right now.'
             : 'That activation code is not valid. Double-check it and try again.';
       throw new CloudApiError(serverMessage(parsed) ?? fallback, res.status);
     }
@@ -264,11 +325,15 @@ export class CloudClient {
     }
     const record: ActivationRecord = {
       installationId,
+      activationGroupId:
+        typeof parsed.activationGroupId === 'string' && parsed.activationGroupId ? parsed.activationGroupId : null,
+      displayName: normalizeDisplayName(parsed.displayName) || displayName,
       mode: parsed.mode === 'family' ? 'family' : 'teacher',
-      label: typeof parsed.label === 'string' ? parsed.label : (params.label ?? ''),
+      label: typeof parsed.label === 'string' ? parsed.label : displayName,
       apiBaseUrl,
       token: encryptSecret(token, this.secretAdapter),
       revoked: false,
+      revokedReason: null,
       activatedAt: this.now().toISOString(),
     };
     this.record = record;
@@ -276,6 +341,10 @@ export class CloudClient {
     this.persistRecord(record);
     const quota = normalizeQuota(parsed.quota);
     if (quota) this.configCache.setQuota(quota);
+    // Seed capabilities so a just-activated install is never stuck waiting for the first config sync.
+    if (parsed.capabilities && typeof parsed.capabilities === 'object') {
+      this.configCache.save({ config: { ...this.configCache.load()?.config, capabilities: parsed.capabilities } });
+    }
     return this.getStatus();
   }
 
@@ -311,7 +380,10 @@ export class CloudClient {
       if (err instanceof CloudApiError && err.status === 0) return cached;
       throw err;
     }
-    if (res.status === 304) return cached;
+    if (res.status === 304) {
+      // The server confirmed the cached config is current: refresh its timestamp without a new payload.
+      return cached ? this.configCache.save({}) : null;
+    }
     if (res.ok) {
       const parsed = await parseBody(res);
       const config =
@@ -330,7 +402,7 @@ export class CloudClient {
       return saved;
     }
     if (res.status === 401 || res.status === 403) {
-      this.markRevoked();
+      this.markRevoked(revocationReason(await parseBody(res)));
       throw new CloudRevokedError();
     }
     throw new CloudApiError(`Config sync failed (${res.status}).`, res.status);
@@ -369,7 +441,8 @@ export class CloudClient {
     if (!record || !this.token()) return null;
     return this.queue.enqueue({
       ...event,
-      mode: event.mode ?? record.mode,
+      installationId: event.installationId ?? record.installationId,
+      activationGroupId: event.activationGroupId ?? record.activationGroupId ?? undefined,
       appVersion: event.appVersion ?? this.appVersion,
       os: event.os ?? this.os,
     });
@@ -408,10 +481,11 @@ export class CloudClient {
     }
   }
 
-  private markRevoked(): void {
+  private markRevoked(reason = 'revoked'): void {
     const record = this.activation();
     if (!record || record.revoked) return;
     record.revoked = true;
+    record.revokedReason = reason;
     this.persistRecord(record);
   }
 
@@ -452,7 +526,7 @@ export class CloudClient {
     quota: QuotaInfo | null,
   ): CloudApiError {
     if (res.status === 401 || res.status === 403) {
-      this.markRevoked();
+      this.markRevoked(revocationReason(parsed));
       return new CloudRevokedError();
     }
     if (res.status === 429) {

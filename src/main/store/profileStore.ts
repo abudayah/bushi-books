@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import { AVATARS, type Profile } from '../../shared/types';
+import { AVATARS, type AppTheme, type Profile } from '../../shared/types';
+import { normalizeTheme } from '../../shared/themes';
 import { clampAge } from '../../shared/limits';
 import { newId, readJson, writeJson } from './json';
 
@@ -54,6 +55,7 @@ export class ProfileStore {
         name: item.name.trim().slice(0, MAX_NAME),
         age: clampAge(item.age),
         avatar: cleanAvatar(item.avatar),
+        ...(item.theme ? { theme: normalizeTheme(item.theme) } : {}),
         createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
       });
     }
@@ -73,19 +75,20 @@ export class ProfileStore {
     return this.list().find((p) => p.id === id) ?? null;
   }
 
-  create(input: { name: string; age: number; avatar: string }): Profile {
+  create(input: { name: string; age: number; avatar: string; theme?: AppTheme }): Profile {
     const profile: Profile = {
       id: newId('kid'),
       name: cleanName(input.name),
       age: clampAge(input.age),
       avatar: cleanAvatar(input.avatar),
+      theme: normalizeTheme(input.theme),
       createdAt: new Date().toISOString(),
     };
     this.persist([...this.list(), profile]);
     return profile;
   }
 
-  update(input: { id: string; name?: string; age?: number; avatar?: string }): Profile {
+  update(input: { id: string; name?: string; age?: number; avatar?: string; theme?: AppTheme }): Profile {
     const profiles = this.list();
     const index = profiles.findIndex((p) => p.id === input.id);
     if (index < 0) throw new Error('That profile no longer exists.');
@@ -95,6 +98,7 @@ export class ProfileStore {
       name: input.name === undefined ? current.name : cleanName(input.name),
       age: input.age === undefined ? current.age : clampAge(input.age),
       avatar: input.avatar === undefined ? current.avatar : cleanAvatar(input.avatar),
+      ...(input.theme === undefined ? {} : { theme: normalizeTheme(input.theme) }),
     };
     const next = [...profiles];
     next[index] = updated;

@@ -4,17 +4,14 @@ import {
   ArrowLeft,
   ArrowRight,
   Bookmark,
-  FileText,
-  LoaderCircle,
-  Moon,
   Sparkles,
-  Square,
-  Volume2,
   X,
 } from 'lucide-react';
+import { DEFAULT_TTS_SPEED, DEFAULT_TTS_VOICE } from '../../shared/catalog';
 import { formatSheetLocation, keyTurnDelta, navDelta, readerNav, type SheetRef } from '../../shared/readerNav';
 import type { Book } from '../../shared/types';
-import { BookSheet, type ReaderTheme, type Sheet } from '../components/BookSheet';
+import { BookSheet, type Sheet } from '../components/BookSheet';
+import { ReadAloudControls } from '../components/ReadAloudControls';
 import { useI18n } from '../i18n';
 import { api, errorMessage, formatNumber } from '../lib/api';
 import { useReadAloud } from '../lib/useReadAloud';
@@ -24,9 +21,7 @@ interface Props {
   book: Book;
   sheets: Sheet[];
   startIndex: number;
-  theme: ReaderTheme;
   fontScale: number;
-  onTheme: (theme: ReaderTheme) => void;
   onFontScale: (scale: number) => void;
   onClose: () => void;
 }
@@ -35,20 +30,22 @@ export function FullScreenReader({
   book,
   sheets,
   startIndex,
-  theme,
   fontScale,
-  onTheme,
   onFontScale,
   onClose,
 }: Props) {
-  const { config } = useApp();
+  const { config, accessState, capabilities, online, requestAi, reportAiError } = useApp();
   const { t, lang } = useI18n();
   const [index, setIndex] = useState(startIndex);
   const [bookmarked, setBookmarked] = useState(false);
   const [selectedWord, setSelectedWord] = useState('');
   const [wordExplanation, setWordExplanation] = useState('');
   const [explainingWord, setExplainingWord] = useState(false);
-  const readAloud = useReadAloud(book, config);
+  const readAloud = useReadAloud(book, {
+    aiEnabled: accessState === 'activated' && online && capabilities.canUseReadAloud,
+    voice: config?.reading.voice ?? DEFAULT_TTS_VOICE,
+    speed: config?.reading.speed ?? DEFAULT_TTS_SPEED,
+  });
   const rtl = book.language === 'ar';
   const bookmarkKey = `bushi-books:bookmark:${book.id}`;
 
@@ -86,6 +83,7 @@ export function FullScreenReader({
 
   const explainSelection = useCallback(async () => {
     if (!selectedWord) return;
+    if (!requestAi('explainWord')) return;
     setExplainingWord(true);
     setWordExplanation('');
     try {
@@ -99,11 +97,11 @@ export function FullScreenReader({
       });
       setWordExplanation(result.explanation);
     } catch (error) {
-      setWordExplanation(errorMessage(error));
+      if (!reportAiError('explainWord', error)) setWordExplanation(errorMessage(error));
     } finally {
       setExplainingWord(false);
     }
-  }, [index, rtl, selectedWord, sheets]);
+  }, [index, rtl, selectedWord, sheets, requestAi, reportAiError]);
 
   const captureSelection = useCallback(() => {
     const value = window.getSelection()?.toString().trim() ?? '';
@@ -120,8 +118,9 @@ export function FullScreenReader({
       return;
     }
     if (!page) return;
+    if (!requestAi('readAloud')) return;
     readAloud.togglePages(book.pages, page.index);
-  }, [index, readAloud, sheets]);
+  }, [index, readAloud, sheets, book.pages, requestAi]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -136,7 +135,6 @@ export function FullScreenReader({
   }, [step, rtl, handleClose, onFontScale, fontScale]);
 
   const sheet = sheets[index] ?? null;
-  const cozy = theme === 'cozy';
   const nav = readerNav(index, sheets.length, rtl);
   const sheetRef: SheetRef | null = sheet
     ? sheet.kind === 'page'
@@ -151,17 +149,18 @@ export function FullScreenReader({
   });
   const readAloudDisabled = sheet?.kind !== 'page' && readAloud.status === 'idle';
   const readAloudHint = readAloudDisabled ? t('reader.readAloudDisabledNoPage') : t('reader.readAloudTooltip');
-  const chrome = cozy
-    ? 'btn border-night-line bg-night-2 text-canvas shadow-[0_3px_0_rgba(196,181,253,0.35)]'
-    : 'btn border-ink bg-surface text-ink shadow-ink-sm';
-  const arrow = cozy ? 'text-canvas hover:bg-night-2' : 'text-ink hover:bg-subtle';
+  const chrome = 'btn border-ink bg-surface text-ink shadow-ink-sm';
+  const arrow = 'text-ink hover:bg-subtle';
 
   return createPortal(
-    <div className={`fixed inset-0 z-50 flex flex-col ${cozy ? 'bg-night' : 'bg-cream'}`}>
-      <div className={`flex flex-wrap items-center gap-2 px-5 py-3 ${cozy ? 'text-canvas' : 'text-ink'}`}>
+    <div className="fixed inset-0 z-50 flex flex-col bg-cream">
+      {/* Physical left padding keeps macOS traffic lights clear of the book title in LTR and RTL. */}
+      <div
+        className={`flex flex-wrap items-center gap-2 px-5 py-3 ${api.platform === 'darwin' ? 'pl-24' : ''} text-ink`}
+      >
         <div className="reader-progress" dir={rtl ? 'rtl' : 'ltr'} aria-hidden="true">
           <div
-            className={`reader-progress-fill ${cozy ? 'reader-progress-fill-cozy' : ''}`}
+            className="reader-progress-fill"
             style={{ width: `${((index + 1) / sheets.length) * 100}%` }}
           />
         </div>
@@ -198,35 +197,14 @@ export function FullScreenReader({
           <Bookmark className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} aria-hidden="true" />
           {bookmarked ? t('reader.saved') : t('reader.bookmark')}
         </button>
-        <button
-          className={`${chrome} flex items-center gap-1.5 px-3 py-1 text-sm`}
+        <ReadAloudControls
+          status={readAloud.status}
           disabled={readAloudDisabled}
-          onClick={toggleReadAloud}
-          title={readAloudHint}
-          aria-label={readAloudHint}
-        >
-          {readAloud.status === 'loading' ? (
-            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-          ) : readAloud.status === 'playing' ? (
-            <Square className="h-4 w-4" aria-hidden="true" />
-          ) : (
-            <Volume2 className="h-4 w-4" aria-hidden="true" />
-          )}
-          {readAloud.status === 'loading'
-            ? t('reader.loadingAloud')
-            : readAloud.status === 'playing'
-              ? t('reader.stopAloud')
-              : t('reader.readAloud')}
-        </button>
-        <button
-          className={`${chrome} flex items-center gap-1.5 px-3 py-1 text-sm`}
-          title={t('reader.themeToggleTooltip')}
-          aria-label={t('reader.themeToggleTooltip')}
-          onClick={() => onTheme(cozy ? 'paper' : 'cozy')}
-        >
-          {cozy ? <FileText className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
-          {cozy ? t('reader.cream') : t('reader.night')}
-        </button>
+          hint={readAloudHint}
+          language={book.language}
+          onToggle={toggleReadAloud}
+          chromeClass={chrome}
+        />
         <button
           className={`${chrome} flex items-center gap-1.5 px-3 py-1 text-sm`}
           title={t('reader.exitTooltip')}
@@ -251,18 +229,18 @@ export function FullScreenReader({
 
         <div
           className={`relative mx-auto min-w-0 max-w-5xl flex-1 overflow-hidden rounded-2xl border-[2.5px] ${
-            cozy ? 'border-night-line shadow-[0_6px_0_rgba(196,181,253,0.3)]' : 'border-ink shadow-ink-lg'
+            'border-ink shadow-ink-lg'
           }`}
           onMouseUp={captureSelection}
           onTouchEnd={captureSelection}
         >
-          <BookSheet book={book} sheet={sheet} theme={theme} fontScale={fontScale * 1.25} />
+          <BookSheet book={book} sheet={sheet} fontScale={fontScale * 1.25} />
         </div>
 
         {selectedWord ? (
           <div
             className={`absolute bottom-14 left-1/2 z-10 w-[min(30rem,calc(100%-8rem))] -translate-x-1/2 rounded-2xl border-2 p-3 shadow-ink-md ${
-              cozy ? 'border-night-line bg-night-2 text-canvas' : 'border-ink bg-surface text-ink'
+              'border-ink bg-surface text-ink'
             }`}
           >
             <div className="flex items-center gap-2">
@@ -287,7 +265,7 @@ export function FullScreenReader({
               </button>
             </div>
             {wordExplanation ? (
-              <p className={`mt-2 text-xs leading-5 ${cozy ? 'text-canvas' : 'text-ink-muted'}`}>{wordExplanation}</p>
+              <p className="mt-2 text-xs leading-5 text-ink-muted">{wordExplanation}</p>
             ) : null}
           </div>
         ) : null}
@@ -302,7 +280,7 @@ export function FullScreenReader({
         </button>
       </div>
 
-      <div className={`pb-3 text-center text-xs font-semibold ${cozy ? 'text-night-line' : 'text-ink-muted'}`}>
+      <div className="pb-3 text-center text-xs font-semibold text-ink-muted">
         {t('reader.fsFooter', { pageLabel })}
       </div>
     </div>,

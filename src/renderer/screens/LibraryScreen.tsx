@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FileText, Lock, School, Search, Star, Trash2 } from 'lucide-react';
+import { BookOpen, FileText, Lock, Search, Star, Trash2 } from 'lucide-react';
 import { formatShort } from '../../shared/limits';
 import type { BookSummary } from '../../shared/types';
 import { BookCover } from '../components/BookCover';
@@ -15,16 +15,21 @@ interface Props {
   onRetry: (bookId: string) => void;
 }
 
-function isClassroomBook(book: BookSummary): boolean {
-  return (book as BookSummary & { isClassroom?: boolean }).isClassroom === true;
-}
+type Collection = 'all' | 'starter' | 'mine';
+
+const COLLECTIONS: { id: Collection; labelKey: TranslationKey }[] = [
+  { id: 'all', labelKey: 'home.filterAll' },
+  { id: 'starter', labelKey: 'home.filterStarter' },
+  { id: 'mine', labelKey: 'home.filterMine' },
+];
 
 export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
-  const { activeProfile, activeProfileId, profiles, workspaceMode, libraryClassroomOnly, setLibraryClassroomOnly, notify } =
-    useApp();
+  const { activeProfile, activeProfileId, profiles, displayName, notify } = useApp();
   const { t, lang } = useI18n();
   const [books, setBooks] = useState<BookSummary[]>([]);
   const [search, setSearch] = useState('');
+  const [collection, setCollection] = useState<Collection>('all');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [scope, setScope] = useState<'mine' | 'all'>('mine');
   const [loading, setLoading] = useState(true);
   const [pendingDelete, setPendingDelete] = useState<BookSummary | null>(null);
@@ -117,50 +122,77 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
     }
   };
 
-  const hasClassroomBooks = books.some(isClassroomBook);
-  const filteredBooks = libraryClassroomOnly ? books.filter(isClassroomBook) : books;
+  const filteredBooks = books.filter((book) => {
+    if (collection === 'starter' && !book.bundled) return false;
+    if (collection === 'mine' && book.bundled) return false;
+    if (favoritesOnly && !book.favorite) return false;
+    return true;
+  });
   const showSearch = books.length >= 4 || search.trim().length > 0;
   const showScope = profiles.length > 1;
-  const showClassroomFilter = hasClassroomBooks || libraryClassroomOnly || workspaceMode === 'teacher';
+
+  const emptyTitle = search
+    ? t('library.emptySearchTitle')
+    : collection === 'starter'
+      ? t('home.emptyStarterTitle')
+      : collection === 'mine'
+        ? t('home.emptyMineTitle')
+        : t('library.emptyShelfTitle');
+  const emptyBody = search
+    ? t('library.emptySearchBody')
+    : collection === 'starter'
+      ? t('home.emptyStarterBody')
+      : collection === 'mine'
+        ? t('home.emptyMineBody')
+        : t('library.emptyShelfBody');
 
   return (
-    <div className="fade-in space-y-6">
-      {showSearch || showScope || showClassroomFilter ? (
-        <div className="flex flex-wrap items-center gap-3">
-          {showSearch ? (
-            <div className="relative min-w-56 flex-1">
-              <input
-                className="field ps-10"
-                placeholder={t('library.searchPlaceholder')}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              <span className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-ink-muted">
-                <Search className="h-4 w-4" aria-hidden="true" />
-              </span>
-            </div>
-          ) : null}
-          {showClassroomFilter ? (
-            <button
-              type="button"
-              aria-pressed={libraryClassroomOnly}
-              onClick={() => setLibraryClassroomOnly(!libraryClassroomOnly)}
-              className={`flex items-center gap-1.5 rounded-full border-2 border-ink px-4 py-1.5 text-sm font-bold transition ${
-                libraryClassroomOnly ? 'bg-gold text-ink shadow-ink-sm' : 'bg-subtle text-ink-muted hover:text-ink'
-              }`}
-            >
-              <School className="h-4 w-4" aria-hidden="true" />
-              {t('library.classroomFilter')}
-            </button>
-          ) : null}
+    <div className="fade-in space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink">
+            {displayName ? t('home.welcomeBack', { name: displayName }) : t('home.welcome')}
+          </h1>
+          <p className="text-sm font-semibold text-ink-muted">{t('home.subtitle')}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-full border-2 border-ink bg-subtle p-1" role="group" aria-label={t('home.filterAll')}>
+            {COLLECTIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={collection === option.id}
+                onClick={() => setCollection(option.id)}
+                className={`rounded-full px-3.5 py-1.5 text-sm font-bold transition ${
+                  collection === option.id ? 'bg-purple text-[var(--on-primary)]' : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                {t(option.labelKey)}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={favoritesOnly}
+            onClick={() => setFavoritesOnly(!favoritesOnly)}
+            className={`flex items-center gap-1.5 rounded-full border-2 border-ink px-3.5 py-1.5 text-sm font-bold transition ${
+              favoritesOnly ? 'bg-gold text-[var(--on-accent)] shadow-ink-sm' : 'bg-subtle text-ink-muted hover:text-ink'
+            }`}
+          >
+            <Star className={`h-4 w-4 ${favoritesOnly ? 'fill-current' : ''}`} aria-hidden="true" />
+            {t('home.favoritesOnly')}
+          </button>
+
           {showScope ? (
             <div className="flex rounded-full border-2 border-ink bg-subtle p-1">
               {(['mine', 'all'] as const).map((option) => (
                 <button
                   key={option}
                   onClick={() => setScope(option)}
-                  className={`rounded-full px-4 py-1.5 text-sm font-bold transition ${
-                    scope === option ? 'bg-purple text-surface' : 'text-ink-muted hover:text-ink'
+                  className={`rounded-full px-3.5 py-1.5 text-sm font-bold transition ${
+                    scope === option ? 'bg-purple text-[var(--on-primary)]' : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   {option === 'mine' ? (activeProfile?.name ?? t('library.scopeMineFallback')) : t('library.scopeEveryone')}
@@ -169,22 +201,36 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
             </div>
           ) : null}
         </div>
+      </div>
+
+      {showSearch ? (
+        <div className="relative max-w-md">
+          <input
+            className="field ps-10"
+            placeholder={t('library.searchPlaceholder')}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <span className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-ink-muted">
+            <Search className="h-4 w-4" aria-hidden="true" />
+          </span>
+        </div>
       ) : null}
 
       {loading ? (
-        <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-4">
-          {Array.from({ length: 4 }, (_, i) => (
+        <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          {Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="aspect-[3/4] animate-pulse rounded-[6px_18px_18px_6px] border-2 border-ink/20 bg-subtle" />
           ))}
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
             <button className="hardcover-new aspect-[3/4]" onClick={onCreate}>
-              <span className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-purple bg-subtle text-3xl font-extrabold text-purple-dark">
+              <span className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-purple bg-subtle text-2xl font-extrabold text-purple-dark">
                 +
               </span>
-              <span className="px-3 text-center text-sm font-extrabold text-purple-dark">
+              <span className="px-3 text-center text-xs font-extrabold text-purple-dark">
                 {t('library.makeNewBook')}
               </span>
             </button>
@@ -194,22 +240,47 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
               const pageLabel = t('library.pagesShort', { count: formatNumber(book.pageCount, lang) });
               const langLabel = book.language === 'ar' ? t('library.languageArabic') : t('library.languageEnglish');
               const unfinished = book.status !== 'complete';
-              const classroom = isClassroomBook(book);
               return (
-                <div key={book.id} className="group flex flex-col">
+                <div key={book.id} className="book-card">
                   <BookCover
                     src={summaryCoverUrl(book)}
                     thumbSrc={summaryCoverThumbUrl(book)}
                     title={book.title}
                     onOpen={() => onOpen(book.id)}
-                  />
-                  <div className="mt-4 px-1 text-center">
-                    {unfinished || classroom ? (
-                      <div className="mb-1.5 flex flex-wrap justify-center gap-1">
-                        {classroom ? (
+                  >
+                    <div className="book-card-top">
+                      <p className={`book-card-title ${book.language === 'ar' ? 'arabic' : ''}`} dir="auto">
+                        {book.title}
+                      </p>
+                      <button
+                        type="button"
+                        className="book-card-fav"
+                        aria-pressed={book.favorite}
+                        title={t('library.favourite')}
+                        aria-label={t('library.favourite')}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void toggleFavorite(book);
+                        }}
+                      >
+                        <Star className={`h-3.5 w-3.5 ${book.favorite ? 'fill-current' : ''}`} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <span className="book-card-age" aria-label={t('library.ageShort', { age: formatNumber(book.age, lang) })}>
+                      {t('library.ageBadge', { age: formatNumber(book.age, lang) })}
+                    </span>
+
+                    <div
+                      className="book-card-details"
+                      aria-label={t('library.cardDetailsAria')}
+                      onClick={() => onOpen(book.id)}
+                    >
+                      <div className="flex flex-wrap items-center gap-1">
+                        {book.bundled ? (
                           <span className="chip inline-flex items-center gap-1 bg-purple/15 text-[10px] font-extrabold text-purple-dark">
-                            <School className="h-3 w-3" aria-hidden="true" />
-                            {t('library.classroomBadge')}
+                            <BookOpen className="h-3 w-3" aria-hidden="true" />
+                            {t('library.starter')}
                           </span>
                         ) : null}
                         {unfinished ? (
@@ -218,69 +289,66 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
                           </span>
                         ) : null}
                       </div>
-                    ) : null}
-                    <p
-                      className={`story-text line-clamp-2 text-sm font-bold text-ink ${book.language === 'ar' ? 'arabic' : ''}`}
-                      dir="auto"
-                    >
-                      {book.title}
-                    </p>
-                    <p className="mt-0.5 text-[11px] font-semibold text-ink-muted">
-                      {t('library.byAuthor', { author: book.author })} ·{' '}
-                      {t('library.ageShort', { age: formatNumber(book.age, lang) })} ·{' '}
-                      <FileText className="inline h-3 w-3" aria-hidden="true" /> {pageLabel} · {formatShort(book.format, lang)} · {langLabel}
-                    </p>
-                    <p className="mt-0.5 text-[10px] font-medium text-ink-muted/80">
-                      {book.bundled ? `${t('library.starter')} · ` : ''}
-                      {t(`genre.${book.genre}` as TranslationKey)} · {formatDate(book.createdAt, lang)}
-                    </p>
-                    <div className="mt-2 flex items-center justify-center gap-1 opacity-75 transition group-hover:opacity-100">
-                      {book.status === 'failed' || book.status === 'cancelled' ? (
+                      <p className="text-[11px] font-semibold text-ink-muted">
+                        {t('library.byAuthor', { author: book.author })} ·{' '}
+                        {t('library.ageShort', { age: formatNumber(book.age, lang) })} ·{' '}
+                        <FileText className="inline h-3 w-3" aria-hidden="true" /> {pageLabel} · {formatShort(book.format, lang)} · {langLabel}
+                      </p>
+                      <p className="text-[10px] font-medium text-ink-muted/80">
+                        {t(`genre.${book.genre}` as TranslationKey)} · {formatDate(book.createdAt, lang)}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        {book.status === 'failed' || book.status === 'cancelled' ? (
+                          <button
+                            className="btn btn-primary px-2.5 py-1 text-[11px]"
+                            title={t('library.retryBook')}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onRetry(book.id);
+                            }}
+                          >
+                            {t('library.resume')}
+                          </button>
+                        ) : null}
                         <button
                           className="btn btn-primary px-2.5 py-1 text-[11px]"
-                          title={t('library.retryBook')}
-                          onClick={() => onRetry(book.id)}
-                        >
-                          {t('library.resume')}
-                        </button>
-                      ) : null}
-                      <button className="btn btn-primary px-2.5 py-1 text-[11px]" onClick={() => onOpen(book.id)}>
-                        {t('library.read')}
-                      </button>
-                      <button
-                        className="btn btn-gold px-2 py-1 text-[11px]"
-                        title={t('library.downloadPdf')}
-                        aria-label={t('library.downloadPdf')}
-                        disabled={exporting === book.id}
-                        onClick={() => void exportPdf(book)}
-                      >
-                        {exporting === book.id ? '…' : t('library.pdf')}
-                      </button>
-                      <button
-                        className={`btn px-2 py-1 text-[11px] ${book.favorite ? 'btn-gold' : 'btn-ghost'}`}
-                        title={t('library.favourite')}
-                        aria-label={t('library.favourite')}
-                        aria-pressed={book.favorite}
-                        onClick={() => void toggleFavorite(book)}
-                      >
-                        <Star className={`h-3.5 w-3.5 ${book.favorite ? 'fill-current' : ''}`} aria-hidden="true" />
-                      </button>
-                      {!book.bundled ? (
-                        <button
-                          className="btn btn-danger flex items-center gap-1 px-2 py-1 text-[11px]"
-                          title={isOwner ? t('common.delete') : t('library.deleteOwnerOnlyAria')}
-                          aria-label={isOwner ? t('common.delete') : t('library.deleteOwnerOnlyAria')}
-                          onClick={() => {
-                            setDeletePinError('');
-                            setPendingDelete(book);
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpen(book.id);
                           }}
                         >
-                          {!isOwner ? <Lock className="h-3 w-3" aria-hidden="true" /> : null}
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          {t('library.read')}
                         </button>
-                      ) : null}
+                        <button
+                          className="btn btn-gold px-2 py-1 text-[11px]"
+                          title={t('library.downloadPdf')}
+                          aria-label={t('library.downloadPdf')}
+                          disabled={exporting === book.id}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void exportPdf(book);
+                          }}
+                        >
+                          {exporting === book.id ? '…' : t('library.pdf')}
+                        </button>
+                        {!book.bundled ? (
+                          <button
+                            className="btn btn-danger flex items-center gap-1 px-2 py-1 text-[11px]"
+                            title={isOwner ? t('common.delete') : t('library.deleteOwnerOnlyAria')}
+                            aria-label={isOwner ? t('common.delete') : t('library.deleteOwnerOnlyAria')}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setDeletePinError('');
+                              setPendingDelete(book);
+                            }}
+                          >
+                            {!isOwner ? <Lock className="h-3 w-3" aria-hidden="true" /> : null}
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
+                  </BookCover>
                 </div>
               );
             })}
@@ -289,29 +357,8 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
           {filteredBooks.length === 0 ? (
             <div className="card mx-auto flex max-w-xl flex-col items-center gap-3 px-6 py-8 text-center">
               <img src="./icon.png" alt="Bushi" className="sparkle-float h-20 w-20 rounded-2xl border-2 border-ink" />
-              <h2 className="text-xl font-extrabold text-ink">
-                {libraryClassroomOnly
-                  ? t('library.emptyClassroomTitle')
-                  : search
-                    ? t('library.emptySearchTitle')
-                    : t('library.emptyShelfTitle')}
-              </h2>
-              <p className="text-sm text-ink-muted">
-                {libraryClassroomOnly
-                  ? t('library.emptyClassroomBody')
-                  : search
-                    ? t('library.emptySearchBody')
-                    : t('library.emptyShelfBody')}
-              </p>
-              {libraryClassroomOnly ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost mt-1 text-xs"
-                  onClick={() => setLibraryClassroomOnly(false)}
-                >
-                  {t('library.showAllBooks')}
-                </button>
-              ) : null}
+              <h2 className="text-xl font-extrabold text-ink">{emptyTitle}</h2>
+              <p className="text-sm text-ink-muted">{emptyBody}</p>
             </div>
           ) : null}
         </>

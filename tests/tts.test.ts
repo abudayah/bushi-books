@@ -357,7 +357,7 @@ describe('Book page synthesis, local caching and system-voice fallback', () => {
     });
 
     expect(result.fallbackToSystem).toBe(true);
-    expect(result.message).toMatch(/No Gemini API key/i);
+    expect(result.message).toMatch(/No read-aloud voice configured/i);
   });
 
   it('reports unreadable pages without falling back or calling the API', async () => {

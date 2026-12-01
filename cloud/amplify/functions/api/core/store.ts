@@ -8,9 +8,10 @@ import {
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { utcDateKey } from './crypto';
-import { defaultServerConfig } from './defaults';
+import { defaultServerConfig, normalizeServerConfig } from './defaults';
 import type {
   ActivationCodeRecord,
+  ActivationGroupRecord,
   DailyQuotaRecord,
   InstallationRecord,
   ServerConfig,
@@ -31,7 +32,23 @@ export interface BushiStore {
   putActivationCode(code: ActivationCodeRecord): Promise<void>;
   getActivationCode(codeHash: string): Promise<ActivationCodeRecord | null>;
   listActivationCodes(): Promise<ActivationCodeRecord[]>;
+  updateActivationCode(
+    codeHash: string,
+    patch: Partial<Pick<ActivationCodeRecord, 'label' | 'activationGroupId' | 'redemptionsPaused' | 'revoked' | 'redemptionCount' | 'lastRedeemedAt' | 'rotatedAt'>>,
+  ): Promise<ActivationCodeRecord | null>;
+  /** Legacy single-use redeem; kept so pre-unification codes never double-register. */
   markActivationCodeRedeemed(codeHash: string, installationId: string, redeemedAt: string): Promise<boolean>;
+  /** Atomic per-window redemption counter used to throttle brute force and runaway sharing. */
+  countRedemptionAttempt(codeHash: string, windowKey: string): Promise<number>;
+
+  // Activation groups (entitlement owners)
+  putActivationGroup(group: ActivationGroupRecord): Promise<void>;
+  getActivationGroup(groupId: string): Promise<ActivationGroupRecord | null>;
+  listActivationGroups(): Promise<ActivationGroupRecord[]>;
+  updateActivationGroup(
+    groupId: string,
+    patch: Partial<Pick<ActivationGroupRecord, 'label' | 'revoked' | 'redemptionsPaused' | 'dailyBookLimit' | 'dailySecondaryLimit' | 'developerModeEnabled' | 'capabilities'>>,
+  ): Promise<ActivationGroupRecord | null>;
 
   // Installations
   putInstallation(inst: InstallationRecord): Promise<void>;
@@ -40,13 +57,14 @@ export interface BushiStore {
   listInstallations(): Promise<InstallationRecord[]>;
   updateInstallation(
     installationId: string,
-    patch: Partial<Pick<InstallationRecord, 'label' | 'displayName' | 'mode' | 'dailyBookLimit' | 'dailySecondaryLimit' | 'revoked' | 'lastActiveAt' | 'appVersion' | 'os'>>,
+    patch: Partial<Pick<InstallationRecord, 'label' | 'displayName' | 'email' | 'mode' | 'activationGroupId' | 'dailyBookLimit' | 'dailySecondaryLimit' | 'revoked' | 'developerModeEnabled' | 'lastActiveAt' | 'appVersion' | 'os'>>,
   ): Promise<InstallationRecord | null>;
 
-  // Quotas (UTC day)
-  getDailyQuota(installationId: string, utcDate?: string): Promise<DailyQuotaRecord>;
-  reserveBookSlot(installationId: string, bookId: string, limit: number, utcDate?: string): Promise<ReserveQuotaResult>;
-  reserveSecondaryOp(installationId: string, limit: number, utcDate?: string): Promise<ReserveQuotaResult>;
+  // Quotas (UTC day). The owner is the activation group; legacy pilot rows are keyed by
+  // installationId, which is exactly the group id a migrated installation receives.
+  getDailyQuota(ownerId: string, utcDate?: string): Promise<DailyQuotaRecord>;
+  reserveBookSlot(ownerId: string, bookId: string, limit: number, utcDate?: string): Promise<ReserveQuotaResult>;
+  reserveSecondaryOp(ownerId: string, limit: number, utcDate?: string): Promise<ReserveQuotaResult>;
 
   // Server Config
   getServerConfig(): Promise<ServerConfig>;
@@ -130,6 +148,73 @@ export class DynamoBushiStore implements BushiStore {
     }
   }
 
+  async updateActivationCode(
+    codeHash: string,
+    patch: Partial<Pick<ActivationCodeRecord, 'label' | 'activationGroupId' | 'redemptionsPaused' | 'revoked' | 'redemptionCount' | 'lastRedeemedAt' | 'rotatedAt'>>,
+  ): Promise<ActivationCodeRecord | null> {
+    const current = await this.getActivationCode(codeHash);
+    if (!current) return null;
+    const updated: ActivationCodeRecord = { ...current, ...patch };
+    await this.doc.send(
+      new PutCommand({
+        TableName: this.tableName,
+        Item: { pk: `CODE#${codeHash}`, sk: 'META', entityType: 'CODE', ...updated },
+      }),
+    );
+    return updated;
+  }
+
+  async countRedemptionAttempt(codeHash: string, windowKey: string): Promise<number> {
+    const res = await this.doc.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { pk: `RATE#${codeHash}`, sk: windowKey },
+        UpdateExpression: 'ADD attempts :one SET entityType = :t, updatedAt = :now',
+        ExpressionAttributeValues: { ':one': 1, ':t': 'RATE', ':now': new Date().toISOString() },
+        ReturnValues: 'UPDATED_NEW',
+      }),
+    );
+    return Number(res.Attributes?.attempts ?? 1);
+  }
+
+  async putActivationGroup(group: ActivationGroupRecord): Promise<void> {
+    await this.doc.send(
+      new PutCommand({
+        TableName: this.tableName,
+        Item: { pk: `GROUP#${group.activationGroupId}`, sk: 'META', entityType: 'GROUP', ...group },
+      }),
+    );
+  }
+
+  async getActivationGroup(groupId: string): Promise<ActivationGroupRecord | null> {
+    const res = await this.doc.send(
+      new GetCommand({ TableName: this.tableName, Key: { pk: `GROUP#${groupId}`, sk: 'META' } }),
+    );
+    return (res.Item as ActivationGroupRecord | undefined) ?? null;
+  }
+
+  async listActivationGroups(): Promise<ActivationGroupRecord[]> {
+    const res = await this.doc.send(
+      new ScanCommand({
+        TableName: this.tableName,
+        FilterExpression: 'entityType = :t',
+        ExpressionAttributeValues: { ':t': 'GROUP' },
+      }),
+    );
+    return ((res.Items ?? []) as ActivationGroupRecord[]).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async updateActivationGroup(
+    groupId: string,
+    patch: Partial<Pick<ActivationGroupRecord, 'label' | 'revoked' | 'redemptionsPaused' | 'dailyBookLimit' | 'dailySecondaryLimit' | 'developerModeEnabled' | 'capabilities'>>,
+  ): Promise<ActivationGroupRecord | null> {
+    const current = await this.getActivationGroup(groupId);
+    if (!current) return null;
+    const updated: ActivationGroupRecord = { ...current, ...patch, updatedAt: new Date().toISOString() };
+    await this.putActivationGroup(updated);
+    return updated;
+  }
+
   async putInstallation(inst: InstallationRecord): Promise<void> {
     await this.doc.send(
       new PutCommand({
@@ -179,7 +264,7 @@ export class DynamoBushiStore implements BushiStore {
 
   async updateInstallation(
     installationId: string,
-    patch: Partial<Pick<InstallationRecord, 'label' | 'displayName' | 'mode' | 'dailyBookLimit' | 'dailySecondaryLimit' | 'revoked' | 'lastActiveAt' | 'appVersion' | 'os'>>,
+    patch: Partial<Pick<InstallationRecord, 'label' | 'displayName' | 'email' | 'mode' | 'activationGroupId' | 'dailyBookLimit' | 'dailySecondaryLimit' | 'revoked' | 'developerModeEnabled' | 'lastActiveAt' | 'appVersion' | 'os'>>,
   ): Promise<InstallationRecord | null> {
     const current = await this.getInstallation(installationId);
     if (!current) return null;
@@ -276,7 +361,7 @@ export class DynamoBushiStore implements BushiStore {
     const res = await this.doc.send(
       new GetCommand({ TableName: this.tableName, Key: { pk: 'CONFIG', sk: 'CURRENT' } }),
     );
-    if (res.Item?.config) return res.Item.config as ServerConfig;
+    if (res.Item?.config) return normalizeServerConfig(res.Item.config as ServerConfig);
     const initial = defaultServerConfig(this.defaultAlibabaBaseUrl);
     await this.saveServerConfig(initial);
     return initial;
@@ -389,6 +474,8 @@ export class DynamoBushiStore implements BushiStore {
 /** In-memory store for deterministic Vitest unit tests. */
 export class InMemoryBushiStore implements BushiStore {
   private codes = new Map<string, ActivationCodeRecord>();
+  private groups = new Map<string, ActivationGroupRecord>();
+  private redemptionAttempts = new Map<string, number>();
   private installations = new Map<string, InstallationRecord>();
   private tokenIndex = new Map<string, string>();
   private quotas = new Map<string, DailyQuotaRecord>();
@@ -398,7 +485,7 @@ export class InMemoryBushiStore implements BushiStore {
   private skillLogs: TeacherSkillLogRecord[] = [];
 
   constructor(initialConfig?: ServerConfig) {
-    this.config = initialConfig ?? defaultServerConfig();
+    this.config = normalizeServerConfig(initialConfig ?? defaultServerConfig());
   }
 
   async putActivationCode(code: ActivationCodeRecord): Promise<void> {
@@ -421,6 +508,47 @@ export class InMemoryBushiStore implements BushiStore {
     return true;
   }
 
+  async updateActivationCode(
+    codeHash: string,
+    patch: Partial<Pick<ActivationCodeRecord, 'label' | 'activationGroupId' | 'redemptionsPaused' | 'revoked' | 'redemptionCount' | 'lastRedeemedAt' | 'rotatedAt'>>,
+  ): Promise<ActivationCodeRecord | null> {
+    const current = this.codes.get(codeHash);
+    if (!current) return null;
+    const updated = { ...current, ...patch };
+    this.codes.set(codeHash, updated);
+    return updated;
+  }
+
+  async countRedemptionAttempt(codeHash: string, windowKey: string): Promise<number> {
+    const key = `${codeHash}#${windowKey}`;
+    const next = (this.redemptionAttempts.get(key) ?? 0) + 1;
+    this.redemptionAttempts.set(key, next);
+    return next;
+  }
+
+  async putActivationGroup(group: ActivationGroupRecord): Promise<void> {
+    this.groups.set(group.activationGroupId, { ...group });
+  }
+
+  async getActivationGroup(groupId: string): Promise<ActivationGroupRecord | null> {
+    return this.groups.get(groupId) ?? null;
+  }
+
+  async listActivationGroups(): Promise<ActivationGroupRecord[]> {
+    return [...this.groups.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async updateActivationGroup(
+    groupId: string,
+    patch: Partial<Pick<ActivationGroupRecord, 'label' | 'revoked' | 'redemptionsPaused' | 'dailyBookLimit' | 'dailySecondaryLimit' | 'developerModeEnabled' | 'capabilities'>>,
+  ): Promise<ActivationGroupRecord | null> {
+    const current = this.groups.get(groupId);
+    if (!current) return null;
+    const updated = { ...current, ...patch, updatedAt: new Date().toISOString() };
+    this.groups.set(groupId, updated);
+    return updated;
+  }
+
   async putInstallation(inst: InstallationRecord): Promise<void> {
     this.installations.set(inst.installationId, { ...inst });
     this.tokenIndex.set(inst.tokenHash, inst.installationId);
@@ -441,7 +569,7 @@ export class InMemoryBushiStore implements BushiStore {
 
   async updateInstallation(
     installationId: string,
-    patch: Partial<Pick<InstallationRecord, 'label' | 'displayName' | 'mode' | 'dailyBookLimit' | 'dailySecondaryLimit' | 'revoked' | 'lastActiveAt' | 'appVersion' | 'os'>>,
+    patch: Partial<Pick<InstallationRecord, 'label' | 'displayName' | 'email' | 'mode' | 'activationGroupId' | 'dailyBookLimit' | 'dailySecondaryLimit' | 'revoked' | 'developerModeEnabled' | 'lastActiveAt' | 'appVersion' | 'os'>>,
   ): Promise<InstallationRecord | null> {
     const existing = this.installations.get(installationId);
     if (!existing) return null;

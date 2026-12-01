@@ -33,7 +33,7 @@ interface Props {
 }
 
 export function WizardScreen({ onStarted, onCancel }: Props) {
-  const { activeProfile, config, usage, notify, refreshUsage, workspaceMode } = useApp();
+  const { activeProfile, config, usage, notify, refreshUsage } = useApp();
   const { t } = useI18n();
   const maxPages = Math.min(HARD_MAX_PAGES, config?.limits.maxPages ?? HARD_MAX_PAGES);
 
@@ -89,7 +89,6 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
     void api
       .invoke('cloud:enqueueEvent', {
         type: 'skill.select',
-        ...(workspaceMode === 'teacher' || workspaceMode === 'family' ? { mode: workspaceMode } : {}),
         payload: {
           skillId: skill.id,
           selected: !selected,
@@ -134,7 +133,6 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
         illustrationFrequency,
         pageLayout,
         comicPanelCount: pageLayout === 'comic-book' ? comicPanelCount : undefined,
-        isClassroom: workspaceMode === 'teacher',
         includeAdhkar,
         includeHadith,
         tashkeelLevel: language === 'ar' ? tashkeelLevel : undefined,
@@ -259,9 +257,6 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
                 <h2 className="text-sm font-extrabold text-ink">{t('wizard.sunnah.heading')}</h2>
                 <p className="text-xs font-semibold text-ink-muted">{t('wizard.sunnah.subtitle')}</p>
               </div>
-              {workspaceMode === 'teacher' ? (
-                <span className="chip chip-gold">{t('wizard.sunnah.classroomBadge')}</span>
-              ) : null}
             </div>
 
             <div className="grid gap-2.5 sm:grid-cols-2">

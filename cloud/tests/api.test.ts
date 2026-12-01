@@ -96,7 +96,7 @@ async function createAndActivate(
     makeEvent({
       method: 'POST',
       path: '/activate',
-      body: { code, label: options.label ?? 'Classroom A', appVersion: '2.0.0', os: 'darwin' },
+      body: { code, label: options.label ?? 'Classroom A', email: 'organizer@example.com', appVersion: '2.0.0', os: 'darwin' },
     }),
   );
   expect(actRes.statusCode).toBe(200);
@@ -223,13 +223,14 @@ describe('Bushi Books v2 Cloud Backend API', () => {
         aiCallsToday: number;
         errorsLast24Hours: number;
       };
-      installations: {
+      groups: {
         list: Array<{
-          installationId: string;
+          activationGroupId: string;
           todayQuota: {
             books: { used: number; limit: number };
             secondary: { used: number; limit: number };
           };
+          installations: Array<{ installationId: string }>;
         }>;
       };
       usage: {
@@ -243,19 +244,17 @@ describe('Bushi Books v2 Cloud Backend API', () => {
       aiCallsToday: 4,
       errorsLast24Hours: 1,
     });
-    expect(summary.installations.list).toHaveLength(1);
-    expect(summary.installations.list[0]).toMatchObject({
-      installationId,
-      todayQuota: {
-        books: { used: 2, limit: 10 },
-        secondary: { used: 1, limit: 30 },
-      },
+    expect(summary.groups.list).toHaveLength(1);
+    expect(summary.groups.list[0].todayQuota).toEqual({
+      books: { used: 2, limit: 10 },
+      secondary: { used: 1, limit: 30 },
     });
+    expect(summary.groups.list[0].installations).toEqual([expect.objectContaining({ installationId })]);
     expect(summary.usage.recentErrors).toHaveLength(1);
     expect(summary.usage.recentErrors[0].errorMessage).toContain('Provider timeout');
   });
 
-  it('1. Activation succeeds once and second reuse of the same code fails with 409', async () => {
+  it('1. One activation code registers multiple devices with distinct credentials', async () => {
     const store = new InMemoryBushiStore();
     const provider = makeMockProvider();
     const handler = createHandler({ store, provider, now: () => new Date('2026-11-29T10:00:00.000Z') });
@@ -276,7 +275,7 @@ describe('Bushi Books v2 Cloud Backend API', () => {
       makeEvent({
         method: 'POST',
         path: '/activate',
-        body: { code, label: 'Family iPad' },
+        body: { code, label: 'Family iPad', email: 'parent@example.com' },
       }),
     );
     expect(firstActivate.statusCode).toBe(200);
@@ -284,22 +283,27 @@ describe('Bushi Books v2 Cloud Backend API', () => {
       installationId: string;
       token: string;
       mode: string;
+      activationGroupId: string;
       quota: { books: { used: number; limit: number } };
     }>(firstActivate);
     expect(firstBody.installationId).toMatch(/^inst_/);
     expect(firstBody.token).toMatch(/^bb_inst_/);
     expect(firstBody.mode).toBe('family');
+    expect(firstBody.activationGroupId).toMatch(/^grp_/);
     expect(firstBody.quota.books).toEqual({ used: 0, limit: 10 });
 
     const secondActivate = await handler(
       makeEvent({
         method: 'POST',
         path: '/activate',
-        body: { code, label: 'Second Device' },
+        body: { code, displayName: 'Second Device', email: 'parent@example.com' },
       }),
     );
-    expect(secondActivate.statusCode).toBe(409);
-    expect(parseJson<{ error: { code: string } }>(secondActivate).error.code).toBe('code_redeemed');
+    expect(secondActivate.statusCode).toBe(200);
+    const secondBody = parseJson<{ installationId: string; token: string; activationGroupId: string }>(secondActivate);
+    expect(secondBody.installationId).not.toBe(firstBody.installationId);
+    expect(secondBody.token).not.toBe(firstBody.token);
+    expect(secondBody.activationGroupId).toBe(firstBody.activationGroupId);
   });
 
   it('2. Revoked installation is blocked with 403 on all client routes', async () => {

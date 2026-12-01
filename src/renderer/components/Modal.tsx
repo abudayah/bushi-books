@@ -28,7 +28,7 @@ export function Modal({ open, title, subtitle, onClose, children, wide, widthCla
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
-      <button aria-label={t('common.close')} className="absolute inset-0 bg-ink/45" onClick={onClose} />
+      <button aria-label={t('common.close')} className="absolute inset-0 bg-[var(--scrim)]" onClick={onClose} />
       <div
         className={`card pop-in relative z-10 max-h-[88vh] w-full overflow-y-auto p-6 ${widthClass ?? (wide ? 'max-w-4xl' : 'max-w-lg')}`}
       >

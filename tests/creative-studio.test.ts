@@ -117,17 +117,17 @@ afterEach(() => {
 });
 
 describe('creative data models & backwards compatibility', () => {
-  it('loads legacy config files without theme or uiLanguage cleanly with classic/en defaults', () => {
+  it('loads legacy config files without theme or uiLanguage cleanly with monochrome/en defaults', () => {
     writeFileSync(
       join(root, 'config.json'),
       JSON.stringify({ version: 2, api: { apiKey: 'sk-old' }, limits: { maxPages: 12, dailyBookLimit: null } }),
       'utf8',
     );
     const loaded = new ConfigStore(root).load();
-    expect(loaded.theme).toBe('classic');
+    expect(loaded.theme).toBe('monochrome');
     expect(loaded.uiLanguage).toBe('en');
     expect(loaded.limits.maxPages).toBe(12);
-    expect(toSafeConfig(loaded).theme).toBe('classic');
+    expect(toSafeConfig(loaded).theme).toBe('monochrome');
     expect(toSafeConfig(loaded).uiLanguage).toBe('en');
   });
 
@@ -143,7 +143,9 @@ describe('creative data models & backwards compatibility', () => {
     expect(reopened.limits.maxPages).toBe(15);
 
     const sanitized = normalizeConfig({ theme: 'neon-unknown', uiLanguage: 'fr' });
-    expect(sanitized.theme).toBe('classic');
+    expect(sanitized.theme).toBe('monochrome');
+    // An already-saved accent theme must survive the new default.
+    expect(normalizeConfig({ theme: 'classic' }).theme).toBe('classic');
     expect(sanitized.uiLanguage).toBe('en');
   });
 
