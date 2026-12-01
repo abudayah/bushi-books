@@ -4,8 +4,6 @@ import {
   ArrowRight,
   Bookmark,
   Download,
-  Maximize,
-  Palette,
 } from 'lucide-react';
 import { DEFAULT_TTS_SPEED, DEFAULT_TTS_VOICE } from '../../shared/catalog';
 import {
@@ -35,14 +33,13 @@ type FlipDir = 'next' | 'prev';
 const FLIP_MS = 680;
 
 export function ReaderScreen({ bookId, onBack }: Props) {
-  const { config, notify, accessState, capabilities, online, requestAi, reportAiError } = useApp();
+  const { config, notify, accessState, capabilities, online, requestAi } = useApp();
   const { t, lang } = useI18n();
   const [book, setBook] = useState<Book | null>(null);
   const [spread, setSpread] = useState(0);
   const [flip, setFlip] = useState<FlipDir | null>(null);
   const [turned, setTurned] = useState(false);
   const [fontScale, setFontScale] = useState(1);
-  const [busy, setBusy] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const readAloud = useReadAloud(book, {
@@ -146,23 +143,6 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [go, rtl, fullscreen, onBack]);
-
-  const regenerate = async (pageIndex: number | null) => {
-    if (!requestAi('regenerateImage')) return;
-    setBusy(true);
-    try {
-      const updated = await api.invoke('library:regenerate', { bookId, pageIndex });
-      setBook(updated);
-      const usedPlaceholder =
-        updated.pages.find((p) => p.index === pageIndex)?.image.source === 'placeholder' ||
-        (pageIndex === null && updated.cover.source === 'placeholder');
-      notify(usedPlaceholder ? t('reader.toastPlaceholderUsed') : t('reader.toastFreshArt'), usedPlaceholder ? 'info' : 'good');
-    } catch (error) {
-      if (!reportAiError('regenerateImage', error)) notify(errorMessage(error), 'bad');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const exportPdf = async () => {
     setExporting(true);
@@ -268,17 +248,6 @@ export function ReaderScreen({ bookId, onBack }: Props) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {spread === 0 ? (
-            <button
-              className="btn btn-ghost px-3 py-1.5 text-sm"
-              title={t('reader.regenCoverTooltip')}
-              aria-label={t('reader.regenCoverTooltip')}
-              disabled={busy}
-              onClick={() => void regenerate(null)}
-            >
-              {busy ? '…' : <Palette className="h-4 w-4" aria-hidden="true" />}
-            </button>
-          ) : null}
           <ReadAloudControls
             status={readAloud.status}
             disabled={readAloudDisabled}
@@ -315,15 +284,6 @@ export function ReaderScreen({ bookId, onBack }: Props) {
             onClick={() => setFontScale((v) => Math.min(1.6, +(v + 0.1).toFixed(2)))}
           >
             A+
-          </button>
-          <button
-            className="btn btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-sm"
-            title={t('reader.fullscreenTooltip')}
-            aria-label={t('reader.fullscreenTooltip')}
-            onClick={() => setFullscreen(true)}
-          >
-            <Maximize className="h-4 w-4" aria-hidden="true" />
-            {t('reader.fullscreen')}
           </button>
           <button
             className="btn btn-gold flex items-center gap-1.5 px-3 py-1.5 text-sm"

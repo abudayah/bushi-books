@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BookOpen } from 'lucide-react';
 import { useI18n } from '../i18n';
 
@@ -27,6 +27,16 @@ export function BookCover({ src, thumbSrc, title, className, onOpen, children }:
     });
   }, [preferred]);
 
+  const handleError = useCallback(() => {
+    if (activeSrc && thumbSrc && activeSrc === thumbSrc && src && src !== thumbSrc) {
+      setActiveSrc(src);
+      setLoaded(false);
+      return;
+    }
+    setActiveSrc(null);
+    setLoaded(true);
+  }, [activeSrc, thumbSrc, src]);
+
   useEffect(() => {
     const img = imgRef.current;
     if (!activeSrc || !img) return;
@@ -36,17 +46,7 @@ export function BookCover({ src, thumbSrc, title, className, onOpen, children }:
       if (img.naturalWidth > 0) setLoaded(true);
       else handleError();
     }
-  });
-
-  const handleError = () => {
-    if (activeSrc && thumbSrc && activeSrc === thumbSrc && src && src !== thumbSrc) {
-      setActiveSrc(src);
-      setLoaded(false);
-      return;
-    }
-    setActiveSrc(null);
-    setLoaded(true);
-  };
+  }, [activeSrc, handleError]);
 
   return (
     <div className={`hardcover group aspect-[3/4] ${className ?? ''}`}>

@@ -190,16 +190,14 @@ describe('settings, reader and developer-mode contract', () => {
       'App.tsx',
       'components/VoiceInput.tsx',
       'components/ReadingPreferencesFields.tsx',
-      'screens/ReaderScreen.tsx',
       'screens/FullScreenReader.tsx',
     ]) {
       expect(read(renderer, file), file).toContain('reportAiError(');
     }
   });
 
-  it('prompts before opening the microphone and before regenerating art', () => {
+  it('prompts before opening the microphone and before explaining a word', () => {
     expect(read(renderer, 'components/VoiceInput.tsx')).toContain("requestAi('transcribeVoice')");
-    expect(read(renderer, 'screens/ReaderScreen.tsx')).toContain("requestAi('regenerateImage')");
     expect(read(renderer, 'screens/FullScreenReader.tsx')).toContain("requestAi('explainWord')");
   });
 });
