@@ -1,5 +1,5 @@
 import { redactText } from './crypto';
-import type { AiProvider, AiTaskType, ModelRoutingConfig } from './types';
+import type { AiProvider, AiTaskType, ModelRoutingConfig, RouteCandidate, RouteSlot } from './types';
 
 export interface ProviderChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -38,8 +38,39 @@ export interface ProviderGenerateResult {
   mimeType?: string;
 }
 
+/** Provider failure carrying enough metadata for the router to decide whether a backup is worth trying. */
+export class ProviderError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+    this.name = 'ProviderError';
+  }
+}
+
+export interface RouteAttemptFailure {
+  candidate: RouteCandidate;
+  error: Error;
+}
+
+/** Every candidate route for a task failed; exposes each attempt for usage logging. */
+export class RouteAttemptsError extends Error {
+  constructor(readonly failures: RouteAttemptFailure[]) {
+    super(failures[failures.length - 1]?.error.message ?? 'All provider routes failed.');
+    this.name = 'RouteAttemptsError';
+  }
+}
+
+/** 0 = network/timeout, 404 = model unavailable, 408/425 transient, 429 rate limited, 5xx upstream. */
+function isRetryableStatus(status: number): boolean {
+  return status === 0 || status === 404 || status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
 export interface ProviderClient {
-  execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig): Promise<ProviderGenerateResult>;
+  /** `candidate` overrides the task's primary route; the router passes it to try backups. */
+  execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig, candidate?: RouteCandidate): Promise<ProviderGenerateResult>;
 }
 
 const ALIBABA_TTS_VOICES = ['Cherry', 'Serena', 'Ethan', 'Chelsie'] as const;
@@ -51,23 +82,98 @@ function sanitizeTtsVoice(voice?: string): string {
   return ALIBABA_TTS_VOICES.find((v) => v.toLowerCase() === normalized) ?? 'Cherry';
 }
 
+const TASK_SLOT: Record<AiTaskType, RouteSlot> = {
+  outline: 'outline',
+  story: 'story',
+  cover: 'cover',
+  page_image: 'pageImage',
+  tts: 'tts',
+  stt: 'stt',
+  skill_compile: 'skillCompile',
+  explain: 'skillCompile',
+  safety: 'outline',
+};
+
+const SLOT_PROVIDER: Record<RouteSlot, keyof ModelRoutingConfig> = {
+  outline: 'outlineProvider',
+  story: 'storyProvider',
+  cover: 'coverProvider',
+  pageImage: 'pageImageProvider',
+  tts: 'ttsProvider',
+  stt: 'sttProvider',
+  skillCompile: 'skillCompileProvider',
+};
+
+const SLOT_MODEL: Record<RouteSlot, keyof ModelRoutingConfig> = {
+  outline: 'outlineModel',
+  story: 'storyModel',
+  cover: 'coverModel',
+  pageImage: 'pageImageModel',
+  tts: 'ttsModel',
+  stt: 'sttModel',
+  skillCompile: 'skillCompileModel',
+};
+
 export function resolveModelForTask(task: AiTaskType, routing: ModelRoutingConfig): string {
-  const map: Record<AiTaskType, string> = {
-    outline: routing.outlineModel,
-    story: routing.storyModel,
-    cover: routing.coverModel,
-    page_image: routing.pageImageModel,
-    tts: routing.ttsModel,
-    stt: routing.sttModel,
-    skill_compile: routing.skillCompileModel,
-    explain: routing.skillCompileModel,
-    safety: routing.outlineModel,
-  };
-  const chosen = map[task];
+  const chosen = routing[SLOT_MODEL[TASK_SLOT[task]]] as string;
   if (!routing.allowedModels.includes(chosen)) {
-    throw new Error(`Model "${chosen}" is not in the server allowlist.`);
+    throw new ProviderError(`Model "${chosen}" is not in the server allowlist.`, 0, false);
   }
   return chosen;
+}
+
+/** The primary (provider, model) pair a task routes to before any backups. */
+export function primaryCandidateForTask(task: AiTaskType, routing: ModelRoutingConfig): RouteCandidate {
+  const slot = TASK_SLOT[task];
+  return {
+    provider: routing[SLOT_PROVIDER[slot]] as AiProvider,
+    model: routing[SLOT_MODEL[slot]] as string,
+  };
+}
+
+/** Ordered, de-duplicated attempt list: the primary route first, then any configured fallbacks. */
+export function candidateChainForTask(task: AiTaskType, routing: ModelRoutingConfig): RouteCandidate[] {
+  const backups = routing.fallbacks?.[TASK_SLOT[task]] ?? [];
+  const seen = new Set<string>();
+  const chain: RouteCandidate[] = [];
+  for (const candidate of [primaryCandidateForTask(task, routing), ...backups]) {
+    if (!candidate || (candidate.provider !== 'alibaba' && candidate.provider !== 'gemini')) continue;
+    if (typeof candidate.model !== 'string' || !candidate.model) continue;
+    const key = `${candidate.provider}:${candidate.model}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    chain.push({ provider: candidate.provider, model: candidate.model });
+  }
+  return chain;
+}
+
+/**
+ * Runs a task against its primary route and, on a retryable failure, walks the configured
+ * backups (including cross-provider). Non-retryable failures (bad input, auth/config errors)
+ * stop immediately; every outcome is surfaced via RouteAttemptsError when all routes fail.
+ */
+export async function executeWithFallback(
+  provider: ProviderClient,
+  request: ProviderGenerateRequest,
+  routing: ModelRoutingConfig,
+  candidates: RouteCandidate[] = candidateChainForTask(request.task, routing),
+): Promise<ProviderGenerateResult> {
+  const allowed = candidates.filter((candidate) => routing.allowedModels.includes(candidate.model));
+  if (allowed.length === 0) {
+    throw new ProviderError(`No allowed model is configured for task "${request.task}".`, 0, false);
+  }
+  const failures: RouteAttemptFailure[] = [];
+  for (const candidate of allowed) {
+    try {
+      return await provider.execute(request, routing, candidate);
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      failures.push({ candidate, error: err });
+      const retryable = error instanceof ProviderError ? error.retryable : true;
+      if (!retryable) break;
+    }
+  }
+  throw new RouteAttemptsError(failures);
 }
 
 function dashscopeRoot(baseUrl: string): string {
@@ -84,18 +190,19 @@ export class GeminiProviderClient implements ProviderClient {
     this.apiKey = apiKey;
   }
 
-  async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig): Promise<ProviderGenerateResult> {
-    if (!this.apiKey) throw new Error('Server Gemini provider key is not configured.');
-    const model = resolveModelForTask(req.task, routing);
-    const provider = providerForTask(req.task, routing);
-    if (provider !== 'gemini') throw new Error(`Task "${req.task}" is configured for ${provider}, not Gemini.`);
+  async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig, candidate?: RouteCandidate): Promise<ProviderGenerateResult> {
+    if (!this.apiKey) throw new ProviderError('Server Gemini provider key is not configured.', 0, true);
+    const route = candidate ?? primaryCandidateForTask(req.task, routing);
+    if (route.provider !== 'gemini') throw new ProviderError(`Task "${req.task}" is configured for ${route.provider}, not Gemini.`, 0, false);
+    const model = route.model;
+    if (!routing.allowedModels.includes(model)) throw new ProviderError(`Model "${model}" is not in the server allowlist.`, 0, false);
 
     if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain' || req.task === 'safety') {
       return this.callChat(model, req, routing.geminiBaseUrl);
     }
     if (req.task === 'tts') return this.callTts(model, req, routing.geminiBaseUrl);
     if (req.task === 'stt') return this.callStt(model, req, routing.geminiBaseUrl);
-    throw new Error(`Gemini does not support AI task: ${req.task}`);
+    throw new ProviderError(`Gemini does not support AI task: ${req.task}`, 0, false);
   }
 
   private async callChat(model: string, req: ProviderGenerateRequest, baseUrl: string): Promise<ProviderGenerateResult> {
@@ -126,7 +233,11 @@ export class GeminiProviderClient implements ProviderClient {
       error?: { message?: string };
     };
     if (!res.ok || data.error?.message) {
-      throw new Error(redactText(data.error?.message || `Gemini chat error (${res.status})`));
+      throw new ProviderError(
+        redactText(data.error?.message || `Gemini chat error (${res.status})`),
+        res.ok ? 0 : res.status,
+        Boolean(data.error?.message) || isRetryableStatus(res.status),
+      );
     }
     const text = (data.candidates?.[0]?.content?.parts ?? [])
       .filter((p) => !p.thought && typeof p.text === 'string')
@@ -159,21 +270,25 @@ export class GeminiProviderClient implements ProviderClient {
       error?: { message?: string };
     };
     if (!res.ok || data.error?.message) {
-      throw new Error(redactText(data.error?.message || `Gemini TTS error (${res.status})`));
+      throw new ProviderError(
+        redactText(data.error?.message || `Gemini TTS error (${res.status})`),
+        res.ok ? 0 : res.status,
+        Boolean(data.error?.message) || isRetryableStatus(res.status),
+      );
     }
     const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data || p.inline_data?.data);
     const inline = part?.inlineData ?? part?.inline_data;
-    if (!inline?.data) throw new Error('Gemini TTS returned no audio.');
+    if (!inline?.data) throw new ProviderError('Gemini TTS returned no audio.', 0, true);
     return { model, inputTokens: 0, outputTokens: 0, cachedTokens: 0, audioBase64: inline.data, mimeType: (inline as { mimeType?: string; mime_type?: string }).mimeType ?? (inline as { mime_type?: string }).mime_type };
   }
 
   private async callStt(model: string, req: ProviderGenerateRequest, baseUrl: string): Promise<ProviderGenerateResult> {
     const audioData = req.audioData ?? '';
     if (!audioData.startsWith('data:audio/') || audioData.length > MAX_AUDIO_DATA_URL_LENGTH) {
-      throw new Error('A supported microphone recording is required.');
+      throw new ProviderError('A supported microphone recording is required.', 0, false);
     }
     const match = /^data:(audio\/(?:webm|ogg|mp4)(?:;codecs=[a-z0-9.-]+)?);base64,([a-z0-9+/]+={0,2})$/i.exec(audioData);
-    if (!match) throw new Error('This microphone recording format is not supported.');
+    if (!match) throw new ProviderError('This microphone recording format is not supported.', 0, false);
     const endpoint = `${baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
     const prompt = req.language === 'ar'
       ? 'Transcribe this child’s spoken story idea accurately in Arabic. Return ONLY the clean spoken transcript as plain text with no labels or commentary.'
@@ -191,7 +306,11 @@ export class GeminiProviderClient implements ProviderClient {
       error?: { message?: string };
     };
     if (!res.ok || data.error?.message) {
-      throw new Error(redactText(data.error?.message || `Gemini STT error (${res.status})`));
+      throw new ProviderError(
+        redactText(data.error?.message || `Gemini STT error (${res.status})`),
+        res.ok ? 0 : res.status,
+        Boolean(data.error?.message) || isRetryableStatus(res.status),
+      );
     }
     const text = (data.candidates?.[0]?.content?.parts ?? [])
       .filter((p) => !p.thought && typeof p.text === 'string')
@@ -200,7 +319,7 @@ export class GeminiProviderClient implements ProviderClient {
       .replace(/^["'“”«»]+|["'“”«»]+$/g, '')
       .trim()
       .slice(0, 400);
-    if (!text) throw new Error('I couldn’t hear any words. Please try again or type your idea.');
+    if (!text) throw new ProviderError('I couldn’t hear any words. Please try again or type your idea.', 0, false);
     return { model, inputTokens: 0, outputTokens: 0, cachedTokens: 0, text };
   }
 }
@@ -226,8 +345,9 @@ export class RoutedProviderClient implements ProviderClient {
     private readonly gemini: ProviderClient,
   ) {}
 
-  async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig): Promise<ProviderGenerateResult> {
-    return (providerForTask(req.task, routing) === 'gemini' ? this.gemini : this.alibaba).execute(req, routing);
+  async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig, candidate?: RouteCandidate): Promise<ProviderGenerateResult> {
+    const route = candidate ?? primaryCandidateForTask(req.task, routing);
+    return (route.provider === 'gemini' ? this.gemini : this.alibaba).execute(req, routing, route);
   }
 }
 
@@ -238,11 +358,15 @@ export class AlibabaProviderClient implements ProviderClient {
     this.apiKey = apiKey;
   }
 
-  async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig): Promise<ProviderGenerateResult> {
+  async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig, candidate?: RouteCandidate): Promise<ProviderGenerateResult> {
     if (!this.apiKey) {
-      throw new Error('Server provider key is not configured.');
+      throw new ProviderError('Server provider key is not configured.', 0, true);
     }
-    const model = resolveModelForTask(req.task, routing);
+    const route = candidate ?? primaryCandidateForTask(req.task, routing);
+    const model = route.model;
+    if (!routing.allowedModels.includes(model)) {
+      throw new ProviderError(`Model "${model}" is not in the server allowlist.`, 0, false);
+    }
 
     if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain' || req.task === 'safety') {
       return this.callChat(model, req, routing.alibabaBaseUrl);
@@ -256,7 +380,7 @@ export class AlibabaProviderClient implements ProviderClient {
     if (req.task === 'stt') {
       return this.callStt(model, req, routing.alibabaBaseUrl);
     }
-    throw new Error(`Unsupported AI task: ${req.task}`);
+    throw new ProviderError(`Unsupported AI task: ${req.task}`, 0, false);
   }
 
   private async callChat(
@@ -294,7 +418,7 @@ export class AlibabaProviderClient implements ProviderClient {
     };
 
     if (!res.ok) {
-      throw new Error(redactText(data.error?.message || `Upstream chat error (${res.status})`));
+      throw new ProviderError(redactText(data.error?.message || `Upstream chat error (${res.status})`), res.status, isRetryableStatus(res.status));
     }
 
     const text = data.choices?.[0]?.message?.content ?? '';
@@ -349,12 +473,12 @@ export class AlibabaProviderClient implements ProviderClient {
     };
 
     if (!res.ok) {
-      throw new Error(redactText(data.message || `Upstream image error (${res.status})`));
+      throw new ProviderError(redactText(data.message || `Upstream image error (${res.status})`), res.status, isRetryableStatus(res.status));
     }
 
     const imageUrl = data.output?.choices?.[0]?.message?.content?.find((c) => c.image)?.image;
     if (!imageUrl) {
-      throw new Error('Upstream image response did not contain an image URL.');
+      throw new ProviderError('Upstream image response did not contain an image URL.', 0, true);
     }
 
     return {
@@ -389,7 +513,7 @@ export class AlibabaProviderClient implements ProviderClient {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(redactText(errText || `Upstream TTS error (${res.status})`));
+      throw new ProviderError(redactText(errText || `Upstream TTS error (${res.status})`), res.status, isRetryableStatus(res.status));
     }
 
     const buf = Buffer.from(await res.arrayBuffer());
@@ -412,7 +536,7 @@ export class AlibabaProviderClient implements ProviderClient {
   ): Promise<ProviderGenerateResult> {
     const audioData = req.audioData ?? '';
     if (!audioData.startsWith('data:audio/') || audioData.length > MAX_AUDIO_DATA_URL_LENGTH) {
-      throw new Error('A supported microphone recording is required.');
+      throw new ProviderError('A supported microphone recording is required.', 0, false);
     }
     const format = audioData.includes('audio/webm') ? 'webm' : audioData.includes('audio/ogg') ? 'ogg' : 'mp4';
     const language = req.language === 'ar' ? 'ar' : 'en';
@@ -446,7 +570,7 @@ export class AlibabaProviderClient implements ProviderClient {
       usage?: { input_tokens?: number; output_tokens?: number };
     };
     if (!res.ok) {
-      throw new Error(redactText(data.message || `Upstream transcription error (${res.status})`));
+      throw new ProviderError(redactText(data.message || `Upstream transcription error (${res.status})`), res.status, isRetryableStatus(res.status));
     }
     const choiceContent = data.output?.choices?.[0]?.message?.content;
     const choiceText = Array.isArray(choiceContent)

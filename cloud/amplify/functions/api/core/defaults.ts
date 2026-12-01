@@ -1,4 +1,4 @@
-import type { AgeBand, AiCapabilities, SafetyPolicy, ServerConfig, VerifiedReferenceEntry } from './types';
+import type { AgeBand, AiCapabilities, RouteCandidate, RouteSlot, SafetyPolicy, ServerConfig, VerifiedReferenceEntry } from './types';
 
 export const DEFAULT_AI_CAPABILITIES: AiCapabilities = {
   canGenerateStories: true,
@@ -52,6 +52,31 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
     }
   }
   routing.allowedModels = [...new Set([...(routing.allowedModels ?? []), ...defaults.routing.allowedModels])];
+  // Prune fallback routes to valid, allowlisted, provider-compatible models so a stale
+  // backup entry can never fail an otherwise-good task at runtime.
+  if (routing.fallbacks) {
+    const slots: RouteSlot[] = ['outline', 'story', 'cover', 'pageImage', 'tts', 'stt', 'skillCompile'];
+    const cleaned: Partial<Record<RouteSlot, RouteCandidate[]>> = {};
+    for (const slot of slots) {
+      const list = routing.fallbacks[slot];
+      if (!Array.isArray(list)) continue;
+      const seen = new Set<string>();
+      const kept: RouteCandidate[] = [];
+      for (const candidate of list) {
+        if (!candidate || (candidate.provider !== 'alibaba' && candidate.provider !== 'gemini')) continue;
+        if (typeof candidate.model !== 'string' || !candidate.model) continue;
+        if (!routing.allowedModels.includes(candidate.model)) continue;
+        const isGeminiModel = candidate.model.toLowerCase().startsWith('gemini-');
+        if (candidate.provider === 'gemini' ? !isGeminiModel : isGeminiModel) continue;
+        const key = `${candidate.provider}:${candidate.model}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        kept.push({ provider: candidate.provider, model: candidate.model });
+      }
+      if (kept.length > 0) cleaned[slot] = kept.slice(0, 3);
+    }
+    routing.fallbacks = cleaned;
+  }
   return {
     ...raw,
     routing,

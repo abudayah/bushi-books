@@ -4,6 +4,15 @@ export type AgeBand = 'toddler' | 'early' | 'middle' | 'older';
 export type BookLanguage = 'ar' | 'en';
 export type AiProvider = 'alibaba' | 'gemini';
 
+/** Configurable route slots; several tasks can share one slot (explain→skillCompile, safety→outline). */
+export type RouteSlot = 'outline' | 'story' | 'cover' | 'pageImage' | 'tts' | 'stt' | 'skillCompile';
+
+/** One concrete provider/model pair the router can attempt for a task. */
+export interface RouteCandidate {
+  provider: AiProvider;
+  model: string;
+}
+
 export type AiTaskType =
   | 'outline'
   | 'story'
@@ -121,6 +130,12 @@ export interface ModelRoutingConfig {
   skillCompileProvider: AiProvider;
   skillCompileModel: string;
   allowedModels: string[];
+  /**
+   * Ordered backup candidates tried after the primary route for a slot fails.
+   * The primary route is still the single `*Provider`/`*Model` pair above; these are
+   * only consulted when that primary call errors in a retryable way.
+   */
+  fallbacks?: Partial<Record<RouteSlot, RouteCandidate[]>>;
 }
 
 /** Server-owned entitlements returned with the versioned config; clients never infer these. */

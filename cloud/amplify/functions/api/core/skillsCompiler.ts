@@ -1,4 +1,4 @@
-import type { ProviderClient } from './provider';
+import { executeWithFallback, type ProviderClient } from './provider';
 import type { AgeBand, BookLanguage, CompiledCustomSkill, ModelRoutingConfig, SkillScope } from './types';
 
 const VALID_SCOPES: SkillScope[] = ['outline', 'story', 'cover'];
@@ -73,7 +73,8 @@ export async function compileCustomSkill(
     throw new Error('Please enter a short description of what you want the story to teach.');
   }
 
-  const result = await provider.execute(
+  const result = await executeWithFallback(
+    provider,
     {
       task: 'skill_compile',
       jsonMode: true,

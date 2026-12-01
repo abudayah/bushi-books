@@ -10,7 +10,14 @@ import {
   utcDateKey,
 } from './core/crypto';
 import { defaultServerConfig } from './core/defaults';
-import { AlibabaProviderClient, GeminiProviderClient, RoutedProviderClient, resolveModelForTask } from './core/provider';
+import {
+  AlibabaProviderClient,
+  GeminiProviderClient,
+  RoutedProviderClient,
+  candidateChainForTask,
+  executeWithFallback,
+  RouteAttemptsError,
+} from './core/provider';
 import type { ProviderClient, ProviderGenerateRequest } from './core/provider';
 import { compileCustomSkill } from './core/skillsCompiler';
 import { DynamoBushiStore } from './core/store';
@@ -89,6 +96,7 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 const DEFAULT_DAILY_SECONDARY_LIMIT = 30;
+const MAX_ROUTE_FALLBACKS = 3;
 const MAX_EVENT_BATCH = 200;
 const MAX_REDEMPTIONS_PER_WINDOW = 30;
 const MAX_DISPLAY_NAME_LENGTH = 60;
@@ -447,11 +455,9 @@ async function handleGenerate(
     return quotaExceeded(isBookTask ? 'books' : 'secondary', await quotaInfo(store, group, now), reserve.used, reserve.limit);
   }
 
-  let model: string;
-  try {
-    model = resolveModelForTask(aiTask, config.routing);
-  } catch (err) {
-    return error(502, 'model_not_allowed', redactText(err instanceof Error ? err.message : 'Model is not allowed.'));
+  const candidates = candidateChainForTask(aiTask, config.routing);
+  if (!candidates.some((candidate) => config.routing.allowedModels.includes(candidate.model))) {
+    return error(502, 'model_not_allowed', `No allowed model is configured for task "${aiTask}".`);
   }
 
   const request: ProviderGenerateRequest = {
@@ -473,7 +479,7 @@ async function handleGenerate(
   const startedAt = Date.now();
   const createdAt = now().toISOString();
   try {
-    const result = await provider.execute(request, config.routing);
+    const result = await executeWithFallback(provider, request, config.routing, candidates);
     const durationMs = Date.now() - startedAt;
     await store.putUsageLog({
       usageId: generateId('use'),
@@ -494,13 +500,16 @@ async function handleGenerate(
   } catch (err) {
     const durationMs = Date.now() - startedAt;
     const message = redactText(err instanceof Error ? err.message : 'Provider request failed.');
+    const failedModel = err instanceof RouteAttemptsError
+      ? (err.failures[err.failures.length - 1]?.candidate.model ?? candidates[0].model)
+      : candidates[0].model;
     await store.putUsageLog({
       usageId: generateId('use'),
       installationId: installation.installationId,
       utcDate,
       task: aiTask,
       ...(isNonEmptyString(bookId) ? { bookId: bookId.trim() } : {}),
-      model,
+      model: failedModel,
       status: 'error',
       durationMs,
       inputTokens: 0,
@@ -576,12 +585,15 @@ async function handleSkillsCompile(
   } catch (err) {
     const durationMs = Date.now() - startedAt;
     const message = redactText(err instanceof Error ? err.message : 'Skill compile failed.');
+    const failedModel = err instanceof RouteAttemptsError
+      ? (err.failures[err.failures.length - 1]?.candidate.model ?? config.routing.skillCompileModel)
+      : config.routing.skillCompileModel;
     await store.putUsageLog({
       usageId: generateId('use'),
       installationId: installation.installationId,
       utcDate,
       task: 'skill_compile',
-      model: config.routing.skillCompileModel,
+      model: failedModel,
       status: 'error',
       durationMs,
       inputTokens: 0,
@@ -1151,6 +1163,34 @@ function validateRouting(value: unknown): string | null {
     }
     if (provider === 'alibaba' && isGeminiModel) {
       return `routing.${modelField} must use an Alibaba model when ${providerField} is alibaba.`;
+    }
+  }
+  if (value.fallbacks !== undefined) {
+    if (!isRecord(value.fallbacks)) return 'routing.fallbacks must be an object.';
+    const slots = ['outline', 'story', 'cover', 'pageImage', 'tts', 'stt', 'skillCompile'];
+    for (const [slot, list] of Object.entries(value.fallbacks)) {
+      if (!slots.includes(slot)) return `Unknown routing.fallbacks slot: ${slot}.`;
+      if (!Array.isArray(list)) return `routing.fallbacks.${slot} must be an array.`;
+      if (list.length > MAX_ROUTE_FALLBACKS) {
+        return `routing.fallbacks.${slot} may contain at most ${MAX_ROUTE_FALLBACKS} backups.`;
+      }
+      for (const candidate of list) {
+        if (!isRecord(candidate)) return `Each routing.fallbacks.${slot} entry must be an object.`;
+        if (candidate.provider !== 'alibaba' && candidate.provider !== 'gemini') {
+          return `routing.fallbacks.${slot}.provider must be alibaba or gemini.`;
+        }
+        if (!isNonEmptyString(candidate.model)) return `routing.fallbacks.${slot}.model must be a non-empty string.`;
+        const isGeminiModel = candidate.model.toLowerCase().startsWith('gemini-');
+        if (candidate.provider === 'gemini' && !isGeminiModel) {
+          return `routing.fallbacks.${slot} with provider gemini must use a Gemini model.`;
+        }
+        if (candidate.provider === 'alibaba' && isGeminiModel) {
+          return `routing.fallbacks.${slot} with provider alibaba must use an Alibaba model.`;
+        }
+        if (!allowed.has(candidate.model)) {
+          return `routing.fallbacks.${slot} model "${candidate.model}" must be included in routing.allowedModels.`;
+        }
+      }
     }
   }
   return null;
