@@ -82,6 +82,15 @@ describe('BookTheme and scene blueprints', () => {
     expect(html).not.toContain('scene-blueprint');
   });
 
+  it('promotes legacy illustrated pages to the Balanced Storybook blueprint', () => {
+    const book = bookWithVisual({ kind: 'ambient', mood: 'quiet' });
+    book.pages[0].image = { file: 'page-1.png', thumbFile: null, prompt: 'legacy art', source: 'ai', model: 'legacy' };
+    delete book.pages[0].visual;
+    const html = buildPdfHtml(book);
+    expect(html).toContain('scene-sheet scene-balanced');
+    expect(html).toContain('legacy art');
+  });
+
   it('renders the six scene blueprint families without changing the page contract', () => {
     const visuals: NonNullable<Book['pages'][number]['visual']>[] = [
       { kind: 'generated-full', prompt: 'hero', aspectRatio: '3:4' },
