@@ -158,6 +158,17 @@ export interface SafetyPolicy {
   maxPages: number;
 }
 
+export interface ModelPricing {
+  inputPerMillionUsd?: number;
+  cachedInputPerMillionUsd?: number;
+  outputPerMillionUsd?: number;
+  thinkingPerMillionUsd?: number;
+  perImageUsd?: number;
+  perRefImageUsd?: number;
+  audioTokensPerMillionUsd?: number;
+  charsPerMillionUsd?: number;
+}
+
 export interface ServerConfig {
   version: number;
   updatedAt: string;
@@ -166,6 +177,7 @@ export interface ServerConfig {
   verifiedReferences: VerifiedReferenceEntry[];
   capabilities: AiCapabilities;
   policy: SafetyPolicy;
+  customPricing?: Record<string, ModelPricing>;
   features: {
     allowCustomSkills: boolean;
     maxActiveCustomSkillsPerBook: number;
@@ -203,20 +215,30 @@ export interface UsageRouteAttempt {
   durationMs: number;
   status?: number;
   errorMessage?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedTokens?: number;
+  estimatedCostUsd?: number;
 }
 
 export interface UsageLogRecord {
   usageId: string;
   installationId: string;
+  activationGroupId?: string;
   utcDate: string;
   task: AiTaskType;
   bookId?: string;
+  provider?: AiProvider;
   model: string;
   status: 'ok' | 'error';
   durationMs: number;
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  imageCount?: number;
+  audioSeconds?: number;
+  charCount?: number;
+  estimatedCostUsd?: number;
   providerRequestId?: string;
   /** Per-provider attempts used to complete or fail this logical generation. */
   routeAttempts?: UsageRouteAttempt[];

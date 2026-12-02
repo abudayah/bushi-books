@@ -9,6 +9,7 @@ import {
   sha256,
   utcDateKey,
 } from './core/crypto';
+import { estimateCallCostUsd, summarizeAnalytics } from './core/cost';
 import { isModelCompatibleForSlot } from './core/modelRegistry';
 import {
   candidateChainForTask,
@@ -480,12 +481,30 @@ async function handleGenerate(
   try {
     const result = await executeWithFallback(provider, request, config.routing, candidates);
     const durationMs = Date.now() - startedAt;
+    const providerUsed =
+      result.routeAttempts?.[result.routeAttempts.length - 1]?.provider ?? candidates[0].provider;
+    const imageCount = aiTask === 'cover' || aiTask === 'page_image' ? 1 : 0;
+    const charCount = aiTask === 'tts' && typeof request.text === 'string' ? request.text.length : 0;
+    const estimatedCostUsd = estimateCallCostUsd(
+      {
+        model: result.model,
+        inputTokens: result.inputTokens,
+        outputTokens: result.outputTokens,
+        cachedTokens: result.cachedTokens,
+        imageCount,
+        charCount,
+        routeAttempts: result.routeAttempts,
+      },
+      config.customPricing,
+    );
     await store.putUsageLog({
       usageId: generateId('use'),
       installationId: installation.installationId,
+      activationGroupId: group.activationGroupId,
       utcDate,
       task: aiTask,
       ...(isNonEmptyString(bookId) ? { bookId: bookId.trim() } : {}),
+      provider: providerUsed,
       model: result.model,
       ...(result.routeAttempts ? { routeAttempts: result.routeAttempts } : {}),
       status: 'ok',
@@ -493,6 +512,9 @@ async function handleGenerate(
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
       cachedTokens: result.cachedTokens,
+      imageCount,
+      charCount,
+      estimatedCostUsd,
       ...(result.providerRequestId ? { providerRequestId: result.providerRequestId } : {}),
       createdAt,
     });
@@ -503,19 +525,32 @@ async function handleGenerate(
     const failedModel = err instanceof RouteAttemptsError
       ? (err.failures[err.failures.length - 1]?.candidate.model ?? candidates[0].model)
       : candidates[0].model;
+    const failedProvider = err instanceof RouteAttemptsError
+      ? (err.failures[err.failures.length - 1]?.candidate.provider ?? candidates[0].provider)
+      : candidates[0].provider;
+    const routeAttempts = err instanceof RouteAttemptsError ? err.attempts : undefined;
+    const estimatedCostUsd = estimateCallCostUsd(
+      { model: failedModel, routeAttempts },
+      config.customPricing,
+    );
     await store.putUsageLog({
       usageId: generateId('use'),
       installationId: installation.installationId,
+      activationGroupId: group.activationGroupId,
       utcDate,
       task: aiTask,
       ...(isNonEmptyString(bookId) ? { bookId: bookId.trim() } : {}),
+      provider: failedProvider,
       model: failedModel,
-      ...(err instanceof RouteAttemptsError ? { routeAttempts: err.attempts } : {}),
+      ...(routeAttempts ? { routeAttempts } : {}),
       status: 'error',
       durationMs,
       inputTokens: 0,
       outputTokens: 0,
       cachedTokens: 0,
+      imageCount: 0,
+      charCount: 0,
+      estimatedCostUsd,
       errorCode: 'provider_error',
       errorMessage: message,
       createdAt,
@@ -574,6 +609,7 @@ async function handleSkillsCompile(
       installationId: installation.installationId,
       utcDate,
       task: 'skill_compile',
+      provider: routeAttempts?.[routeAttempts.length - 1]?.provider ?? config.routing.skillCompileProvider,
       model,
       ...(routeAttempts ? { routeAttempts } : {}),
       status: 'ok',
@@ -581,6 +617,10 @@ async function handleSkillsCompile(
       inputTokens,
       outputTokens,
       cachedTokens: 0,
+      estimatedCostUsd: estimateCallCostUsd(
+        { model, inputTokens, outputTokens, routeAttempts },
+        config.customPricing,
+      ),
       createdAt,
     });
     return json(200, { skillId, compiled, model, quota: await quotaInfo(store, group, now) });
@@ -590,18 +630,22 @@ async function handleSkillsCompile(
     const failedModel = err instanceof RouteAttemptsError
       ? (err.failures[err.failures.length - 1]?.candidate.model ?? config.routing.skillCompileModel)
       : config.routing.skillCompileModel;
+    const routeAttempts = err instanceof RouteAttemptsError ? err.attempts : undefined;
     await store.putUsageLog({
       usageId: generateId('use'),
       installationId: installation.installationId,
+      activationGroupId: group.activationGroupId,
       utcDate,
       task: 'skill_compile',
+      provider: config.routing.skillCompileProvider,
       model: failedModel,
-      ...(err instanceof RouteAttemptsError ? { routeAttempts: err.attempts } : {}),
+      ...(routeAttempts ? { routeAttempts } : {}),
       status: 'error',
       durationMs,
       inputTokens: 0,
       outputTokens: 0,
       cachedTokens: 0,
+      estimatedCostUsd: estimateCallCostUsd({ model: failedModel, routeAttempts }, config.customPricing),
       errorCode: 'provider_error',
       errorMessage: message,
       createdAt,
@@ -799,13 +843,14 @@ function checkAdminAuth(event: ApiEvent, adminEmails?: string[]): ApiResult | nu
 }
 
 async function handleAdminSummary(store: BushiStore, now: () => Date): Promise<ApiResult> {
-  const [installations, codes, storedGroups, usage, skillLogs, events] = await Promise.all([
+  const [installations, codes, storedGroups, usage, skillLogs, events, config] = await Promise.all([
     store.listInstallations(),
     store.listActivationCodes(),
     store.listActivationGroups(),
     store.listUsageLogs(1000),
     store.listTeacherSkillLogs(20),
-    store.listTelemetryEvents(50),
+    store.listTelemetryEvents(1000),
+    store.getServerConfig(),
   ]);
 
   const currentTime = now();
@@ -880,6 +925,8 @@ async function handleAdminSummary(store: BushiStore, now: () => Date): Promise<A
     return Number.isFinite(timestamp) && timestamp >= currentTime.getTime() - 24 * 60 * 60 * 1000 && timestamp <= currentTime.getTime();
   }).length;
 
+  const analytics = summarizeAnalytics(usage, events, currentTime, config.customPricing);
+
   return json(200, {
     overview: {
       todayUtc,
@@ -913,6 +960,7 @@ async function handleAdminSummary(store: BushiStore, now: () => Date): Promise<A
     },
     telemetry: { recentCount: events.length },
     teacherSkillLogs: skillLogs.map(redactSkillLog),
+    ...analytics,
   });
 }
 
@@ -1265,7 +1313,7 @@ function validateFeatures(value: unknown): string | null {
 async function handleAdminConfigPut(event: ApiEvent, store: BushiStore): Promise<ApiResult> {
   const body = parseBody(event);
   if (!body) return error(400, 'invalid_body', 'Request body must be a JSON object.');
-  const knownKeys = ['routing', 'builtinSkills', 'verifiedReferences', 'features', 'capabilities', 'policy'];
+  const knownKeys = ['routing', 'builtinSkills', 'verifiedReferences', 'features', 'capabilities', 'policy', 'customPricing'];
   for (const key of Object.keys(body)) {
     if (!knownKeys.includes(key)) return error(400, 'invalid_field', `Unknown config field: ${key}.`);
   }
@@ -1299,10 +1347,35 @@ async function handleAdminConfigPut(event: ApiEvent, store: BushiStore): Promise
   if (body.policy !== undefined) {
     if (!isRecord(body.policy)) return error(400, 'invalid_config', 'policy must be an object.');
     const maxPages = body.policy.maxPages;
-    if (maxPages !== undefined && (!isNonNegativeInt(maxPages) || maxPages < 1 || maxPages > 25)) {
-      return error(400, 'invalid_config', 'policy.maxPages must be an integer between 1 and 25.');
+    if (typeof maxPages !== 'number' || !Number.isInteger(maxPages) || maxPages < 4 || maxPages > 30) {
+      return error(400, 'invalid_config', 'policy.maxPages must be an integer between 4 and 30.');
     }
-    next.policy = { ...current.policy, ...(body.policy as Partial<ServerConfig['policy']> ) };
+    next.policy = { ...current.policy, maxPages };
+  }
+  if (body.customPricing !== undefined) {
+    if (!isRecord(body.customPricing)) return error(400, 'invalid_config', 'customPricing must be an object.');
+    const pricingFields = [
+      'inputPerMillionUsd',
+      'cachedInputPerMillionUsd',
+      'outputPerMillionUsd',
+      'thinkingPerMillionUsd',
+      'perImageUsd',
+      'perRefImageUsd',
+      'audioTokensPerMillionUsd',
+      'charsPerMillionUsd',
+    ];
+    for (const [modelName, entry] of Object.entries(body.customPricing)) {
+      if (!isRecord(entry)) return error(400, 'invalid_config', `customPricing.${modelName} must be an object.`);
+      for (const [field, val] of Object.entries(entry)) {
+        if (!pricingFields.includes(field)) {
+          return error(400, 'invalid_config', `Unknown customPricing field: ${field}.`);
+        }
+        if (val !== undefined && (typeof val !== 'number' || !Number.isFinite(val) || val < 0)) {
+          return error(400, 'invalid_config', `customPricing.${modelName}.${field} must be a non-negative number.`);
+        }
+      }
+    }
+    next.customPricing = body.customPricing as ServerConfig['customPricing'];
   }
   next.version = current.version + 1;
   const saved = await store.saveServerConfig(next);

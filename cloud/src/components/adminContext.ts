@@ -16,6 +16,7 @@ export type SectionId =
   | 'groups'
   | 'installations'
   | 'routing'
+  | 'analytics'
   | 'skills'
   | 'usage'
   | 'feedback';
@@ -25,6 +26,7 @@ export const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; href: strin
   { id: 'groups', label: 'Activation Groups & Codes', href: '#/groups' },
   { id: 'installations', label: 'Installations', href: '#/installations' },
   { id: 'routing', label: 'AI Routing & Capabilities', href: '#/routing' },
+  { id: 'analytics', label: 'Analytics & Unit Costs', href: '#/analytics' },
   { id: 'skills', label: 'Built-in Skills & References', href: '#/skills' },
   { id: 'usage', label: 'Usage & Telemetry', href: '#/usage' },
   { id: 'feedback', label: 'Feedback', href: '#/feedback' },
