@@ -8,9 +8,9 @@ import {
   redactText,
   sha256,
   utcDateKey,
-} from '../../../src/server/core/crypto';
-import { defaultServerConfig } from '../../../src/server/core/defaults';
-import { isModelCompatibleForSlot } from '../../../src/server/core/modelRegistry';
+} from './core/crypto';
+import { defaultServerConfig } from './core/defaults';
+import { isModelCompatibleForSlot } from './core/modelRegistry';
 import {
   AlibabaProviderClient,
   GeminiProviderClient,
@@ -19,11 +19,10 @@ import {
   executeWithFallback,
   RouteAttemptsError,
   testProviderConnection,
-} from '../../../src/server/core/provider';
-import type { ProviderClient, ProviderGenerateRequest } from '../../../src/server/core/provider';
-import { compileCustomSkill } from '../../../src/server/core/skillsCompiler';
-import { DynamoBushiStore } from './core/store';
-import type { BushiStore } from '../../../src/server/core/store';
+} from './core/provider';
+import type { ProviderClient, ProviderGenerateRequest } from './core/provider';
+import { compileCustomSkill } from './core/skillsCompiler';
+import type { BushiStore } from './core/store';
 import type {
   ActivationCodeRecord,
   ActivationGroupRecord,
@@ -41,7 +40,7 @@ import type {
   TeacherSkillLogRecord,
   UsageLogRecord,
   VerifiedReferenceEntry,
-} from '../../../src/server/core/types';
+} from './core/types';
 
 // HTTP API (payload format 2.0) event/result shape, matching the HttpApi +
 // HttpLambdaIntegration wiring in cloud/amplify/backend.ts. Structurally
@@ -1455,24 +1454,48 @@ export function createHandler(deps: HandlerDeps): (event: ApiEvent) => Promise<A
   };
 }
 
-// --- Default Lambda handler (real DynamoDB store + Alibaba provider) ---
-
-let runtimeHandler: ((event: ApiEvent) => Promise<ApiResult>) | null = null;
-
-function getRuntimeHandler(): (event: ApiEvent) => Promise<ApiResult> {
-  if (!runtimeHandler) {
-    const tableName = process.env.TABLE_NAME ?? 'bushi-books';
-    const alibabaBaseUrl = process.env.ALIBABA_BASE_URL || defaultServerConfig().routing.alibabaBaseUrl;
-    const store = new DynamoBushiStore(tableName, alibabaBaseUrl);
-    const provider = new RoutedProviderClient(
-      new AlibabaProviderClient(() => process.env.ALIBABA_API_KEY ?? ''),
-      new GeminiProviderClient(() => process.env.GEMINI_API_KEY ?? ''),
-    );
-    runtimeHandler = createHandler({ store, provider });
-  }
-  return runtimeHandler;
+export interface WebDispatcherDeps extends HandlerDeps {
+  resolveAdminEmail?: (request: Request) => Promise<string | null>;
 }
 
-export const handler = async (event: ApiEvent): Promise<ApiResult> => getRuntimeHandler()(event);
+export function createWebDispatcher(deps: WebDispatcherDeps): (request: Request) => Promise<Response> {
+  const handler = createHandler(deps);
 
-export default handler;
+  return async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    const method = request.method.toUpperCase();
+    const headers: Record<string, string | undefined> = {};
+    request.headers.forEach((value, key) => {
+      headers[key.toLowerCase()] = value;
+    });
+
+    const body =
+      method === "GET" || method === "HEAD" || method === "OPTIONS"
+        ? null
+        : await request.text();
+
+    let adminEmail: string | null = null;
+    if ((url.pathname === "/admin" || url.pathname.startsWith("/admin/")) && deps.resolveAdminEmail) {
+      adminEmail = await deps.resolveAdminEmail(request);
+    }
+
+    const event: ApiEvent = {
+      rawPath: url.pathname,
+      headers,
+      body,
+      requestContext: {
+        http: { method },
+        ...(adminEmail ? { authorizer: { jwt: { claims: { email: adminEmail } } } } : {}),
+      },
+    };
+
+    const result = await handler(event);
+    const responseBody =
+      result.statusCode === 204 || result.statusCode === 304 ? null : (result.body ?? "");
+
+    return new Response(responseBody, {
+      status: result.statusCode,
+      headers: result.headers,
+    });
+  };
+}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { InMemoryBushiStore } from '../src/server/core/store';
 import { defaultServerConfig, normalizeServerConfig } from '../src/server/core/defaults';
 import type { ModelRoutingConfig, RouteCandidate, ServerConfig } from '../src/server/core/types';
-import { createHandler, type ApiEvent, type ApiResult } from '../amplify/functions/api/handler';
+import { createHandler, type ApiEvent, type ApiResult } from '../src/server/httpDispatcher';
 import {
   GeminiProviderClient,
   ProviderError,

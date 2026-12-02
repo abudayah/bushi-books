@@ -1,9 +1,11 @@
-import { NextResponse } from 'next/server';
+import { handleApiRequest } from '../../server/runtime';
 
-export async function GET() {
-  return NextResponse.json({
-    ok: true,
-    service: 'bushi-books-cloud',
-    runtime: 'amplify-gen3',
-  });
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  return handleApiRequest(request);
+}
+
+export async function OPTIONS(request: Request) {
+  return handleApiRequest(request);
 }

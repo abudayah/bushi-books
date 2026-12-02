@@ -6,7 +6,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 ## Progress Summary
 
-**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `2 / 13` Done
+**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `3 / 13` Done
 
 ### Done (Baseline Foundation — `v1.0.21`)
 - **Desktop App (Electron + React):** Local-first bookshelf, story wizard, reader & full-screen reader, PDF export, local child profiles, EN/AR translations & RTL support, and cross-platform packaging (macOS, Windows, ChromeOS).
@@ -17,7 +17,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 | Track | Scope | Tasks | Status |
 | :--- | :--- | :---: | :---: |
-| **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `In Progress` (`A1`–`A2` Done; next: `A3`) |
+| **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `In Progress` (`A1`–`A3` Done; next: `A4`) |
 | **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `Planned` |
 | **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `Planned` |
 | **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A12`–`A13` | `Planned` |
@@ -110,14 +110,14 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
   - Targeted: `npm --prefix cloud test -- tests/activation-groups.test.ts tests/postgres-store.test.ts`
   - Gate: `npm --prefix cloud test`
 
-### [ ] A3 — Unified Server API Routes, Better Auth Protection & Gen 2 Cutover (`Tier: Strong`)
+### [x] A3 — Unified Server API Routes, Better Auth Protection & Gen 2 Cutover (`Tier: Strong`)
 - **Files:** `cloud/src/server/` (API route handlers + Better Auth config), `cloud/amplify/` (delete after cutover), `cloud/package.json`, `cloud/tests/*.test.ts`
 - **Implementation Details:**
-  - [ ] Extract framework-agnostic HTTP route dispatch from `cloud/amplify/functions/api/handler.ts` into `cloud/src/server/httpDispatcher.ts` (accepting standard Web `Request` → `Response`) so all 6 existing `cloud/tests/*.test.ts` files test the exact production handler directly without API Gateway event shims.
-  - [ ] Mount all client routes (`/health`, `/activate`, `/config`, `/generate`, `/skills/compile`, `/events`, `/feedback`) and `/admin/*` routes inside the Gen 3 SSR app.
-  - [ ] Configure **Better Auth** for the Admin session and `/admin/*` routes, enforcing `ADMIN_EMAIL_ALLOWLIST` (comma-separated owner emails; reject any authenticated user not on the allowlist with `403`).
-  - [ ] Read AI provider keys strictly from server `process.env` (`ALIBABA_API_KEY`, `GEMINI_API_KEY`, etc. — zero client exposure).
-  - [ ] Delete legacy Gen 2 `cloud/amplify/` folder and strip `@aws-amplify/backend*`, `aws-amplify`, `aws-cdk-lib`, `constructs`, and `@aws-sdk/*-dynamodb` from `cloud/package.json`.
+  - [x] Extract framework-agnostic HTTP route dispatch from `cloud/amplify/functions/api/handler.ts` into `cloud/src/server/httpDispatcher.ts` (accepting standard Web `Request` → `Response`) so all 6 existing `cloud/tests/*.test.ts` files test the exact production handler directly without API Gateway event shims.
+  - [x] Mount all client routes (`/health`, `/activate`, `/config`, `/generate`, `/skills/compile`, `/events`, `/feedback`) and `/admin/*` routes inside the Gen 3 SSR app.
+  - [x] Configure **Better Auth** for the Admin session and `/admin/*` routes, enforcing `ADMIN_EMAIL_ALLOWLIST` (comma-separated owner emails; reject any authenticated user not on the allowlist with `403`).
+  - [x] Read AI provider keys strictly from server `process.env` (`ALIBABA_API_KEY`, `GEMINI_API_KEY`, etc. — zero client exposure).
+  - [x] Delete legacy Gen 2 `cloud/amplify/` folder and strip `@aws-amplify/backend*`, `aws-amplify`, `aws-cdk-lib`, `constructs`, and `@aws-sdk/*-dynamodb` from `cloud/package.json`.
 - **Validation:**
   - Targeted: `npm --prefix cloud test -- tests/api.test.ts tests/capability-enforcement.test.ts`
   - Gate: `npm --prefix cloud test && npm test` (verify Electron `tests/cloud.test.ts` passes).

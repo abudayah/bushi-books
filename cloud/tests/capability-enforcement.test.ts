@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { InMemoryBushiStore } from '../src/server/core/store';
 import type { ServerConfig } from '../src/server/core/types';
-import { createHandler, type ApiEvent, type ApiResult } from '../amplify/functions/api/handler';
+import { createHandler, type ApiEvent, type ApiResult } from '../src/server/httpDispatcher';
 import type { ProviderClient, ProviderGenerateRequest, ProviderGenerateResult } from '../src/server/core/provider';
 
 const ADMIN_CLAIMS = { email: 'owner@example.com', sub: 'cognito-sub-1' };
