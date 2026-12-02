@@ -60,6 +60,8 @@ export interface CloudGenerateRequest {
   voice?: string;
   audioData?: string;
   language?: string;
+  /** Optional allowlisted provider/model candidate selected by the local bake-off harness. */
+  candidate?: { provider: string; model: string };
   /** Marks an image retry so the server can apply the regeneration entitlement. */
   regenerate?: boolean;
 }

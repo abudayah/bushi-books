@@ -82,6 +82,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   const [ratingTags, setRatingTags] = useState<FeedbackTag[]>([]);
   const [ratingNote, setRatingNote] = useState('');
   const [ratingBusy, setRatingBusy] = useState(false);
+  const latestProgressBookRef = useRef<Book | null>(null);
 
   const bookmarkKey = `bushi-books:bookmark:${bookId}`;
   const [bookmarkedSpread, setBookmarkedSpread] = useState<number | null>(() => {
@@ -108,7 +109,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
         onBack();
         return;
       }
-      setBook(loaded);
+      setBook(latestProgressBookRef.current ?? loaded);
     } catch (error) {
       notify(errorMessage(error), 'bad');
     }
@@ -117,6 +118,16 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    latestProgressBookRef.current = null;
+    return api.onProgress((progress) => {
+      const updatedBook = progress.book;
+      if (progress.bookId !== bookId || !updatedBook) return;
+      latestProgressBookRef.current = updatedBook;
+      setBook((current) => (current?.id === bookId ? updatedBook : current));
+    });
+  }, [bookId]);
 
   useEffect(() => {
     try {
@@ -131,6 +142,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     timers.current.forEach((id) => window.clearTimeout(id));
     timers.current = [];
     setBook(null);
+    latestProgressBookRef.current = null;
     setSpread(0);
     setFlip(null);
     setTurned(false);

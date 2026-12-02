@@ -110,6 +110,12 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, 
           </>
         ) : (
           <>
+            {progress.firstSpreadReady && book ? (
+              <button className="btn btn-gold flex items-center gap-2" onClick={() => onOpen(book.id)}>
+                <BookOpen className="h-4 w-4" aria-hidden="true" />
+                {t('progress.startReadingNow')}
+              </button>
+            ) : null}
             <button className="btn btn-ghost flex items-center gap-2" onClick={onBack}>
               <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
               {t('progress.backToShelf')}

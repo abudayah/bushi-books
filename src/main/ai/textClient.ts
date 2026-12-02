@@ -15,7 +15,7 @@ import {
 import { extractJson, HttpError, httpJson } from './http';
 
 /** Structural slice of CloudClient so the AI clients stay injectable in tests. */
-export type CloudGenerateBridge = Pick<CloudClient, 'isActivated' | 'generate'>;
+export type CloudGenerateBridge = Pick<CloudClient, 'isActivated' | 'generate'> & Partial<Pick<CloudClient, 'enqueueEvent'>>;
 
 export function isCloudTerminalError(error: unknown): error is CloudQuotaError | CloudRevokedError {
   return error instanceof CloudQuotaError || error instanceof CloudRevokedError;

@@ -17,6 +17,7 @@
     "lint": "oxlint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "bakeoff": "node scripts/bakeoff.mjs",
     "icons": "node scripts/make-icons.mjs",
     "package:mac": "npm run build && electron-builder --mac",
     "package:win": "npm run build && electron-builder --win nsis",

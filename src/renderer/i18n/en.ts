@@ -312,6 +312,7 @@ export const en = {
   'progress.retryHint':
     'Your idea, characters and story plan are saved. Retry picks up from the outline that was already written.',
   'progress.readBook': 'Read my book',
+  'progress.startReadingNow': 'Start Reading Now',
   'progress.stopKeep': 'Stop (keep what’s made)',
   'progress.debugOutput': 'Debug Output',
   'progress.copyLog': 'Copy log',
