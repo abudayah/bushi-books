@@ -1653,13 +1653,13 @@ export function createHandler(deps: HandlerDeps): (event: ApiEvent) => Promise<A
         return method === 'GET' ? json(200, { status: 'ok', time: now().toISOString() }) : error(405, 'method_not_allowed', 'Use GET /health.');
       }
       if (path === '/activate') {
-        return method === 'POST' ? handleActivate(event, store, defaultBookLimit, now) : error(405, 'method_not_allowed', 'Use POST /activate.');
+        return method === 'POST' ? await handleActivate(event, store, defaultBookLimit, now) : error(405, 'method_not_allowed', 'Use POST /activate.');
       }
 
       if (path === '/admin' || path.startsWith('/admin/')) {
         const adminDenied = checkAdminAuth(event, adminEmails);
         if (adminDenied) return adminDenied;
-        return dispatchAdmin(event, method, path, store, defaultBookLimit, now);
+        return await dispatchAdmin(event, method, path, store, defaultBookLimit, now);
       }
 
       const authed = await authenticate(event, store, now);
@@ -1667,19 +1667,19 @@ export function createHandler(deps: HandlerDeps): (event: ApiEvent) => Promise<A
       const { installation, group } = authed;
 
       if (path === '/config') {
-        return method === 'GET' ? handleConfig(event, store, installation, group, now) : error(405, 'method_not_allowed', 'Use GET /config.');
+        return method === 'GET' ? await handleConfig(event, store, installation, group, now) : error(405, 'method_not_allowed', 'Use GET /config.');
       }
       if (path === '/generate') {
-        return method === 'POST' ? handleGenerate(event, store, provider, installation, group, now) : error(405, 'method_not_allowed', 'Use POST /generate.');
+        return method === 'POST' ? await handleGenerate(event, store, provider, installation, group, now) : error(405, 'method_not_allowed', 'Use POST /generate.');
       }
       if (path === '/skills/compile') {
-        return method === 'POST' ? handleSkillsCompile(event, store, provider, installation, group, now) : error(405, 'method_not_allowed', 'Use POST /skills/compile.');
+        return method === 'POST' ? await handleSkillsCompile(event, store, provider, installation, group, now) : error(405, 'method_not_allowed', 'Use POST /skills/compile.');
       }
       if (path === '/events') {
-        return method === 'POST' ? handleEvents(event, store, installation, group, now) : error(405, 'method_not_allowed', 'Use POST /events.');
+        return method === 'POST' ? await handleEvents(event, store, installation, group, now) : error(405, 'method_not_allowed', 'Use POST /events.');
       }
       if (path === '/feedback') {
-        return method === 'POST' ? handleFeedback(event, store, installation, now) : error(405, 'method_not_allowed', 'Use POST /feedback.');
+        return method === 'POST' ? await handleFeedback(event, store, installation, now) : error(405, 'method_not_allowed', 'Use POST /feedback.');
       }
       return error(404, 'not_found', 'Unknown route.');
     } catch (err) {
