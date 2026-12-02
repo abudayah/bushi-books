@@ -663,6 +663,11 @@ export const en = {
   'feedback.success': 'Thanks! Your feedback was sent.',
   'feedback.close': 'Close feedback',
 
+  // Renderer crash screen
+  'errorBoundary.title': 'Bushi hit a bump',
+  'errorBoundary.body': 'Something went wrong while showing the bookshelf. Reloading usually fixes it.',
+  'errorBoundary.reload': 'Reload bookshelf',
+
 } as const;
 
 export type TranslationKey = keyof typeof en;
