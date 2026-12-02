@@ -406,6 +406,35 @@ export interface Panel {
   sfx?: string;
 }
 
+export type AgeTier = '1-4' | '5-8' | '9+';
+export type BookThemePresetId =
+  | 'sunlit-meadow'
+  | 'midnight-lantern'
+  | 'pop-art'
+  | 'paper-and-ink'
+  | 'oceanic';
+
+export interface BookThemeConfig {
+  presetId: BookThemePresetId;
+  ageTier: AgeTier;
+  artStylePrompt: string;
+}
+
+export type SceneVisual =
+  | { kind: 'generated-full'; prompt: string; aspectRatio?: ImageAspect }
+  | { kind: 'generated-spot'; prompt: string }
+  | { kind: 'reuse-scene'; sourcePageIndex: number; focus: 'left' | 'center' | 'right' | 'zoom-in' }
+  | {
+      kind: 'typographic';
+      emphasis: 'sound-effect' | 'whisper' | 'pull-quote' | 'chapter-break';
+      highlightText?: string;
+    }
+  | {
+      kind: 'ambient';
+      mood: 'quiet' | 'dramatic' | 'warm';
+      motif?: 'stars' | 'leaves' | 'waves' | 'clouds' | 'dots';
+    };
+
 export interface BookPage {
   index: number;
   title: string;
@@ -413,6 +442,8 @@ export interface BookPage {
   panels: Panel[];
   image: BookImage;
   layout?: PageLayout;
+  visual?: SceneVisual;
+  visualIntensity?: 'quiet' | 'normal' | 'dramatic';
 }
 
 export type BookStatus = 'generating' | 'complete' | 'cancelled' | 'failed';
@@ -547,6 +578,8 @@ export interface Book {
   pages: BookPage[];
   modelsUsed: Partial<Record<RouteTask, string>>;
   warnings: string[];
+  /** Optional visual theme configuration for the polymorphic scene engine. */
+  bookTheme?: BookThemeConfig;
   /** Optional creative builder configuration (preserved for backwards compatibility with older books). */
   characters?: StoryCharacter[];
   setting?: StorySetting;
