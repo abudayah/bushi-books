@@ -111,7 +111,11 @@ export function resolveBookTheme(
 }
 
 export function bookThemeStyle(theme: BookThemeDefinition): Record<string, string> {
-  return { ...theme.cssVars };
+  return {
+    ...theme.cssVars,
+    '--book-font': theme.fontStack,
+    '--book-font-arabic': theme.arabicFontStack,
+  };
 }
 
 export function themeMotifSvg(
