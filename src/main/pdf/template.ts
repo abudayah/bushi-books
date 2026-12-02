@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assetUrl } from '../../shared/ipc';
 import { chapterNumberForPage, defaultPageLayout, formatLabel, formatPageCount } from '../../shared/limits';
-import { genreLabel, type Book, type BookPage } from '../../shared/types';
+import { genreLabel, type Book, type BookPage, type SceneVisual } from '../../shared/types';
+import { resolveBookTheme, themeMotifSvg } from '../../shared/bookThemes';
 import { escapeXml } from '../ai/placeholder';
 
 const BUNDLED_FONTS = [
@@ -105,7 +106,7 @@ function pageBody(page: BookPage, rtl: boolean, dropCap: boolean): string {
   return renderProse(page, dropCap, rtl);
 }
 
-function renderStorySheet(
+function renderLegacyStorySheet(
   book: Book,
   page: BookPage,
   rtl: boolean,
@@ -192,6 +193,88 @@ function renderStorySheet(
     </div>
     ${footerHtml}
   </section>`;
+}
+
+
+function sceneSource(book: Book, page: BookPage, visual: SceneVisual): BookPage['image'] | null {
+  if (visual.kind !== 'reuse-scene') return page.image;
+  const source = book.pages[visual.sourcePageIndex] ?? book.pages[visual.sourcePageIndex - 1];
+  return source?.image.file ? source.image : null;
+}
+
+function renderSceneSheet(
+  book: Book,
+  page: BookPage,
+  visual: SceneVisual,
+  rtl: boolean,
+  resolveImageSrc?: (book: Book, file: string) => string,
+): string {
+  const theme = resolveBookTheme(book.bookTheme, book.age);
+  const dir = rtl ? 'rtl' : 'ltr';
+  const image = sceneSource(book, page, visual);
+  const imageSrc = image?.file
+    ? resolveImageSrc ? resolveImageSrc(book, image.file) : assetUrl(book.id, image.file)
+    : null;
+  const title = page.title ? `<h3><bdi>${escapeXml(page.title)}</bdi></h3>` : '';
+  const prose = pageBody(page, rtl, visual.kind === 'generated-full');
+  const motif = themeMotifSvg(theme, 'small');
+  const style = Object.entries(theme.cssVars).map(([key, value]) => `${key}:${value}`).join(';');
+  const root = (className: string, body: string) =>
+    `<section class="sheet scene-sheet ${className} ${theme.textureClass}" dir="${dir}" style="${style}">${body}</section>`;
+
+  if (visual.kind === 'generated-full' && page.visualIntensity === 'dramatic') {
+    return root('scene-full-bleed', `
+      ${imageSrc ? `<img class="scene-full-bleed-art" src="${escapeXml(imageSrc)}" alt="${escapeXml(visual.prompt || page.title)}"/>` : '<div class="scene-missing">Illustration coming soon</div>'}
+      <div class="scene-full-bleed-overlay">
+        <div class="scene-scrim"></div>
+        <div class="scene-scene-copy">${title}${prose}</div>
+      </div>`);
+  }
+
+  if (visual.kind === 'generated-full') {
+    return root('scene-balanced', `
+      <div class="scene-balanced-grid">
+        <div class="scene-art">${imageSrc ? `<img src="${escapeXml(imageSrc)}" alt="${escapeXml(visual.prompt || page.title)}"/>` : '<div class="scene-missing">Illustration coming soon</div>'}</div>
+        <div class="scene-scene-copy">${title}${prose}</div>
+      </div>`);
+  }
+
+  if (visual.kind === 'generated-spot') {
+    return root('scene-editorial', `
+      <div class="scene-scene-copy">${title}${prose}</div>
+      <div class="scene-spot-art">${imageSrc ? `<img src="${escapeXml(imageSrc)}" alt="${escapeXml(visual.prompt || page.title)}"/>` : '<div class="scene-missing">Illustration coming soon</div>'}</div>`);
+  }
+
+  if (visual.kind === 'reuse-scene' && imageSrc) {
+    const objectPosition =
+      visual.focus === 'left' ? '18% center' :
+      visual.focus === 'right' ? '82% center' : '50% center';
+    const scale = visual.focus === 'zoom-in' ? '1.18' : '1';
+    return root('scene-camera-pan', `
+      <div class="scene-pan-art"><img src="${escapeXml(imageSrc)}" alt="${escapeXml(page.title || `Page ${page.index}`)}" style="object-position:${objectPosition};transform:scale(${scale})"/></div>
+      <div class="scene-scene-copy scene-dialogue-copy">${title}${prose}</div>`);
+  }
+
+  if (visual.kind === 'typographic') {
+    return root(`scene-typographic${page.visualIntensity === 'dramatic' ? ' scene-typographic-dramatic' : ''}`, `
+      ${motif}
+      <div class="scene-typographic-copy">${title}${visual.highlightText ? `<div class="scene-highlight"><bdi>${escapeXml(visual.highlightText)}</bdi></div>` : ''}${prose}</div>`);
+  }
+
+  return root(`scene-ambient scene-ambient-${visual.mood}`, `
+    ${motif}
+    <div class="scene-ambient-copy">${title}${prose}</div>`);
+}
+
+function renderStorySheet(
+  book: Book,
+  page: BookPage,
+  rtl: boolean,
+  resolveImageSrc?: (book: Book, file: string) => string,
+): string {
+  return page.visual
+    ? renderSceneSheet(book, page, page.visual, rtl, resolveImageSrc)
+    : renderLegacyStorySheet(book, page, rtl, resolveImageSrc);
 }
 
 export function buildPdfHtml(
