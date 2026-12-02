@@ -313,8 +313,10 @@ export function BookSheet({ book, sheet, fontScale }: Props) {
   const pendingLabel = t('reader.illustrationPending');
   const scaleStyle = { '--page-scale': fontScale } as CSSProperties;
 
-  if (page.visual) {
-    return <div className={`sheet-host reading-page ${paperClass}`}><SceneBlueprint book={book} page={page} fontScale={fontScale} pendingLabel={pendingLabel} /></div>;
+  if (page.visual || page.image.file) {
+    const visual = page.visual ?? { kind: 'generated-full' as const, prompt: page.image.prompt, aspectRatio: page.image.aspect };
+    const scenePage = page.visual ? page : { ...page, visual, visualIntensity: page.visualIntensity ?? 'normal' as const };
+    return <div className={`sheet-host reading-page ${paperClass}`}><SceneBlueprint book={book} page={scenePage} fontScale={fontScale} pendingLabel={pendingLabel} /></div>;
   }
   const footer = (
     <div className={`reading-footer text-ink-muted`} dir={rtl ? 'rtl' : 'ltr'}>
