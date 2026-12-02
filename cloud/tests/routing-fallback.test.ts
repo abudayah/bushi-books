@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { InMemoryBushiStore } from '../amplify/functions/api/core/store';
-import { defaultServerConfig, normalizeServerConfig } from '../amplify/functions/api/core/defaults';
-import type { ModelRoutingConfig, RouteCandidate, ServerConfig } from '../amplify/functions/api/core/types';
+import { InMemoryBushiStore } from '../src/server/core/store';
+import { defaultServerConfig, normalizeServerConfig } from '../src/server/core/defaults';
+import type { ModelRoutingConfig, RouteCandidate, ServerConfig } from '../src/server/core/types';
 import { createHandler, type ApiEvent, type ApiResult } from '../amplify/functions/api/handler';
 import {
   GeminiProviderClient,
@@ -10,7 +10,7 @@ import {
   type ProviderClient,
   type ProviderGenerateRequest,
   type ProviderGenerateResult,
-} from '../amplify/functions/api/core/provider';
+} from '../src/server/core/provider';
 
 const ADMIN_CLAIMS = { email: 'owner@example.com', sub: 'cognito-sub-1' };
 const NOW = new Date('2026-11-30T10:00:00.000Z');

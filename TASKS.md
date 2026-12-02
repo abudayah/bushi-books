@@ -6,7 +6,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 ## Progress Summary
 
-**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `0 / 13` Done
+**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `1 / 13` Done
 
 ### Done (Baseline Foundation — `v1.0.21`)
 - **Desktop App (Electron + React):** Local-first bookshelf, story wizard, reader & full-screen reader, PDF export, local child profiles, EN/AR translations & RTL support, and cross-platform packaging (macOS, Windows, ChromeOS).
@@ -17,7 +17,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 | Track | Scope | Tasks | Status |
 | :--- | :--- | :---: | :---: |
-| **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `Up Next` (start with `A1`) |
+| **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `In Progress` (`A1` Done; next: `A2`) |
 | **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `Planned` |
 | **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `Planned` |
 | **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A12`–`A13` | `Planned` |
@@ -82,12 +82,12 @@ image: { file: null, thumbFile: null, prompt: '', source: 'none', model: null }
 
 Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind SPA) to **AWS Amplify Gen 3** (serverless scale-to-zero PostgreSQL, Better Auth, unified full-stack SSR/API hosting) with an **AWS Cloudscape + `react-hook-form-cloudscape` + `zod`** Admin console.
 
-### [ ] A1 — Amplify Gen 3 Pre-Flight, Scaffold & Agent Skill Setup (`Tier: Strong`)
+### [x] A1 — Amplify Gen 3 Pre-Flight, Scaffold & Agent Skill Setup (`Tier: Strong`)
 - **Files:** `cloud/package.json`, `amplify.yml`, `cloud/amplify.yml`, `.gitignore`, `cloud/src/`
 - **Implementation Details:**
-  - [ ] Verify Amplify Gen 3 CLI (`aws amplifygen3`) regional availability (select closest supported European region, e.g., `eu-central-1` Frankfurt if available, otherwise `eu-west-1` Ireland) and document the server-route execution timeout ceiling (Gen 2 API Gateway had a hard 30s limit).
-  - [ ] Relocate the pure-TypeScript backend core (`crypto.ts`, `defaults.ts`, `modelRegistry.ts`, `provider.ts`, `skillsCompiler.ts`, `types.ts`, and `InMemoryBushiStore` from `store.ts`) from `cloud/amplify/functions/api/core/` into `cloud/src/server/core/` and update imports in `cloud/tests/*.test.ts` so existing tests continue running during migration.
-  - [ ] Scaffold the unified Gen 3 full-stack app in `cloud/` (Next.js App Router or Astro SSR) with local dev configuration (`aws amplifygen3 local init --type fullstack`) and update `.gitignore` for any Gen 3 local state/env files.
+  - [x] Verify Amplify Gen 3 CLI (`aws amplifygen3`) regional availability (selected `eu-west-1` Ireland from the 9 launch regions since `eu-central-1` Frankfurt is not yet supported) and document the server-route execution timeout ceiling (Gen 3 server functions: **60s**, Next.js middleware: **10s**, vs. Gen 2 API Gateway's 30s).
+  - [x] Relocate the pure-TypeScript backend core (`crypto.ts`, `defaults.ts`, `modelRegistry.ts`, `provider.ts`, `skillsCompiler.ts`, `types.ts`, and `InMemoryBushiStore` from `store.ts`) from `cloud/amplify/functions/api/core/` into `cloud/src/server/core/` and update imports in `cloud/tests/*.test.ts` so existing tests continue running during migration.
+  - [x] Scaffold the unified Gen 3 full-stack app in `cloud/` (Next.js 16.4.6 App Router) with local dev configuration (`aws amplifygen3 local init --type fullstack --app bushi-books-cloud`) and update `.gitignore` for any Gen 3 local state/env files.
 - **Validation:**
   - Targeted: `npm --prefix cloud test -- tests/provider-routing.test.ts`
   - Gate: `npm --prefix cloud run deploy:check && npm --prefix cloud test`

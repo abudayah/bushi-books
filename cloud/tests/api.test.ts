@@ -3,9 +3,9 @@ import {
   DEFAULT_VERIFIED_REFERENCES,
   defaultServerConfig,
   matchVerifiedReferences,
-} from '../amplify/functions/api/core/defaults';
-import type { ProviderClient, ProviderGenerateRequest, ProviderGenerateResult } from '../amplify/functions/api/core/provider';
-import { InMemoryBushiStore } from '../amplify/functions/api/core/store';
+} from '../src/server/core/defaults';
+import type { ProviderClient, ProviderGenerateRequest, ProviderGenerateResult } from '../src/server/core/provider';
+import { InMemoryBushiStore } from '../src/server/core/store';
 import { createHandler } from '../amplify/functions/api/handler';
 import type { ApiEvent, ApiResult } from '../amplify/functions/api/handler';
 

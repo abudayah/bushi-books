@@ -8,9 +8,9 @@ import {
   redactText,
   sha256,
   utcDateKey,
-} from './core/crypto';
-import { defaultServerConfig } from './core/defaults';
-import { isModelCompatibleForSlot } from './core/modelRegistry';
+} from '../../../src/server/core/crypto';
+import { defaultServerConfig } from '../../../src/server/core/defaults';
+import { isModelCompatibleForSlot } from '../../../src/server/core/modelRegistry';
 import {
   AlibabaProviderClient,
   GeminiProviderClient,
@@ -19,11 +19,11 @@ import {
   executeWithFallback,
   RouteAttemptsError,
   testProviderConnection,
-} from './core/provider';
-import type { ProviderClient, ProviderGenerateRequest } from './core/provider';
-import { compileCustomSkill } from './core/skillsCompiler';
+} from '../../../src/server/core/provider';
+import type { ProviderClient, ProviderGenerateRequest } from '../../../src/server/core/provider';
+import { compileCustomSkill } from '../../../src/server/core/skillsCompiler';
 import { DynamoBushiStore } from './core/store';
-import type { BushiStore } from './core/store';
+import type { BushiStore } from '../../../src/server/core/store';
 import type {
   ActivationCodeRecord,
   ActivationGroupRecord,
@@ -41,7 +41,7 @@ import type {
   TeacherSkillLogRecord,
   UsageLogRecord,
   VerifiedReferenceEntry,
-} from './core/types';
+} from '../../../src/server/core/types';
 
 // HTTP API (payload format 2.0) event/result shape, matching the HttpApi +
 // HttpLambdaIntegration wiring in cloud/amplify/backend.ts. Structurally
