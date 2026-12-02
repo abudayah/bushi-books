@@ -29,12 +29,19 @@ function routingInput(overrides: Partial<AiRoutingFormInput['routing']> = {}): A
   return {
     routing: {
       ...routing,
+      bedrockRegion: routing.bedrockRegion ?? 'eu-central-1',
+      bflBaseUrl: routing.bflBaseUrl ?? 'https://api.bfl.ai',
+      recraftBaseUrl: routing.recraftBaseUrl ?? 'https://external.api.recraft.ai',
+      inworldBaseUrl: routing.inworldBaseUrl ?? 'https://api.inworld.ai',
+      pageSpotImageProvider: routing.pageSpotImageProvider ?? routing.pageImageProvider,
+      pageSpotImageModel: routing.pageSpotImageModel ?? routing.pageImageModel,
       geminiThinkingBudget: String(routing.geminiThinkingBudget ?? 0),
       fallbacks: {
         outline: [],
         story: [],
         cover: [],
         pageImage: [],
+        pageSpotImage: [],
         tts: [],
         stt: [],
         skillCompile: [],
