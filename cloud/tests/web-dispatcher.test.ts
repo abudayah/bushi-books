@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { InMemoryBushiStore } from '../src/server/core/store';
 import type { ProviderClient, ProviderGenerateResult } from '../src/server/core/provider';
 import { createWebDispatcher } from '../src/server/httpDispatcher';
@@ -90,5 +90,49 @@ describe('createWebDispatcher', () => {
     expect(configRes.status).toBe(200);
     const configBody = (await configRes.json()) as { config: { version: number } };
     expect(configBody.config.version).toBeGreaterThanOrEqual(1);
+  });
+
+  it('catches async handler rejections and returns structured JSON 500s', async () => {
+    const store = new InMemoryBushiStore();
+    vi.spyOn(store, 'getActivationCode').mockRejectedValue(new Error('relation "public.activation_codes" does not exist'));
+    vi.spyOn(store, 'listInstallations').mockRejectedValue(new Error('relation "public.installations" does not exist'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const dispatch = createWebDispatcher({
+        store,
+        provider: stubProvider,
+        adminEmails: ['owner@bushi.books'],
+        resolveAdminEmail: async () => 'owner@bushi.books',
+      });
+
+      const activateRes = await dispatch(
+        new Request('https://cloud.example.com/activate', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ code: 'BUSHI-TEST-0001', label: 'iPad', displayName: 'Amina', email: 'amina@example.com' }),
+        }),
+      );
+      expect(activateRes.status).toBe(500);
+      expect(await activateRes.json()).toEqual({
+        error: {
+          code: 'internal_error',
+          message: 'Something went wrong. Please try again.',
+        },
+      });
+
+      const summaryRes = await dispatch(new Request('https://cloud.example.com/admin/summary'));
+      expect(summaryRes.status).toBe(500);
+      expect(await summaryRes.json()).toEqual({
+        error: {
+          code: 'internal_error',
+          message: 'Something went wrong. Please try again.',
+        },
+      });
+
+      expect(errorSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
