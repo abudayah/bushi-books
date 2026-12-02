@@ -33,3 +33,11 @@ Match reading level, dramatic stakes, and page density to the reader's age:
 - **Scene Structure (Goal → Conflict → Turn):** Every page has an immediate goal, concrete resistance or uncertainty, and ends on a **page-turn hook** (an unanswered clue, rising tension, risky choice, or sudden reveal—except the final page, which lands warmly).
 - **Show Through Concrete Senses:** Ground each scene in 2–3 concrete senses (salt spray, creaking planks, lantern smoke, cold limestone, clinking brass). Use strong active verbs; cut filter words ("he saw", "she felt", "he noticed", "they realized") and flat clichés.
 - **Distinct Dialogue:** Give each speaking character a recognizable cadence and motive, placing each speaker's dialogue on its own line.
+
+
+## A10 Visual Budget
+For generated books, the planner is the single source of truth for page visuals:
+- Ages 1–4: at most 85% generated-full images; use typographic sound-effect or ambient for the rest; 5–15 words/page.
+- Ages 5–8: at most 55% generated-full plus up to 2 generated-spot vignettes; remaining pages may reuse an earlier generated-full scene or use typographic/ambient; 15–35 words/page.
+- Ages 9–12: at most 30% generated images total, preferring one opening generated-full followed by generated-spot vignettes; remaining pages are rich typographic or ambient; 40–90 words/page.
+- Every visual.prompt is English and every character visualAnchor is English, even for Arabic stories.
