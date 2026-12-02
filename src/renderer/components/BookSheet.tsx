@@ -7,7 +7,7 @@ import {
 } from '../../shared/creative';
 import { chapterNumberForPage, defaultPageLayout, formatLabel, formatPageCount } from '../../shared/limits';
 import { genreLabel, type Book, type BookPage, type Panel, type SceneVisual } from '../../shared/types';
-import { bookThemeStyle, resolveBookTheme } from '../../shared/bookThemes';
+import { bookThemeStyle, resolveBookTheme, themeMotifSvg } from '../../shared/bookThemes';
 import { useI18n } from '../i18n';
 import { formatNumber, imageUrl } from '../lib/api';
 
@@ -197,12 +197,7 @@ function SceneBlueprint({ book, page, fontScale, pendingLabel }: { book: Book; p
 }
 
 function themeMotif(theme: ReturnType<typeof resolveBookTheme>) {
-  const motif =
-    theme.motif === 'waves' ? '〰' :
-    theme.motif === 'lantern' ? '✦' :
-    theme.motif === 'burst' ? '✳' :
-    theme.motif === 'rules' ? '—' : '✦';
-  return <div className="scene-motif" aria-hidden="true">{motif}</div>;
+  return <div className="scene-motif" aria-hidden="true" dangerouslySetInnerHTML={{ __html: themeMotifSvg(theme) }} />;
 }
 
 function PageCopy({
