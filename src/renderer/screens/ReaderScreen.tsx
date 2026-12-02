@@ -109,7 +109,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
         onBack();
         return;
       }
-      setBook(latestProgressBookRef.current ?? loaded);
+      setBook(latestProgressBookRef.current && latestProgressBookRef.current.updatedAt >= loaded.updatedAt ? latestProgressBookRef.current : loaded);
     } catch (error) {
       notify(errorMessage(error), 'bad');
     }
@@ -125,6 +125,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
       const updatedBook = progress.book;
       if (progress.bookId !== bookId || !updatedBook) return;
       latestProgressBookRef.current = updatedBook;
+      if (updatedBook.status === 'complete') latestProgressBookRef.current = null;
       setBook((current) => (current?.id === bookId ? updatedBook : current));
     });
   }, [bookId]);

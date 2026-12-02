@@ -482,6 +482,9 @@ async function handleGenerate(
 
   let candidates = candidateChainForTask(aiTask, config.routing);
   if (body.candidate !== undefined) {
+    if (!capabilities.developerModeEnabled) {
+      return error(403, 'capability_disabled', 'Model candidate override requires Developer Mode.');
+    }
     const candidate = parseRequestedCandidate(body.candidate, config.routing, aiTask);
     if (!candidate) return error(400, 'candidate_not_allowed', 'The requested provider/model is not allowlisted and compatible with this task.');
     candidates = [candidate];
@@ -621,8 +624,12 @@ async function handleSkillsCompile(
     return error(400, 'invalid_text', 'Please enter a short description of what you want the story to teach.');
   }
 
+  const skillCapabilities = capabilitiesFor(config, group, installation);
   let candidates: ReturnType<typeof candidateChainForTask> | undefined;
   if (body.candidate !== undefined) {
+    if (!skillCapabilities.developerModeEnabled) {
+      return error(403, 'capability_disabled', 'Model candidate override requires Developer Mode.');
+    }
     const candidate = parseRequestedCandidate(body.candidate, config.routing, 'skill_compile');
     if (!candidate) return error(400, 'candidate_not_allowed', 'The requested provider/model is not allowlisted and compatible with skill compilation.');
     candidates = [candidate];
@@ -674,9 +681,14 @@ async function handleSkillsCompile(
   } catch (err) {
     const durationMs = Date.now() - startedAt;
     const message = redactText(err instanceof Error ? err.message : 'Skill compile failed.');
-    const failedModel = err instanceof RouteAttemptsError
-      ? (err.failures[err.failures.length - 1]?.candidate.model ?? config.routing.skillCompileModel)
-      : config.routing.skillCompileModel;
+    const defaultCandidate = candidates?.[0] ?? {
+      provider: config.routing.skillCompileProvider,
+      model: config.routing.skillCompileModel,
+    };
+    const failedCandidate = err instanceof RouteAttemptsError
+      ? (err.failures[err.failures.length - 1]?.candidate ?? defaultCandidate)
+      : defaultCandidate;
+    const failedModel = failedCandidate.model;
     const routeAttempts = err instanceof RouteAttemptsError ? err.attempts : undefined;
     await store.putUsageLog({
       usageId: generateId('use'),
@@ -684,7 +696,7 @@ async function handleSkillsCompile(
       activationGroupId: group.activationGroupId,
       utcDate,
       task: 'skill_compile',
-      provider: config.routing.skillCompileProvider,
+      provider: failedCandidate.provider,
       model: failedModel,
       ...(routeAttempts ? { routeAttempts } : {}),
       status: 'error',

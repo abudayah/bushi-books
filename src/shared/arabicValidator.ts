@@ -16,9 +16,11 @@ export interface ArabicPageValidationResult {
   issues: string[];
 }
 
-const ARABIC_LETTERS = /[\u0621-\u064A]/g;
-const HARAKAT = /[\u064B-\u0652\u0670]/g;
-const ARABIC_WORDS = /[\u0621-\u064A\u064B-\u0652\u0670]+/g;
+const ARABIC_LETTERS = /[\u0621-\u064A]/gu;
+// eslint-disable-next-line no-misleading-character-class
+const HARAKAT = /[\u064B\u064C\u064D\u064E\u064F\u0650\u0651\u0652\u0670]/gu;
+// eslint-disable-next-line no-misleading-character-class
+const ARABIC_WORDS = /[\u0621-\u064A\u064B\u064C\u064D\u064E\u064F\u0650\u0651\u0652\u0670]+/gu;
 
 export function measureTashkeelDensity(text: string): TashkeelDensity {
   const arabicLetters = text.match(ARABIC_LETTERS)?.length ?? 0;
@@ -32,7 +34,8 @@ export function measureTashkeelDensity(text: string): TashkeelDensity {
 
 function arabicSignature(text: string, keepHarakat: boolean): string {
   const normalized = text.normalize('NFC').replace(/\u0640/g, '');
-  const pattern = keepHarakat ? /[^\u0621-\u064A\u064B-\u0652\u0670]/g : /[^\u0621-\u064A]/g;
+  // eslint-disable-next-line no-misleading-character-class
+  const pattern = keepHarakat ? /[^\u0621-\u064A\u064B\u064C\u064D\u064E\u064F\u0650\u0651\u0652\u0670]/gu : /[^\u0621-\u064A]/gu;
   return normalized.replace(pattern, '');
 }
 

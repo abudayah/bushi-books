@@ -897,7 +897,11 @@ export class BookGenerator {
                   : `One targeted repair did not resolve all ${failures.length} failing page(s).`,
               });
             } catch (error) {
-              if (isCloudTerminalError(error)) job.terminalError = error;
+              if (job.cancelled) throw new CancelledError();
+              if (isCloudTerminalError(error)) {
+                job.terminalError = error;
+                throw error;
+              }
               this.debug(job, {
                 phase: 'story',
                 model: planResult.model,
