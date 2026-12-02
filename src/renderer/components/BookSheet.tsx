@@ -6,7 +6,8 @@ import {
   shouldIllustratePage,
 } from '../../shared/creative';
 import { chapterNumberForPage, defaultPageLayout, formatLabel, formatPageCount } from '../../shared/limits';
-import { genreLabel, type Book, type BookPage, type Panel } from '../../shared/types';
+import { genreLabel, type Book, type BookPage, type Panel, type SceneVisual } from '../../shared/types';
+import { bookThemeStyle, resolveBookTheme } from '../../shared/bookThemes';
 import { useI18n } from '../i18n';
 import { formatNumber, imageUrl } from '../lib/api';
 
@@ -98,6 +99,110 @@ function ComicDeck({ panels, rtl }: { panels: Panel[]; rtl: boolean }) {
       ))}
     </div>
   );
+}
+
+function sceneImage(book: Book, page: BookPage, visual: SceneVisual): { image: BookPage['image']; objectPosition?: string; scale?: number } | null {
+  if (visual.kind === 'reuse-scene') {
+    const source = book.pages[visual.sourcePageIndex - 1] ?? book.pages[visual.sourcePageIndex];
+    if (!source?.image.file) return null;
+    const objectPosition =
+      visual.focus === 'left' ? '18% center' :
+      visual.focus === 'right' ? '82% center' :
+      visual.focus === 'zoom-in' ? '50% center' : '50% center';
+    return { image: source.image, objectPosition, scale: visual.focus === 'zoom-in' ? 1.18 : 1 };
+  }
+  return { image: page.image };
+}
+
+function SceneBlueprint({ book, page, fontScale, pendingLabel }: { book: Book; page: BookPage; fontScale: number; pendingLabel: string }) {
+  const visual = page.visual;
+  if (!visual) return null;
+  const theme = resolveBookTheme(book.bookTheme, book.age);
+  const themeStyle = bookThemeStyle(theme);
+  const rtl = book.language === 'ar';
+  const title = page.title ? <h3 className={`scene-title story-text ${rtl ? 'arabic' : ''}`}><bdi>{page.title}</bdi></h3> : null;
+  const copy = <PageCopy page={page} rtl={rtl} dropCap={visual.kind === 'generated-full'} />;
+  const text = page.text ? copy : null;
+  const base = `scene-blueprint ${theme.textureClass}`;
+  const style = { ...themeStyle, '--page-scale': fontScale } as CSSProperties;
+  const imageData = sceneImage(book, page, visual);
+  const imageSrc = imageData ? imageUrl(book.id, imageData.image, book.updatedAt) : null;
+
+  if (visual.kind === 'generated-full') {
+    const cinematic = page.visualIntensity === 'dramatic';
+    return (
+      <div className={`${base} ${cinematic ? 'scene-full-bleed' : 'scene-balanced'}`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={style}>
+        {cinematic && imageSrc ? <img className="scene-full-bleed-art" src={imageSrc} alt={visual.prompt || page.title} draggable={false} /> : null}
+        {!cinematic ? (
+          <div className="scene-balanced-grid">
+            <div className="scene-art">{imageSrc ? <img src={imageSrc} alt={visual.prompt || page.title} draggable={false} /> : <div className="scene-missing">{pendingLabel}</div>}</div>
+            <div className="scene-copy">{title}{text}</div>
+          </div>
+        ) : (
+          <div className="scene-full-bleed-copy">
+            <div className="scene-scrim" />
+            <div className="scene-copy scene-copy-over-art">{title}{text}</div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (visual.kind === 'generated-spot') {
+    return (
+      <div className={`${base} scene-editorial`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={style}>
+        <div className="scene-editorial-copy">{title}{text}</div>
+        <div className="scene-spot-art">
+          {imageSrc ? <img src={imageSrc} alt={visual.prompt || page.title} draggable={false} /> : <div className="scene-missing">{pendingLabel}</div>}
+        </div>
+      </div>
+    );
+  }
+
+  if (visual.kind === 'reuse-scene' && imageData && imageSrc) {
+    return (
+      <div className={`${base} scene-camera-pan`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={style}>
+        <div className="scene-pan-art">
+          <img
+            src={imageSrc}
+            alt={page.title || `Page ${page.index}`}
+            draggable={false}
+            style={{ objectPosition: imageData.objectPosition, transform: `scale(${imageData.scale ?? 1})` }}
+          />
+        </div>
+        <div className="scene-dialogue-copy">{title}{text}</div>
+      </div>
+    );
+  }
+
+  if (visual.kind === 'typographic') {
+    return (
+      <div className={`${base} scene-typographic ${page.visualIntensity === 'dramatic' ? 'scene-typographic-dramatic' : ''}`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={style}>
+        {themeMotif(theme)}
+        <div className="scene-typographic-copy">
+          {title}
+          {visual.highlightText ? <div className="scene-highlight"><bdi>{visual.highlightText}</bdi></div> : null}
+          {text}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`${base} scene-ambient scene-ambient-${visual.mood}`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={style}>
+      {themeMotif(theme)}
+      <div className="scene-ambient-copy">{title}{text}</div>
+    </div>
+  );
+}
+
+function themeMotif(theme: ReturnType<typeof resolveBookTheme>) {
+  const motif =
+    theme.motif === 'waves' ? '〰' :
+    theme.motif === 'lantern' ? '✦' :
+    theme.motif === 'burst' ? '✳' :
+    theme.motif === 'rules' ? '—' : '✦';
+  return <div className="scene-motif" aria-hidden="true">{motif}</div>;
 }
 
 function PageCopy({
@@ -207,6 +312,10 @@ export function BookSheet({ book, sheet, fontScale }: Props) {
   const hasArtOrPending = Boolean(src) || awaitingArt;
   const pendingLabel = t('reader.illustrationPending');
   const scaleStyle = { '--page-scale': fontScale } as CSSProperties;
+
+  if (page.visual) {
+    return <div className={`sheet-host reading-page ${paperClass}`}><SceneBlueprint book={book} page={page} fontScale={fontScale} pendingLabel={pendingLabel} /></div>;
+  }
   const footer = (
     <div className={`reading-footer text-ink-muted`} dir={rtl ? 'rtl' : 'ltr'}>
       <span>
