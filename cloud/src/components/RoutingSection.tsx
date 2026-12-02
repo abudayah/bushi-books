@@ -40,10 +40,14 @@ import {
 import { useAdmin } from './adminContext';
 import { EmptyState } from './common';
 
-const PROVIDER_OPTIONS: ReadonlyArray<SelectProps.Option> = [
-  { label: 'Alibaba Token Plan', value: 'alibaba' },
-  { label: 'Google Gemini', value: 'gemini' },
-];
+const PROVIDER_LABELS: Record<AiProvider, string> = {
+  alibaba: 'Alibaba Token Plan', gemini: 'Google Gemini', bedrock: 'AWS Bedrock',
+  bfl: 'Black Forest Labs (BFL)', recraft: 'Recraft', inworld: 'Inworld TTS',
+};
+
+const PROVIDER_OPTIONS: ReadonlyArray<SelectProps.Option> = AI_PROVIDERS.map((provider) => ({
+  label: PROVIDER_LABELS[provider], value: provider,
+}));
 
 const CAPABILITIES: ReadonlyArray<{ name: keyof AiCapabilities; label: string; hint: string }> = [
   { name: 'canGenerateStories', label: 'Generate stories', hint: 'Outline, story, safety and skill compile calls.' },
@@ -61,6 +65,10 @@ function toFormValues(config: ServerConfig): AiRoutingFormInput {
   return {
     routing: {
       ...config.routing,
+      bedrockRegion: config.routing.bedrockRegion ?? '',
+      bflBaseUrl: config.routing.bflBaseUrl ?? '',
+      recraftBaseUrl: config.routing.recraftBaseUrl ?? '',
+      inworldBaseUrl: config.routing.inworldBaseUrl ?? '',
       geminiThinkingBudget: String(config.routing.geminiThinkingBudget ?? 0),
       fallbacks: Object.fromEntries(
         ROUTE_SLOTS.map((slot) => [slot, config.routing.fallbacks?.[slot] ?? []]),
@@ -74,6 +82,7 @@ function toFormValues(config: ServerConfig): AiRoutingFormInput {
 export default function RoutingSection() {
   const { data, mutate } = useAdmin();
   const config = data.config;
+  const providerCredentials = data.providerCredentials;
   const [tests, setTests] = useState<Record<string, TestState>>({});
 
   const { control, handleSubmit, reset, setValue, formState } = useForm<
@@ -105,7 +114,7 @@ export default function RoutingSection() {
     );
     return [
       ...AI_PROVIDERS.map((provider) => ({
-        label: provider === 'alibaba' ? 'Alibaba Token Plan' : 'Google Gemini',
+        label: PROVIDER_LABELS[provider],
         options: MODEL_REGISTRY.filter((entry) => entry.provider === provider).map((entry) => ({
           label: entry.model,
           value: entry.model,
@@ -178,37 +187,36 @@ export default function RoutingSection() {
         <SpaceBetween size="l">
           <Container
             header={
-              <Header variant="h2" description="Provider keys stay in the deployed server environment; only endpoints are editable here.">
+              <Header variant="h2" description="Provider keys stay in the deployed server environment; only endpoints and regions are editable here.">
                 Provider endpoints
               </Header>
             }
           >
             <ColumnLayout columns={2} variant="text-grid">
               {AI_PROVIDERS.map((provider) => (
-                <SpaceBetween size="xs" key={provider}>
-                  <CFormField
-                    label={provider === 'alibaba' ? 'Alibaba base URL' : 'Gemini base URL'}
-                    name={provider === 'alibaba' ? 'routing.alibabaBaseUrl' : 'routing.geminiBaseUrl'}
-                    control={fieldControl}
-                  >
-                    <CInput
-                      control={fieldControl}
-                      name={provider === 'alibaba' ? 'routing.alibabaBaseUrl' : 'routing.geminiBaseUrl'}
-                      type="url"
-                      inputMode="url"
-                    />
-                  </CFormField>
-                  <SpaceBetween direction="horizontal" size="xs">
-                    <Button
-                      onClick={() => runTest(provider, provider)}
-                      loading={tests[provider] === 'loading'}
-                    >
-                      Test connection
-                    </Button>
-                    <TestResult state={tests[provider]} />
-                  </SpaceBetween>
-                </SpaceBetween>
+                <ProviderEndpoint
+                  key={provider}
+                  provider={provider}
+                  control={fieldControl}
+                  credential={providerCredentials[provider]}
+                  testState={tests[provider]}
+                  onTest={() => runTest(provider, provider)}
+                />
               ))}
+              <SpaceBetween size="xs">
+                <CFormField label="Bedrock region" name="routing.bedrockRegion" control={fieldControl}>
+                  <CInput control={fieldControl} name="routing.bedrockRegion" placeholder="eu-central-1" />
+                </CFormField>
+                <SpaceBetween direction="horizontal" size="xs">
+                  <StatusIndicator type={providerCredentials.bedrock ? 'success' : 'stopped'}>
+                    {providerCredentials.bedrock ? 'Credential configured' : 'Credential missing'}
+                  </StatusIndicator>
+                  <Button onClick={() => runTest('bedrock', 'bedrock')} loading={tests.bedrock === 'loading'}>
+                    Test connection
+                  </Button>
+                  <TestResult state={tests.bedrock} />
+                </SpaceBetween>
+              </SpaceBetween>
             </ColumnLayout>
           </Container>
 
@@ -316,6 +324,44 @@ export default function RoutingSection() {
         </SpaceBetween>
       </Form>
     </form>
+  );
+}
+
+function ProviderEndpoint({
+  provider,
+  control,
+  credential,
+  testState,
+  onTest,
+}: {
+  provider: AiProvider;
+  control: Control<AiRoutingFormInput>;
+  credential: boolean;
+  testState?: TestState;
+  onTest: () => void;
+}) {
+  const name =
+    provider === 'alibaba' ? 'routing.alibabaBaseUrl' :
+    provider === 'gemini' ? 'routing.geminiBaseUrl' :
+    provider === 'bfl' ? 'routing.bflBaseUrl' :
+    provider === 'recraft' ? 'routing.recraftBaseUrl' :
+    provider === 'inworld' ? 'routing.inworldBaseUrl' : null;
+
+  if (!name) return null;
+
+  return (
+    <SpaceBetween size="xs">
+      <CFormField label={PROVIDER_LABELS[provider] + ' base URL'} name={name} control={control}>
+        <CInput control={control} name={name} type="url" inputMode="url" />
+      </CFormField>
+      <SpaceBetween direction="horizontal" size="xs">
+        <StatusIndicator type={credential ? 'success' : 'stopped'}>
+          {credential ? 'Credential configured' : 'Credential missing'}
+        </StatusIndicator>
+        <Button onClick={onTest} loading={testState === 'loading'}>Test connection</Button>
+        <TestResult state={testState} />
+      </SpaceBetween>
+    </SpaceBetween>
   );
 }
 

@@ -112,6 +112,7 @@ export default function AdminConsole() {
         usage: usage.usage,
         telemetry: telemetry.events,
         feedback: feedback.feedback,
+        providerCredentials: config.providerCredentials,
       });
     } catch (error) {
       notify('error', 'Could not load admin data', errorMessage(error));

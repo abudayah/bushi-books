@@ -6,6 +6,7 @@ import type { FlashbarProps } from '@cloudscape-design/components/flashbar';
 import type {
   FeedbackRecord,
   ServerConfig,
+  AiProvider,
   StoredTelemetryEvent,
   UsageLogRecord,
 } from '../server/core/types';
@@ -52,6 +53,7 @@ export interface AdminData {
   usage: UsageLogRecord[];
   telemetry: StoredTelemetryEvent[];
   feedback: FeedbackRecord[];
+  providerCredentials: Record<AiProvider, boolean>;
 }
 
 export const EMPTY_DATA: AdminData = {
@@ -60,6 +62,7 @@ export const EMPTY_DATA: AdminData = {
   usage: [],
   telemetry: [],
   feedback: [],
+  providerCredentials: { alibaba: false, gemini: false, bedrock: false, bfl: false, recraft: false, inworld: false },
 };
 
 export interface AdminContextValue {

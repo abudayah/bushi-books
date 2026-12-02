@@ -7,12 +7,13 @@ export const ROUTE_SLOTS: readonly RouteSlot[] = [
   'story',
   'cover',
   'pageImage',
+  'pageSpotImage',
   'tts',
   'stt',
   'skillCompile',
 ];
 
-export const AI_PROVIDERS: readonly AiProvider[] = ['alibaba', 'gemini'];
+export const AI_PROVIDERS: readonly AiProvider[] = ['alibaba', 'gemini', 'bedrock', 'bfl', 'recraft', 'inworld'];
 
 export const SKILL_SCOPES = ['outline', 'story', 'cover'] as const;
 export const BOOK_LANGUAGES = ['ar', 'en'] as const;
@@ -75,7 +76,18 @@ const httpsUrl = (field: string) =>
       }
     }, `${field} must be a valid https:// URL.`);
 
-const provider = z.enum(['alibaba', 'gemini']);
+const provider = z.enum(['alibaba', 'gemini', 'bedrock', 'bfl', 'recraft', 'inworld']);
+const optionalHttpsUrl = (field: string) =>
+  z.string().trim().max(500, `${field} must be 500 characters or fewer.`).refine((value) => {
+    if (!value) return true;
+    try { return new URL(value).protocol === 'https:'; } catch { return false; }
+  }, `${field} must be a valid https:// URL.`);
+
+const optionalRegion = z.string().trim().max(64, 'Bedrock region must be 64 characters or fewer.').refine(
+  (value) => !value || /^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(value),
+  'Bedrock region must be a valid AWS region.',
+);
+
 const modelId = z
   .string()
   .trim()
@@ -99,6 +111,7 @@ const fallbacksSchema = z.object({
   story: z.array(routeCandidate).max(MAX_ROUTE_FALLBACKS),
   cover: z.array(routeCandidate).max(MAX_ROUTE_FALLBACKS),
   pageImage: z.array(routeCandidate).max(MAX_ROUTE_FALLBACKS),
+  pageSpotImage: z.array(routeCandidate).max(MAX_ROUTE_FALLBACKS),
   tts: z.array(routeCandidate).max(MAX_ROUTE_FALLBACKS),
   stt: z.array(routeCandidate).max(MAX_ROUTE_FALLBACKS),
   skillCompile: z.array(routeCandidate).max(MAX_ROUTE_FALLBACKS),
@@ -107,6 +120,10 @@ const fallbacksSchema = z.object({
 const slotShape = {
   alibabaBaseUrl: httpsUrl('Alibaba base URL'),
   geminiBaseUrl: httpsUrl('Gemini base URL'),
+  bedrockRegion: optionalRegion,
+  bflBaseUrl: optionalHttpsUrl('BFL base URL'),
+  recraftBaseUrl: optionalHttpsUrl('Recraft base URL'),
+  inworldBaseUrl: optionalHttpsUrl('Inworld base URL'),
   outlineProvider: provider,
   outlineModel: modelId,
   storyProvider: provider,
@@ -115,6 +132,8 @@ const slotShape = {
   coverModel: modelId,
   pageImageProvider: provider,
   pageImageModel: modelId,
+  pageSpotImageProvider: provider,
+  pageSpotImageModel: modelId,
   ttsProvider: provider,
   ttsModel: modelId,
   sttProvider: provider,
@@ -134,6 +153,7 @@ const slotModelField: Record<RouteSlot, keyof typeof slotShape> = {
   story: 'storyModel',
   cover: 'coverModel',
   pageImage: 'pageImageModel',
+  pageSpotImage: 'pageSpotImageModel',
   tts: 'ttsModel',
   stt: 'sttModel',
   skillCompile: 'skillCompileModel',
@@ -144,6 +164,7 @@ const slotProviderField: Record<RouteSlot, keyof typeof slotShape> = {
   story: 'storyProvider',
   cover: 'coverProvider',
   pageImage: 'pageImageProvider',
+  pageSpotImage: 'pageSpotImageProvider',
   tts: 'ttsProvider',
   stt: 'sttProvider',
   skillCompile: 'skillCompileProvider',

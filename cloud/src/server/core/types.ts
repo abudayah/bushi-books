@@ -267,8 +267,11 @@ export interface TelemetryEventInput {
 export interface FeedbackRecord {
   feedbackId: string;
   installationId: string;
-  type: 'suggestion' | 'issue';
+  type: 'suggestion' | 'issue' | 'rating';
   message: string;
+  rating?: 'loved' | 'okay' | 'disliked';
+  tags?: Array<'great_story' | 'weird_image' | 'arabic_tashkeel' | 'voice_issue' | 'too_long' | 'too_short' | 'other'>;
+  pageIndex?: number;
   screen: string;
   bookId?: string;
   bookTitle?: string;
