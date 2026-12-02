@@ -15,3 +15,8 @@ cloud/dist/
 cloud/node_modules/
 .qoder/
 cloud/.qoder/
+
+# Private strategy, research, and agent steering docs (kept local until repo is private)
+docs/Research/
+docs/product/
+AGENTS.md
