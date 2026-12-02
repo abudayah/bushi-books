@@ -6,7 +6,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 ## Progress Summary
 
-**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `4 / 13` Done
+**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `5 / 13` Done
 
 ### Done (Baseline Foundation — `v1.0.21`)
 - **Desktop App (Electron + React):** Local-first bookshelf, story wizard, reader & full-screen reader, PDF export, local child profiles, EN/AR translations & RTL support, and cross-platform packaging (macOS, Windows, ChromeOS).
@@ -18,7 +18,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 | Track | Scope | Tasks | Status |
 | :--- | :--- | :---: | :---: |
 | **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `Done` (`A1`–`A4` complete) |
-| **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `Planned` |
+| **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `In Progress` (`A5` complete) |
 | **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `Planned` |
 | **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A12`–`A13` | `Planned` |
 
@@ -144,19 +144,19 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
 
 ## Track 2: Closed-Loop Telemetry, Cost Attribution & Voluntary Feedback
 
-### [ ] A5 — Client Flow Instrumentation & Automatic Crash Diagnostics (`Tier: Standard`)
+### [x] A5 — Client Flow Instrumentation & Automatic Crash Diagnostics (`Tier: Standard`)
 - **Files:** `src/main/index.ts`, `src/main/ipc.ts`, `src/renderer/App.tsx`, `src/renderer/screens/WizardScreen.tsx`, `src/renderer/screens/ReaderScreen.tsx`, `src/renderer/screens/FullScreenReader.tsx`, `src/renderer/lib/useReadAloud.ts`, `src/renderer/components/VoiceInput.tsx`, `tests/telemetry-privacy.test.ts`
 - **Implementation Details:**
-  - [ ] **Crash Hooks:**
+  - [x] **Crash Hooks:**
     - In `src/main/index.ts`, register `process.on('uncaughtException')` and `process.on('unhandledRejection')` to record redacted error name + top 3 stack frames (via `redactString`) to `diagnosticsStore` and `cloud.enqueueEvent({ type: 'app.crash', payload: { process: 'main', errorName, errorSummary } })`.
     - Create `src/renderer/components/ErrorBoundary.tsx` wrapping `<App />` with a friendly EN/AR "Reload bookshelf" button that invokes `cloud:enqueueEvent` with `{ type: 'app.crash', payload: { process: 'renderer', errorName, screen } }`.
-  - [ ] **Funnel Events (MUST obey `BLOCKED_PAYLOAD_KEYS` rule #3 above — never use `age`, `text`, `prompt`, `story`, or `profile` as keys!):**
+  - [x] **Funnel Events (MUST obey `BLOCKED_PAYLOAD_KEYS` rule #3 above — never use `age`, `text`, `prompt`, `story`, or `profile` as keys!):**
     - `app.session_start`: `{ uiLanguage, appTheme, colorMode, online, bookCount }`
     - `wizard.completed` / `wizard.abandoned`: `{ stepIndex, ageBand, bookLanguage, pageCount, layoutChoice }`
     - `generation.started` / `generation.completed` / `generation.failed` / `generation.cancelled`: `{ bookId, bookLanguage, ageBand, pageCount, durationMs, imageCount, errorCode }`
     - `reader.opened` / `reader.completed`: `{ bookId, bookLanguage, maxSpreadIndex, totalSpreads, dwellMs, usedFullscreen, usedReadAloud }`
     - `tts.played` / `tts.error` / `stt.used` / `pdf.exported`: `{ bookId, bookLanguage, pageIndex, durationMs, errorCode }`
-  - [ ] On Electron `before-quit` (`src/main/index.ts`), trigger `Promise.race([cloud.flushEvents(), sleep(1500)])` so queued events flush without hanging app exit.
+  - [x] On Electron `before-quit` (`src/main/index.ts`), trigger `Promise.race([cloud.flushEvents(), sleep(1500)])` so queued events flush without hanging app exit.
 - **Validation:**
   - Targeted: `npx vitest run tests/telemetry-privacy.test.ts` (assert zero keys in emitted payloads get dropped by `BLOCKED_PAYLOAD_KEYS`).
   - Gate: `npm run typecheck && npm run lint && npm test`
@@ -217,7 +217,7 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
     `export type AiProvider = 'alibaba' | 'gemini' | 'bedrock' | 'bfl' | 'recraft' | 'inworld';`
   - [ ] Add `pageSpotImage` to `RouteSlot` (`'outline' | 'story' | 'cover' | 'pageImage' | 'pageSpotImage' | 'tts' | 'stt' | 'skillCompile'`) and `'spot_image'` to `AiTaskType` / `CloudTask` (defaulting to `pageImageProvider` / `pageImageModel` if unconfigured in legacy `ServerConfig`).
   - [ ] Implement clean `fetch`-based (or AWS SigV4 for Bedrock) adapters in `provider.ts`, enabled dynamically based on configured credentials:
-    - **`bedrock`:** AWS Bedrock Converse REST API (`BEDROCK_REGION` defaulting to `eu-central-1` with cross-region inference profile IDs like `global.anthropic.claude-*`).
+    - **`bedrock`:** AWS Bedrock Converse REST API (`BEDROCK_REGION` defaulting to `eu-central-1` with cross-region inference profile IDs like `global.anthropic.claude-*` and `global.amazon.ergo-1.0` — \$1/\$3 per 1M tokens, \$0.03 cached, 400+ tok/s).
     - **`bfl`:** Black Forest Labs API (`BFL_API_KEY`, default base `https://api.eu.bfl.ai/v1`) supporting synchronous/polled `flux-2-klein-*` generation + optional `input_image` character reference; **immediately fetch the signed result image and return `data:image/...;base64,...`** so BFL's 10-minute URL expiry never breaks client books.
     - **`recraft`:** Recraft image API (`RECRAFT_API_KEY`) for fast spot vignettes (`recraftv4` / flash).
     - **`inworld`:** Inworld TTS API (`INWORLD_API_KEY`) returning base64 audio (`mp3`/`wav`) + optional word timestamps.
@@ -311,7 +311,7 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
   - [ ] Add `"bakeoff": "node scripts/bakeoff.mjs"` to `package.json`.
   - [ ] Support CLI flags: `--dry-run` (zero network calls; validates env/config and prints planned request count + estimated USD cost using `cost.ts`), `--only=text|image|spot|tts`, `--url=<cloudBaseUrl>`, and `--token=<adminOrInstallToken>`.
   - [ ] Execute 4 standardized benchmark suites and write `summary.json` + a self-contained visual/audio comparison `report.html` into `out/bakeoff-<ISO-timestamp>/` (already gitignored via `out/`):
-    1. **Text (`text`):** 1-pass 10-page `ar` (`tashkeelLevel: 'full'`) and `en` story JSON across configured candidate text models — scoring JSON schema pass rate, `measureTashkeelDensity().ratio`, latency, and USD cost.
+    1. **Text (`text`):** 1-pass 10-page `ar` (`tashkeelLevel: 'full'`) and `en` story JSON across configured candidate text models (including `global.amazon.ergo-1.0` for English JSON speed, `skill_compile`/`safety`, and empirical Arabic *tashkeel* density) — scoring JSON schema pass rate, `measureTashkeelDensity().ratio`, latency, and USD cost.
     2. **Character Consistency (`image`):** 3 sequential scenes of the same child protagonist (using identical English `visualAnchor` + reference image where supported) across candidate full-image models.
     3. **Spot Vignettes (`spot`):** 5 isolated ages-9+ chapter sketches across candidate economy/spot models.
     4. **Bilingual TTS (`tts`):** Identical vocalized Arabic (*with tashkeel*) and English 120-word passages across candidate TTS models — recording audio players in `report.html`, latency, character count vs. audio duration seconds, and USD cost.
