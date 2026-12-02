@@ -659,10 +659,10 @@ export function buildPdfHtml(
     padding: 0;
     background: var(--book-bg-canvas);
     color: var(--book-ink);
-    font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+    font-family: var(--book-font, 'Iowan Old Style', 'Palatino Linotype', Georgia, serif);
   }
   .scene-sheet[dir="rtl"] {
-    font-family: 'Noto Naskh Arabic', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', sans-serif;
+    font-family: var(--book-font-arabic, 'Noto Naskh Arabic', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', sans-serif);
   }
   .scene-sheet.book-theme-texture-paper {
     background-image: repeating-linear-gradient(0deg, transparent, transparent 5mm, rgba(0,0,0,.018) 5.2mm);
