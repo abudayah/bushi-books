@@ -14,6 +14,10 @@
       "appName": "Bushi Books Admin",
       "emailAndPassword": {
         "enabled": true
+      },
+      "email": {
+        "fromAddress": "anas.abudayah@gmail.com",
+        "sesRegion": "eu-west-1"
       }
     }
   }
