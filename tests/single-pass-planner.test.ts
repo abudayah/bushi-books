@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeVisualBudget } from '../src/shared/creative';
+import { normalizeVisualBudget, type VisualBudgetPage } from '../src/shared/creative';
 import { isValidSinglePassStoryPlan, singlePassStoryMessages, validateAndNormalizeSinglePassPlan } from '../src/main/ai/prompts';
 import type { GenerateRequest } from '../src/shared/types';
 
@@ -20,14 +20,14 @@ describe('single-pass planner', () => {
   });
 
   it('caps 5-8 generated-full images and prevents forward reuse', () => {
-    const pages = Array.from({ length: 10 }, (_, i) => ({
+    const pages: VisualBudgetPage[] = Array.from({ length: 10 }, (_, i) => ({
       title: 'Page ' + (i + 1), text: 'Adventure.',
       visual: { kind: 'generated-full', prompt: 'English scene' },
     }));
     const normalized = normalizeVisualBudget(pages, 8);
-    expect(normalized.filter((p) => p.visual.kind === 'generated-full')).toHaveLength(6);
+    expect(normalized.filter((p) => p.visual?.kind === 'generated-full')).toHaveLength(6);
     normalized.forEach((p, i) => {
-      if (p.visual.kind === 'reuse-scene') expect(p.visual.sourcePageIndex).toBeLessThanOrEqual(i);
+      if (p.visual?.kind === 'reuse-scene') expect(p.visual.sourcePageIndex).toBeLessThanOrEqual(i);
     });
   });
 

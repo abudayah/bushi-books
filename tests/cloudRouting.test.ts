@@ -217,10 +217,19 @@ const outlinePayload = {
 };
 
 const storyPayload = {
+  title: 'The Star Lantern',
+  bookTheme: {
+    presetId: 'midnight-lantern',
+    ageTier: '5-8',
+    artStylePrompt: 'warm 2D storybook gouache',
+  },
+  styleBible: outlinePayload.bible,
   pages: outlinePayload.pages.map((p) => ({
     title: p.title,
     text: `${p.beat} It glowed softly under the twilight sky.`,
     panels: [],
+    visualIntensity: 'normal' as const,
+    visual: { kind: 'generated-full' as const, prompt: p.beat },
     illustration: p.beat,
   })),
 };
@@ -811,7 +820,7 @@ describe('cloud-activated generator completes a book with no local keys', () => 
     expect(book.status).toBe('complete');
 
     const tasks = requests.map((r) => r.task);
-    expect(tasks).toContain('outline');
+    expect(tasks).not.toContain('outline');
     expect(tasks).toContain('story');
     expect(tasks).toContain('cover');
     expect(tasks).toContain('page_image');

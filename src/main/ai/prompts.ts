@@ -404,12 +404,45 @@ export function singlePassStoryMessages(request: GenerateRequest, author: string
   return [{ role: 'system', content: systemPrompt(context) }, { role: 'user', content: user }];
 }
 
-export function validateAndNormalizeSinglePassPlan(value: unknown, request: GenerateRequest): SinglePassStoryPlan {
+export interface NormalizedSinglePassStoryPlan {
+  title: string;
+  bookTheme: { presetId: BookThemePresetId; ageTier: AgeTier; artStylePrompt: string };
+  styleBible?: OutlineResponse['bible'];
+  pages: SinglePassStoryPage[];
+}
+
+export function validateAndNormalizeSinglePassPlan(value: unknown, request: GenerateRequest): NormalizedSinglePassStoryPlan {
   if (!isValidSinglePassStoryPlan(value, request.pageCount)) throw new Error('Single-pass story planner returned invalid JSON: expected ' + request.pageCount + ' complete pages.');
   const raw = value as SinglePassStoryPlan;
-  const pages = raw.pages!.map((page, i) => ({ ...page, title: page.title!.trim() || 'Page ' + (i + 1), text: page.text!.trim(), panels: Array.isArray(page.panels) ? page.panels.slice(0, 4).map((p) => ({ speaker: p.speaker?.trim() ?? '', text: p.text?.trim() ?? '', caption: p.caption?.trim() ?? '', ...(p.sfx?.trim() ? { sfx: p.sfx.trim() } : {}) })) : [], visualIntensity: page.visualIntensity === 'quiet' || page.visualIntensity === 'dramatic' ? page.visualIntensity : 'normal', visual: { ...page.visual } }));
-  const tier = request.age <= 4 ? '1-4' : request.age <= 8 ? '5-8' : '9+';
-  const theme = { presetId: ['sunlit-meadow', 'midnight-lantern', 'pop-art', 'paper-and-ink', 'oceanic'].includes(raw.bookTheme?.presetId ?? '') ? raw.bookTheme!.presetId : 'sunlit-meadow', ageTier: raw.bookTheme?.ageTier === '1-4' || raw.bookTheme?.ageTier === '5-8' || raw.bookTheme?.ageTier === '9+' ? raw.bookTheme.ageTier : tier, artStylePrompt: typeof raw.bookTheme?.artStylePrompt === 'string' && raw.bookTheme.artStylePrompt.trim() ? raw.bookTheme.artStylePrompt.trim() : 'clean 2D children’s storybook illustration with expressive shapes, warm light, and uncluttered compositions' } as NonNullable<SinglePassStoryPlan['bookTheme']>;
+  const pages: SinglePassStoryPage[] = raw.pages!.map((page, i) => ({
+    ...page,
+    title: page.title!.trim() || 'Page ' + (i + 1),
+    text: page.text!.trim(),
+    panels: Array.isArray(page.panels)
+      ? page.panels.slice(0, 4).map((p) => ({
+          speaker: p.speaker?.trim() ?? '',
+          text: p.text?.trim() ?? '',
+          caption: p.caption?.trim() ?? '',
+          ...(p.sfx?.trim() ? { sfx: p.sfx.trim() } : {}),
+        }))
+      : [],
+    visualIntensity: (page.visualIntensity === 'quiet' || page.visualIntensity === 'dramatic' ? page.visualIntensity : 'normal') as 'quiet' | 'normal' | 'dramatic',
+    visual: { ...page.visual },
+  }));
+  const tier: AgeTier = request.age <= 4 ? '1-4' : request.age <= 8 ? '5-8' : '9+';
+  const presetId: BookThemePresetId =
+    raw.bookTheme?.presetId && ['sunlit-meadow', 'midnight-lantern', 'pop-art', 'paper-and-ink', 'oceanic'].includes(raw.bookTheme.presetId)
+      ? raw.bookTheme.presetId
+      : 'sunlit-meadow';
+  const ageTier: AgeTier =
+    raw.bookTheme?.ageTier === '1-4' || raw.bookTheme?.ageTier === '5-8' || raw.bookTheme?.ageTier === '9+'
+      ? raw.bookTheme.ageTier
+      : tier;
+  const artStylePrompt =
+    typeof raw.bookTheme?.artStylePrompt === 'string' && raw.bookTheme.artStylePrompt.trim()
+      ? raw.bookTheme.artStylePrompt.trim()
+      : 'clean 2D children’s storybook illustration with expressive shapes, warm light, and uncluttered compositions';
+  const theme = { presetId, ageTier, artStylePrompt };
   return { title: typeof raw.title === 'string' ? raw.title.trim() : '', bookTheme: theme, styleBible: raw.styleBible ?? undefined, pages };
 }
 export interface StoryPageResponse {

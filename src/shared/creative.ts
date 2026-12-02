@@ -377,25 +377,29 @@ export function inventBushiCharacter(
 
  
 export interface VisualBudgetPage {
+  text?: string;
   visual?: {
-    kind?: string; prompt?: string; sourcePageIndex?: number;
+    kind?: string;
+    prompt?: string;
+    aspectRatio?: '3:4' | '4:3' | '3:2' | '1:1';
+    sourcePageIndex?: number;
     focus?: 'left' | 'center' | 'right' | 'zoom-in';
     emphasis?: 'sound-effect' | 'whisper' | 'pull-quote' | 'chapter-break';
+    highlightText?: string;
     mood?: 'quiet' | 'dramatic' | 'warm';
     motif?: 'stars' | 'leaves' | 'waves' | 'clouds' | 'dots';
   };
   visualIntensity?: 'quiet' | 'normal' | 'dramatic';
-  [key: string]: unknown;
 }
 
 export function normalizeVisualBudget<T extends VisualBudgetPage>(pages: T[], age: number): T[] {
+  const tier = age <= 4 ? '1-4' : age <= 8 ? '5-8' : '9+';
   const maxWords = tier === '1-4' ? 15 : tier === '5-8' ? 35 : 90;
   const trimWords = (value: unknown): unknown => {
     if (typeof value !== 'string') return value;
     const words = value.trim().split(/\s+/).filter(Boolean);
     return words.length > maxWords ? words.slice(0, maxWords).join(' ') : value.trim();
   };
-  const tier = age <= 4 ? '1-4' : age <= 8 ? '5-8' : '9+';
   const fullLimit = Math.max(0, Math.ceil(pages.length * (tier === '1-4' ? 0.85 : tier === '5-8' ? 0.55 : 0.30)));
   let fullCount = 0;
   let spotCount = 0;
@@ -409,7 +413,8 @@ export function normalizeVisualBudget<T extends VisualBudgetPage>(pages: T[], ag
       visual: { ...visual, kind: nextKind, ...extra },
       visualIntensity: nextKind === 'ambient' ? 'quiet' : page.visualIntensity ?? 'normal',
     });
-    if (kind === 'generated-full' && fullCount < fullLimit) {
+    const canGenerateFull = tier === '9+' ? fullCount + spotCount < fullLimit : fullCount < fullLimit;
+    if (kind === 'generated-full' && canGenerateFull) {
       fullCount += 1;
       priorFull.add(index);
       return page;

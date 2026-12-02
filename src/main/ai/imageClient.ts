@@ -26,7 +26,7 @@ export interface ImageCallOptions {
   negativePrompt?: string;
   /** When activated, cover/page images go through the cloud proxy instead of a local provider key. */
   cloud?: CloudGenerateBridge | null;
-  cloudTask?: 'cover' | 'page_image';
+  cloudTask?: 'cover' | 'page_image' | 'spot_image';
   bookId?: string;
   /** Illustration retry, so the server can apply the regeneration entitlement. */
   regenerate?: boolean;

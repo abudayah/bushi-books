@@ -314,36 +314,29 @@ describe('illustration frequency skipping during BookGenerator execution', () =>
   function mockOutlineAndStory(pageCount: number) {
     const pages = Array.from({ length: pageCount }, (_, i) => ({
       title: `Page ${i + 1}`,
-      beat: `Moment ${i + 1} in the underwater kingdom`,
+      text: `Moment ${i + 1} in the underwater kingdom.`,
+      panels: [
+        { speaker: 'Zizo', text: 'Look there!', caption: 'Deep under the sea' },
+        { speaker: 'Bolt-7', text: 'Beep boop!', caption: '' },
+      ],
+      visualIntensity: 'normal' as const,
+      visual: { kind: 'generated-full' as const, prompt: `Moment ${i + 1} in the underwater kingdom` },
     }));
-    let call = 0;
-    chatJsonMock.mockImplementation(async () => {
-      call += 1;
-      if (call === 1) {
-        return {
-          title: 'The Coral Compass',
-          outline: 'An underwater treasure hunt.',
-          bible: {
-            setting: 'bright underwater coral kingdom',
-            style: '2D cartoon storybook',
-            palette: ['#0284C7', '#5EEAD4'],
-            characters: [{ name: 'Zizo', description: 'wearing bright teal tunic' }],
-          },
-          pages,
-        };
-      }
-      return {
-        pages: pages.slice(0, 4).map((p) => ({
-          title: p.title,
-          text: `${p.beat}.`,
-          panels: [
-            { speaker: 'Zizo', text: 'Look there!', caption: 'Deep under the sea' },
-            { speaker: 'Bolt-7', text: 'Beep boop!', caption: '' },
-          ],
-          illustration: p.beat,
-        })),
-      };
-    });
+    chatJsonMock.mockImplementation(async () => ({
+      title: 'The Coral Compass',
+      bookTheme: {
+        presetId: 'oceanic',
+        ageTier: '5-8',
+        artStylePrompt: '2D cartoon storybook',
+      },
+      styleBible: {
+        setting: 'bright underwater coral kingdom',
+        style: '2D cartoon storybook',
+        palette: ['#0284C7', '#5EEAD4'],
+        characters: [{ name: 'Zizo', description: 'wearing bright teal tunic' }],
+      },
+      pages,
+    }));
   }
 
   it('skips ALL interior page image API calls when illustrationFrequency is cover-only', async () => {
