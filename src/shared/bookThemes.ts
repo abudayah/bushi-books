@@ -1,5 +1,3 @@
-import type { CSSProperties } from 'react';
-
 import type { AgeTier, BookThemePresetId } from './types';
 
 export interface BookThemeDefinition {
@@ -9,7 +7,7 @@ export interface BookThemeDefinition {
   fontStack: string;
   arabicFontStack: string;
   textureClass: string;
-  motif: 'stars' | 'lantern' | 'burst' | 'rules' | 'waves';
+  motif: 'stars' | 'leaves' | 'lantern' | 'burst' | 'rules' | 'waves';
 }
 
 export const BOOK_THEME_PRESETS: Record<BookThemePresetId, BookThemeDefinition> = {
@@ -112,8 +110,8 @@ export function resolveBookTheme(
   return BOOK_THEME_PRESETS[presetId] ?? BOOK_THEME_PRESETS['paper-and-ink'];
 }
 
-export function bookThemeStyle(theme: BookThemeDefinition): CSSProperties {
-  return theme.cssVars as CSSProperties;
+export function bookThemeStyle(theme: BookThemeDefinition): Record<string, string> {
+  return { ...theme.cssVars };
 }
 
 export function themeMotifSvg(
