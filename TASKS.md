@@ -6,7 +6,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 ## Progress Summary
 
-**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `10 / 13` Done
+**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `13 / 13` Done
 
 ### Done (Baseline Foundation — `v1.0.21`)
 - **Desktop App (Electron + React):** Local-first bookshelf, story wizard, reader & full-screen reader, PDF export, local child profiles, EN/AR translations & RTL support, and cross-platform packaging (macOS, Windows, ChromeOS).
@@ -19,8 +19,8 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 | :--- | :--- | :---: | :---: |
 | **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `Done` (`A1`–`A4` complete) |
 | **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `Done` (`A5`–`A7` complete) |
-| **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `In Progress` (`A8`–`A10` Done; next: `A11`) |
-| **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A12`–`A13` | `Planned` |
+| **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `Done` (`A8`–`A11` complete) |
+| **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A12`–`A13` | `Done` (`A12`–`A13` complete) |
 
 ---
 
@@ -285,15 +285,15 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
   - Targeted: `npx vitest run tests/single-pass-planner.test.ts tests/gemini-storyteller.test.ts tests/creative-studio.test.ts`
   - Gate: `npm run typecheck && npm run lint && npm test`
 
-### [ ] A11 — Progressive First-Spread Delivery ("Start Reading Fast") (`Tier: Standard`)
+### [x] A11 — Progressive First-Spread Delivery ("Start Reading Fast") (`Tier: Standard`)
 - **Files:** `src/main/ai/generator.ts`, `src/renderer/screens/ProgressScreen.tsx`, `src/renderer/screens/ReaderScreen.tsx`, `src/renderer/components/BookSheet.tsx`, `tests/progressive-generation.test.ts` (new)
 - **Implementation Details:**
-  - [ ] In `generator.ts`, after the single-pass story JSON succeeds:
+  - [x] In `generator.ts`, after the single-pass story JSON succeeds:
     1. Immediately save the initial `Book` (`status: 'generating'`, all text + `typographic`/`ambient` pages already complete!) to `libraryStore`.
     2. Generate the **Cover** and any `generated-full`/`generated-spot` images appearing on **Pages 0–1** (first reading spread) **first**, saving to `libraryStore` and emitting `generation:progress` with `firstSpreadReady: true`.
     3. Continue generating remaining illustrated pages (`index >= 2`) in the background, saving and emitting progress as each page finishes until `status: 'complete'`.
-  - [ ] On `ProgressScreen.tsx`, show a **"Start Reading Now"** button as soon as `firstSpreadReady` is true.
-  - [ ] In `ReaderScreen.tsx`, subscribe to `generation:progress` for the open `bookId` so newly completed page illustrations hot-swap in live without resetting the current `spread` or interrupting Read Aloud; render a calm themed shimmer placeholder on any `generated-*` page whose `image.file` is still `null` while `book.status === 'generating'`.
+  - [x] On `ProgressScreen.tsx`, show a **"Start Reading Now"** button as soon as `firstSpreadReady` is true.
+  - [x] In `ReaderScreen.tsx`, subscribe to `generation:progress` for the open `bookId` so newly completed page illustrations hot-swap in live without resetting the current `spread` or interrupting Read Aloud; render a calm themed shimmer placeholder on any `generated-*` page whose `image.file` is still `null` while `book.status === 'generating'`.
 - **Validation:**
   - Targeted: `npx vitest run tests/progressive-generation.test.ts`
   - Gate: `npm run typecheck && npm run lint && npm test`
@@ -302,26 +302,26 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
 
 ## Track 4: Arabic *Tashkeel* QA, Guardrails & Model Bake-Off Harness
 
-### [ ] A12 — Deterministic Arabic *Tashkeel*, Script & Verbatim Reference Validator (`Tier: Fast`)
+### [x] A12 — Deterministic Arabic *Tashkeel*, Script & Verbatim Reference Validator (`Tier: Fast`)
 - **Files:** `src/shared/arabicValidator.ts` (new), `src/main/ai/generator.ts`, `tests/arabic-validator.test.ts` (new)
 - **Implementation Details:**
-  - [ ] Implement pure, zero-dependency validation functions in `src/shared/arabicValidator.ts`:
+  - [x] Implement pure, zero-dependency validation functions in `src/shared/arabicValidator.ts`:
     - `measureTashkeelDensity(text: string): { arabicLetters: number; diacritics: number; ratio: number }` counting Unicode Arabic base letters (`\u0621-\u064A`) vs. harakat (`\u064B-\u0652`, `\u0670`).
     - `validateArabicPageText(text: string, options: { tashkeelLevel: TashkeelLevel; expectedReferences?: VerifiedReferenceEntry[] }): { valid: boolean; issues: string[] }`:
       - Minimum `ratio >= 0.45` when `tashkeelLevel === 'full'` (or `'auto'` for ages `<= 8`), and `ratio >= 0.12` when `tashkeelLevel === 'light'` (ignoring pages with `< 4` Arabic words).
       - Rejects stray Latin words (`/[A-Za-z]{3,}/`), raw markdown code fences (`` ``` ``), or leaked JSON keys (`"visualIntensity"`, `"sceneType"`).
       - When `expectedReferences` were injected for the book and quoted, verifies exact base-letter + harakat match against `entry.arabic`.
-  - [ ] In `generator.ts`, run `validateArabicPageText` on `language === 'ar'` story output. If invalid, perform **at most 1 targeted `story` JSON repair call** passing only the failing page indices and exact `issues[]`, and enqueue `cloud:enqueueEvent` (`type: 'quality.arabic_repair'`, `{ bookId, failedPageCount, repairedOk }`).
+  - [x] In `generator.ts`, run `validateArabicPageText` on `language === 'ar'` story output. If invalid, perform **at most 1 targeted `story` JSON repair call** passing only the failing page indices and exact `issues[]`, and enqueue `cloud:enqueueEvent` (`type: 'quality.arabic_repair'`, `{ bookId, failedPageCount, repairedOk }`).
 - **Validation:**
   - Targeted: `npx vitest run tests/arabic-validator.test.ts`
   - Gate: `npm run typecheck && npm run lint && npm test`
 
-### [ ] A13 — Reproducible CLI Model Bake-Off Harness (`scripts/bakeoff.mjs`) (`Tier: Standard`)
+### [x] A13 — Reproducible CLI Model Bake-Off Harness (`scripts/bakeoff.mjs`) (`Tier: Standard`)
 - **Files:** `scripts/bakeoff.mjs` (new), `package.json`, `tests/bakeoff-cli.test.ts` (new)
 - **Implementation Details:**
-  - [ ] Add `"bakeoff": "node scripts/bakeoff.mjs"` to `package.json`.
-  - [ ] Support CLI flags: `--dry-run` (zero network calls; validates env/config and prints planned request count + estimated USD cost using `cost.ts`), `--only=text|image|spot|tts`, `--url=<cloudBaseUrl>`, and `--token=<adminOrInstallToken>`.
-  - [ ] Execute 4 standardized benchmark suites and write `summary.json` + a self-contained visual/audio comparison `report.html` into `out/bakeoff-<ISO-timestamp>/` (already gitignored via `out/`):
+  - [x] Add `"bakeoff": "node scripts/bakeoff.mjs"` to `package.json`.
+  - [x] Support CLI flags: `--dry-run` (zero network calls; validates env/config and prints planned request count + estimated USD cost using `cost.ts`), `--only=text|image|spot|tts`, `--url=<cloudBaseUrl>`, and `--token=<adminOrInstallToken>`.
+  - [x] Execute 4 standardized benchmark suites and write `summary.json` + a self-contained visual/audio comparison `report.html` into `out/bakeoff-<ISO-timestamp>/` (already gitignored via `out/`):
     1. **Text (`text`):** 1-pass 10-page `ar` (`tashkeelLevel: 'full'`) and `en` story JSON across configured candidate text models (including `global.amazon.ergo-1.0` for English JSON speed, `skill_compile`/`safety`, and empirical Arabic *tashkeel* density) — scoring JSON schema pass rate, `measureTashkeelDensity().ratio`, latency, and USD cost.
     2. **Character Consistency (`image`):** 3 sequential scenes of the same child protagonist (using identical English `visualAnchor` + reference image where supported) across candidate full-image models.
     3. **Spot Vignettes (`spot`):** 5 isolated ages-9+ chapter sketches across candidate economy/spot models.

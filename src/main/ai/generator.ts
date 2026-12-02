@@ -783,7 +783,7 @@ export class BookGenerator {
             const normalizedPanels = book.format === 'graphic' ? normalizePanels([raw], book.comicPanelCount ?? 3) : [];
             const layout = defaultPageLayout(book, { index: pageIndex, panels: normalizedPanels });
             let imagePrompt = '';
-            let imageAspect: string | undefined;
+            let imageAspect: ImageAspect | undefined;
             if (visual.kind === 'generated-full' || visual.kind === 'generated-spot') {
               imagePrompt = visual.prompt?.trim() || raw.text?.trim() || '';
               imageAspect = visual.aspectRatio ?? aspectForLayout(layout);
