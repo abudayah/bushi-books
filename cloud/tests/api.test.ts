@@ -6,8 +6,8 @@ import {
 } from '../src/server/core/defaults';
 import type { ProviderClient, ProviderGenerateRequest, ProviderGenerateResult } from '../src/server/core/provider';
 import { InMemoryBushiStore } from '../src/server/core/store';
-import { createHandler } from '../amplify/functions/api/handler';
-import type { ApiEvent, ApiResult } from '../amplify/functions/api/handler';
+import { createHandler } from '../src/server/httpDispatcher';
+import type { ApiEvent, ApiResult } from '../src/server/httpDispatcher';
 
 function makeMockProvider(
   customExecute?: (req: ProviderGenerateRequest) => Promise<ProviderGenerateResult>,
