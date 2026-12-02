@@ -9,12 +9,8 @@ import {
   sha256,
   utcDateKey,
 } from './core/crypto';
-import { defaultServerConfig } from './core/defaults';
 import { isModelCompatibleForSlot } from './core/modelRegistry';
 import {
-  AlibabaProviderClient,
-  GeminiProviderClient,
-  RoutedProviderClient,
   candidateChainForTask,
   executeWithFallback,
   RouteAttemptsError,
@@ -769,7 +765,23 @@ async function handleAdminFeedback(store: BushiStore): Promise<ApiResult> {
   return json(200, { feedback });
 }
 
-// --- Owner admin routes (Cognito JWT authorizer enforced by API Gateway) ---
+async function handleAdminUsage(store: BushiStore): Promise<ApiResult> {
+  const usage = await store.listUsageLogs(500);
+  return json(200, { usage: usage.map(redactUsageRecord) });
+}
+
+async function handleAdminTelemetry(store: BushiStore): Promise<ApiResult> {
+  const events = await store.listTelemetryEvents(200);
+  return json(200, {
+    events: events.map((ev) => ({
+      ...ev,
+      type: redactText(ev.type),
+      ...(ev.payload !== undefined ? { payload: redactObject(ev.payload) as Record<string, unknown> } : {}),
+    })),
+  });
+}
+
+// --- Owner admin routes (Better Auth session enforced by the Gen 3 SSR layer) ---
 
 function checkAdminAuth(event: ApiEvent, adminEmails?: string[]): ApiResult | null {
   const claims = event.requestContext.authorizer?.jwt?.claims;
@@ -1165,7 +1177,7 @@ function validateRouting(value: unknown): string | null {
     const provider = value[providerField] as AiProvider;
     const model = value[modelField] as string;
     if (!isModelCompatibleForSlot(provider, model, slot)) {
-      return `routing.${modelField} (\"${model}\") is not compatible with ${provider} ${slot} capability.`;
+      return `routing.${modelField} ("${model}") is not compatible with ${provider} ${slot} capability.`;
     }
   }
   if (value.geminiThinkingBudget !== undefined) {
@@ -1358,6 +1370,12 @@ async function dispatchAdmin(event: ApiEvent, method: string, path: string, stor
   }
   if (section === 'summary' && segments.length === 2) {
     return method === 'GET' ? handleAdminSummary(store, now) : error(405, 'method_not_allowed', 'Use GET /admin/summary.');
+  }
+  if (section === 'usage' && segments.length === 2) {
+    return method === 'GET' ? handleAdminUsage(store) : error(405, 'method_not_allowed', 'Use GET /admin/usage.');
+  }
+  if (section === 'telemetry' && segments.length === 2) {
+    return method === 'GET' ? handleAdminTelemetry(store) : error(405, 'method_not_allowed', 'Use GET /admin/telemetry.');
   }
   if (section === 'codes' && segments.length === 2) {
     return method === 'POST' ? handleAdminCreateCode(event, store, defaultBookLimit, now) : error(405, 'method_not_allowed', 'Use POST /admin/codes.');

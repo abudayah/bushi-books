@@ -6,7 +6,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 ## Progress Summary
 
-**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `3 / 13` Done
+**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `4 / 13` Done
 
 ### Done (Baseline Foundation — `v1.0.21`)
 - **Desktop App (Electron + React):** Local-first bookshelf, story wizard, reader & full-screen reader, PDF export, local child profiles, EN/AR translations & RTL support, and cross-platform packaging (macOS, Windows, ChromeOS).
@@ -17,7 +17,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 | Track | Scope | Tasks | Status |
 | :--- | :--- | :---: | :---: |
-| **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `In Progress` (`A1`–`A3` Done; next: `A4`) |
+| **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `Done` (`A1`–`A4` complete) |
 | **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `Planned` |
 | **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `Planned` |
 | **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A12`–`A13` | `Planned` |
@@ -122,15 +122,15 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
   - Targeted: `npm --prefix cloud test -- tests/api.test.ts tests/capability-enforcement.test.ts`
   - Gate: `npm --prefix cloud test && npm test` (verify Electron `tests/cloud.test.ts` passes).
 
-### [ ] A4 — Rebuild Cloud Admin Console with Cloudscape, `react-hook-form-cloudscape` & `zod` (`Tier: Standard`)
+### [x] A4 — Rebuild Cloud Admin Console with Cloudscape, `react-hook-form-cloudscape` & `zod` (`Tier: Standard`)
 - **Files:** `cloud/package.json`, `cloud/src/` (Admin layout, pages, forms, schemas), `cloud/tests/admin-schemas.test.ts` (new)
 - **Implementation Details:**
-  - [ ] **Consult Cloudscape MCP first** for layout patterns, component APIs, and best practices. Skip accessibility polish (`ariaLabels`/`i18nStrings` beyond required TypeScript props).
-  - [ ] Install `@cloudscape-design/components`, `@cloudscape-design/global-styles`, `@cloudscape-design/collection-hooks`, `react-hook-form`, `react-hook-form-cloudscape`, `@hookform/resolvers`, and `zod`; remove `@tailwindcss/vite`, `tailwindcss`, `@aws-amplify/ui-react`, and custom Tailwind classes in `cloud/src/styles.css` (import `@cloudscape-design/global-styles/index.css`).
-  - [ ] Structure the Admin shell using Cloudscape best practices:
+  - [x] **Consult Cloudscape MCP first** for layout patterns, component APIs, and best practices. Skip accessibility polish (`ariaLabels`/`i18nStrings` beyond required TypeScript props). *(MCP server unavailable this session; verified APIs against the installed `@cloudscape-design/components` and `react-hook-form-cloudscape` TypeScript typings instead.)*
+  - [x] Install `@cloudscape-design/components`, `@cloudscape-design/global-styles`, `@cloudscape-design/collection-hooks`, `react-hook-form`, `react-hook-form-cloudscape`, `@hookform/resolvers`, and `zod`; remove `@tailwindcss/vite`, `tailwindcss`, `@aws-amplify/ui-react`, and custom Tailwind classes in `cloud/src/styles.css` (import `@cloudscape-design/global-styles/index.css`).
+  - [x] Structure the Admin shell using Cloudscape best practices:
     - `TopNavigation` (app title, signed-in owner email, sign-out, JSON export action) + `AppLayout` with `SideNavigation` across clean sections (**Overview**, **Activation Groups & Codes**, **Installations**, **AI Routing & Capabilities**, **Built-in Skills & References**, **Usage & Telemetry**, **Feedback**) + centralized `Flashbar` notifications.
-  - [ ] Use `Table` + `@cloudscape-design/collection-hooks` (`useCollection` for text filtering, sorting, and pagination) on **Activation Groups**, **Installations**, **Usage Logs**, **Telemetry Events**, and **Feedback**.
-  - [ ] Create shared `zod` schemas (`cloud/src/schemas/adminForms.ts`) + `zodResolver` + `react-hook-form-cloudscape` (`CFormField`, `CInput`, `CSelect`, `CMultiselect`, `CTextarea`, `CToggle`) for every interactive form:
+  - [x] Use `Table` + `@cloudscape-design/collection-hooks` (`useCollection` for text filtering, sorting, and pagination) on **Activation Groups**, **Installations**, **Usage Logs**, **Telemetry Events**, and **Feedback**.
+  - [x] Create shared `zod` schemas (`cloud/src/schemas/adminForms.ts`) + `zodResolver` + `react-hook-form-cloudscape` (`CFormField`, `CInput`, `CSelect`, `CMultiselect`, `CTextarea`, `CToggle`) for every interactive form:
     1. **Sign-In Form** (Better Auth email/password or magic link)
     2. **Create / Edit Activation Group & Issue Code Modal** (`label`, `dailyBookLimit`, `dailySecondaryLimit`, `redemptionsPaused`, `developerModeEnabled`, capability overrides)
     3. **Edit Installation Drawer / Modal** (`label`, `revoked`, `developerModeEnabled`)
