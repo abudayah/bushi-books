@@ -464,10 +464,6 @@ function renderReport(summary) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bushi Books Model Bake-Off</title><style>:root{color-scheme:dark;font:15px/1.5 system-ui;background:#111827;color:#f3f4f6}body{max-width:1200px;margin:auto;padding:2rem}article{background:#1f2937;border:1px solid #475569;border-radius:14px;padding:1rem;margin:1rem 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem}figure{margin:0}img{width:100%;height:220px;object-fit:contain;background:#0b1220;border-radius:8px}audio{width:100%}</style><body><h1>Bushi Books Model Bake-Off</h1><p>${htmlEscape(summary.generatedAt)} · ${summary.plannedRequests} planned requests · $${summary.estimatedUsd.toFixed(6)}</p><h2>Text: Arabic and English</h2>${text}<h2>Character consistency: three scenes</h2>${gallery(summary.results.image,'scenes',3)}<h2>Spot vignettes: five sketches</h2>${gallery(summary.results.spot,'sketches',5)}<h2>Bilingual TTS</h2>${audio}</body></html>`;
 }
 
-function printHelp() {
-  process.stdout.write('Bushi Books bake-off: npm run bakeoff -- --dry-run | --url=<cloud-api> --token=<admin-or-install-token> [--only=text|image|spot|tts]\n');
-}
-
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) return printHelp();

@@ -19,8 +19,8 @@ describe('measureTashkeelDensity', () => {
   it('counts Arabic base letters and harakat only', () => {
     expect(measureTashkeelDensity('بِسْمِ')).toEqual({
       arabicLetters: 3,
-      diacritics: 2,
-      ratio: 2 / 3,
+      diacritics: 3,
+      ratio: 1,
     });
   });
 
