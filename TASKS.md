@@ -6,7 +6,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 ## Progress Summary
 
-**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `1 / 13` Done
+**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `2 / 13` Done
 
 ### Done (Baseline Foundation — `v1.0.21`)
 - **Desktop App (Electron + React):** Local-first bookshelf, story wizard, reader & full-screen reader, PDF export, local child profiles, EN/AR translations & RTL support, and cross-platform packaging (macOS, Windows, ChromeOS).
@@ -17,7 +17,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 | Track | Scope | Tasks | Status |
 | :--- | :--- | :---: | :---: |
-| **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `In Progress` (`A1` Done; next: `A2`) |
+| **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `In Progress` (`A1`–`A2` Done; next: `A3`) |
 | **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `Planned` |
 | **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `Planned` |
 | **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A12`–`A13` | `Planned` |
@@ -92,10 +92,10 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
   - Targeted: `npm --prefix cloud test -- tests/provider-routing.test.ts`
   - Gate: `npm --prefix cloud run deploy:check && npm --prefix cloud test`
 
-### [ ] A2 — PostgreSQL Schema & `PostgresBushiStore` Implementation (`Tier: Strong`)
+### [x] A2 — PostgreSQL Schema & `PostgresBushiStore` Implementation (`Tier: Strong`)
 - **Files:** `cloud/src/server/core/store.ts`, `cloud/src/server/db/schema.sql` (or Drizzle/pg migrations), `cloud/src/server/db/postgresStore.ts`, `cloud/tests/postgres-store.test.ts` (new)
 - **Implementation Details:**
-  - [ ] Implement relational PostgreSQL tables matching all 22 methods of `BushiStore` (`store.ts` L31–L83):
+  - [x] Implement relational PostgreSQL tables matching all 22 methods of `BushiStore` (`store.ts` L31–L83):
     - `server_configs (id INT PRIMARY KEY DEFAULT 1, version INT NOT NULL, config_json JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL)`
     - `activation_groups (activation_group_id TEXT PRIMARY KEY, label TEXT, revoked BOOLEAN, redemptions_paused BOOLEAN, daily_book_limit INT, daily_secondary_limit INT, developer_mode_enabled BOOLEAN, capabilities JSONB, legacy BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)`
     - `activation_codes (code_hash TEXT PRIMARY KEY, code_preview TEXT, label TEXT, mode TEXT, daily_book_limit INT, activation_group_id TEXT REFERENCES activation_groups, redemptions_paused BOOLEAN, redemption_count INT, last_redeemed_at TIMESTAMPTZ, rotated_at TIMESTAMPTZ, redeemed_at TIMESTAMPTZ, installation_id TEXT, revoked BOOLEAN, created_at TIMESTAMPTZ)`
@@ -105,7 +105,7 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
     - `usage_logs (usage_id TEXT PRIMARY KEY, installation_id TEXT, activation_group_id TEXT, utc_date TEXT, task TEXT, book_id TEXT, provider TEXT, model TEXT, status TEXT, duration_ms INT, input_tokens INT, output_tokens INT, cached_tokens INT, image_count INT DEFAULT 0, audio_seconds NUMERIC(10,2) DEFAULT 0, char_count INT DEFAULT 0, estimated_cost_usd NUMERIC(12,6) DEFAULT 0, provider_request_id TEXT, route_attempts JSONB, error_code TEXT, error_message TEXT, created_at TIMESTAMPTZ)` (indexes on `utc_date`, `book_id`, `installation_id`)
     - `telemetry_events (installation_id TEXT, event_id TEXT, activation_group_id TEXT, type TEXT, timestamp TIMESTAMPTZ, app_version TEXT, os TEXT, payload JSONB, received_at TIMESTAMPTZ, PRIMARY KEY (installation_id, event_id))` — deduplicate via `ON CONFLICT (installation_id, event_id) DO NOTHING` returning `{ inserted, duplicates }`.
     - `feedback_records` and `teacher_skill_logs`.
-  - [ ] Keep `InMemoryBushiStore` updated with the same interface so unit tests run in <1s without requiring a live DB, and gate live PostgreSQL contract tests behind `TEST_DATABASE_URL` (skipping cleanly when unset, running automatically when local Gen 3 Postgres is up).
+  - [x] Keep `InMemoryBushiStore` updated with the same interface so unit tests run in <1s without requiring a live DB, and gate live PostgreSQL contract tests behind `TEST_DATABASE_URL` (skipping cleanly when unset, running automatically when local Gen 3 Postgres is up).
 - **Validation:**
   - Targeted: `npm --prefix cloud test -- tests/activation-groups.test.ts tests/postgres-store.test.ts`
   - Gate: `npm --prefix cloud test`
