@@ -10,7 +10,7 @@ import {
   type PgQueryResult,
 } from '../src/server/db/postgresStore';
 
-const MIGRATIONS_DIR = path.resolve(__dirname, '../migrations');
+const MIGRATIONS_DIR = path.resolve(__dirname, '../../migrations');
 
 const EXPECTED_TABLES = [
   'server_configs',
