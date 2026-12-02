@@ -1,220 +1,320 @@
 # Bushi Books — Phase 1 Alpha Implementation Tasks
 
-This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering work into self-contained, independently verifiable tasks so any developer or AI coding agent can pick up a task, implement it cleanly, and verify it with automated tests.
+This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering work into self-contained, contract-specified tasks so any developer or AI coding agent (including fast/lightweight executor models) can implement and verify tasks in a single clean pass without wasting tokens rediscovering codebase internals.
 
 ---
 
 ## Progress Summary
 
-**Overall Phase 1 Engineering:** Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `0 / 12` Done
+**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `0 / 13` Done
 
 ### Done (Baseline Foundation — `v1.0.21`)
 - **Desktop App (Electron + React):** Local-first bookshelf, story wizard, reader & full-screen reader, PDF export, local child profiles, EN/AR translations & RTL support, and cross-platform packaging (macOS, Windows, ChromeOS).
-- **Unified Access & Controls:** `Read-only` vs. `Activated` capability contract, activation groups, server-side capability enforcement, and Admin-controlled Developer Mode.
+- **Unified Access & Controls:** `Read-only` vs. `Activated` capability contract (`src/shared/access.ts`), activation groups, server-side capability enforcement, and Admin-controlled Developer Mode.
 - **Cloud Foundation (Gen 2):** Amplify Gen 2 backend (`cloud/`), AI provider proxy (Alibaba + Gemini), model fallback routing, Admin console, offline event queue, and feedback queue.
 
-### In Progress / Up Next (`A1`–`A12`)
+### In Progress / Up Next (`A1`–`A13`)
 
 | Track | Scope | Tasks | Status |
 | :--- | :--- | :---: | :---: |
-| **1. Amplify Gen 3 Migration** | Serverless PostgreSQL, Better Auth Admin, unified SSR/API routes | `A1`–`A3` | `Up Next` (start with `A1`) |
-| **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A4`–`A6` | `Planned` |
-| **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A7`–`A10` | `Planned` |
-| **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A11`–`A12` | `Planned` |
+| **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `Up Next` (start with `A1`) |
+| **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `Planned` |
+| **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `Planned` |
+| **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A12`–`A13` | `Planned` |
 
 ---
 
-## Contributor & AI Agent Guidelines
+## Contributor & AI Agent Token-Efficiency Rules
 
-1. **Read before editing:** Always inspect the referenced files before making changes. Preserve existing TypeScript contracts and backward compatibility with locally saved books unless a task explicitly migrates them.
-2. **Keep changes atomic:** Complete one task ID (`A1`–`A12`) per pull request or commit series. Check off `- [x]` on the task header and sub-items when verified.
-3. **Server-authoritative boundaries:** Never expose provider API keys to the Electron renderer (`src/renderer/`) or public client bundles (never prefix server secrets with `NEXT_PUBLIC_` or `PUBLIC_`). Never rely solely on UI button hiding for capability enforcement.
-4. **Preserve offline reading:** Books already saved on a device must always remain readable offline (`src/main/store/libraryStore.ts`).
-5. **Bilingual & RTL parity:** Every new user-facing string must be added to both `src/renderer/i18n/en.ts` and `src/renderer/i18n/ar.ts`, using CSS logical properties (`ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `end-*`, `text-start`) so Arabic (`dir="rtl"`) mirrors cleanly.
-6. **Verify before finishing:** Every task must pass:
-   - Desktop app typecheck & tests: `npm run typecheck && npm run lint && npm test`
-   - Cloud backend build & tests: `npm --prefix cloud run build && npm --prefix cloud test`
+1. **Read large files by slice, not in full:** `src/main/ai/generator.ts` (~1,526 lines) and `cloud/amplify/functions/api/handler.ts` (~1,455 lines) are large. Use `grep -n` to locate target functions and read 120–200 line ranges rather than loading the entire file into context.
+2. **Iterate with single-file tests, finalize once with the full suite:**
+   - During edits, run **only the targeted test file** listed in each task's **Validation** block (e.g., `npx vitest run tests/arabic-validator.test.ts`).
+   - Run the full gate (`npm run typecheck && npm run lint && npm test` and/or `npm --prefix cloud run build && npm --prefix cloud test`) **only once** at the end of the task.
+3. **Keep changes atomic:** Complete one task ID (`A1`–`A13`) per PR/commit series. Check off `- [x]` on the task header, sub-items, and Progress Summary count when verified.
+4. **Server-authoritative boundaries:** Never expose provider API keys to `src/renderer/` or public web bundles (never prefix secrets with `NEXT_PUBLIC_` or `PUBLIC_`). Enforce capabilities on both renderer UX and main/backend handlers.
+5. **Preserve offline reading & legacy books:** Existing books on disk (`src/main/store/libraryStore.ts` and `starter-books/`) must always load and render without migration crashes.
+6. **Bilingual & RTL parity (Desktop App):** Add every new Electron UI key to **both** `src/renderer/i18n/en.ts` and `src/renderer/i18n/ar.ts`. Use CSS logical properties (`ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `end-*`, `text-start`). *(Cloud Admin UI is English-only internal ops.)*
 
 ### Suggested AI Model Tiers
-- **`Tier: Fast`** — Focused UI components, i18n copy, event emitters, deterministic validators, unit tests.
-- **`Tier: Standard`** — Full-stack plumbing, SQL queries, IPC wiring, Admin dashboard views, CLI scripts.
-- **`Tier: Strong`** — Infrastructure migration (Amplify Gen 3), PostgreSQL store design, multi-provider AI routing, polymorphic scene schema & generation pipeline.
+- **`Tier: Fast`** — Focused UI components, i18n copy, event emitters, deterministic validators, unit tests (`A7`, `A12`).
+- **`Tier: Standard`** — Full-stack plumbing, Cloudscape Admin pages/forms, SQL rollups, IPC wiring, CLI scripts (`A4`, `A5`, `A6`, `A11`, `A13`).
+- **`Tier: Strong`** — Infrastructure migration (Amplify Gen 3), PostgreSQL store, multi-provider AI routing, polymorphic scene schema & generation refactor (`A1`, `A2`, `A3`, `A8`, `A9`, `A10`).
 
 ---
 
-## Track 1: AWS Amplify Gen 3 Backend Migration (`cloud/`)
+## Reference Contracts & Codebase Gotchas (Read Before Coding)
 
-Migrate `cloud/` early—while Alpha has zero external production migration debt—from Amplify Gen 2 (DynamoDB + Cognito + CDK Lambda/API Gateway) to **AWS Amplify Gen 3** (serverless scale-to-zero PostgreSQL, Better Auth, unified full-stack SSR/API hosting, and native AI agent CLI tooling), while keeping the Electron HTTP contract (`src/main/cloud/cloudClient.ts`) 100% compatible.
+### 1. Cloud Admin UI Standard: AWS Cloudscape + `react-hook-form-cloudscape` + `zod`
+All pages, tables, modals, and forms in the `cloud/` Admin console **must** follow this exact stack:
+- **Packages:** `@cloudscape-design/components`, `@cloudscape-design/global-styles`, `@cloudscape-design/collection-hooks`, `react-hook-form`, `react-hook-form-cloudscape`, `@hookform/resolvers`, and `zod`. (Remove Tailwind CSS and `@aws-amplify/ui-react` from `cloud/`.)
+- **Use Cloudscape MCP First:** Before writing or modifying any Cloudscape component or layout, query the **Cloudscape MCP** server tools to verify exact component props, event `detail` shapes, layout patterns, and Cloudscape best practices (`AppLayout`, `SideNavigation`, `TopNavigation`, `ContentLayout`, `Header`, `SpaceBetween`, `Container`, `ColumnLayout`, `KeyValuePairs`, `Table` + `useCollection`, `Flashbar`, `Modal`, `SplitPanel`, `StatusIndicator`). Never write custom CSS spacing/layout wrappers around Cloudscape components.
+- **Forms & Validation:** Every Admin form must define a `zod` schema + `useForm({ resolver: zodResolver(schema) })` and bind inputs via `react-hook-form-cloudscape` (`CFormField`, `CInput`, `CSelect`, `CMultiselect`, `CTextarea`, `CToggle`, `CAttributeEditor`, etc.) wrapped in Cloudscape `<Form>` so field-level `errorText` renders automatically.
+- **Skip Accessibility Polish in Phase 1:** Do **not** spend tokens on WCAG audits, custom `ariaLabels` maps, or exhaustive `i18nStrings` objects beyond minimal TypeScript-required props.
+
+### 2. Electron ↔ Cloud Wire Contract (`src/main/cloud/cloudClient.ts`)
+Any backend change in `cloud/` **must** preserve these exact wire conventions so installed desktop clients do not break:
+- **Client Auth Header:** `Authorization: Bearer bb_inst_<random>` (server SHA-256 hashes the raw bearer token via `hashToken()` in `crypto.ts` and looks up `store.findInstallationByTokenHash(tokenHash)`).
+- **Error Envelope:** `{ error: { code: string, message: string }, quota?: QuotaInfo }`
+  - `429` + `error.code === 'quota_exceeded'` (+ `quota` object) → maps to `CloudQuotaError` on client.
+  - `403` + `error.code` in `'revoked' | 'group_revoked' | 'expired'` → marks local activation revoked (`CloudRevokedError`).
+  - `403` + `error.code === 'capability_disabled'` → capability gate rejection.
+- **Client Endpoints:** `GET /health`, `POST /activate`, `GET /config`, `POST /generate`, `POST /skills/compile`, `POST /events` (body: `{ events: CloudEvent[] }`), `POST /feedback`.
+- **Owner Admin Endpoints:** `GET /admin/summary`, `GET /admin/feedback`, `GET /admin/config`, `PUT /admin/config`, `POST /admin/codes`, `PUT /admin/codes/:codeId`, `PUT /admin/groups/:id`, `POST /admin/groups/:id/rotate`, `PUT /admin/installations/:id`, `POST /admin/routing/test`, `GET /admin/export`.
+
+### 3. `EventQueue` Blocked Payload Keys Trap (`src/main/cloud/eventQueue.ts` L66–L104)
+`CloudEventQueue` normalizes payload property names (lowercase, stripping underscores/hyphens) and **silently drops** any key matching `BLOCKED_PAYLOAD_KEYS`:
+- **Blocked (NEVER use in event payloads):** `age`, `text`, `story`, `storytext`, `content`, `messages`, `prompt`, `negativeprompt`, `rawtext`, `audio`, `audiodata`, `transcript`, `childname`, `profilename`, `profile`, `profiles`, `displayname`, `illustration`, `instruction`.
+- **Safe alternatives to use instead:** `ageBand` (`'1-4' | '5-8' | '9+'` or `'toddler' | 'early' | 'middle' | 'older'`), `bookLanguage`, `pageCount`, `spreadIndex`, `totalSpreads`, `durationMs`, `layoutChoice`, `visualKind`, `errorCode`.
+
+### 4. Existing Regeneration IPC (`src/shared/ipc.ts` L114)
+Single-page illustration regeneration **already has an IPC contract**—reuse it rather than inventing a duplicate channel:
+- `'library:regenerate': { req: { bookId: string; pageIndex: number | null; reason?: string }; res: Book }`
+
+### 5. Backward-Compatible `BookPage` Rule (`src/shared/types.ts` L392–L416)
+`BookPage.image` (`BookImage`) is non-optional across existing books, `BookSheet.tsx`, and PDF export (`src/main/pdf/template.ts`). Whenever a page uses a zero-image polymorphic visual (`reuse-scene`, `typographic`, `ambient`), always populate:
+```ts
+image: { file: null, thumbFile: null, prompt: '', source: 'none', model: null }
+```
+
+---
+
+## Track 1: AWS Amplify Gen 3 Backend & Cloudscape Admin Migration (`cloud/`)
+
+Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind SPA) to **AWS Amplify Gen 3** (serverless scale-to-zero PostgreSQL, Better Auth, unified full-stack SSR/API hosting) with an **AWS Cloudscape + `react-hook-form-cloudscape` + `zod`** Admin console.
 
 ### [ ] A1 — Amplify Gen 3 Pre-Flight, Scaffold & Agent Skill Setup (`Tier: Strong`)
-**Context:** AWS Amplify Gen 3 (`aws amplifygen3`) bundles full-stack SSR hosting, serverless PostgreSQL, Better Auth, and preview environments, and supports native AI agent workflows.
-- **Files:** `cloud/`, `amplify.yml`, `cloud/amplify.yml`, `.gitignore`
-- **Work:**
-  - [ ] Verify Amplify Gen 3 regional availability (prefer closest European region to MENA, e.g., `eu-central-1` if enabled or `eu-west-1` Ireland) and verify server-route execution timeout limits for synchronous LLM/image/TTS proxy requests.
-  - [ ] Install/configure the Amplify Gen 3 CLI workflow (`aws amplifygen3`) and register the official AWS Amplify agent skill if applicable, ensuring `.gitignore` excludes any local `.amplify*` or `.env*` secrets.
-  - [ ] Scaffold the unified full-stack Gen 3 app in `cloud/` (e.g., Next.js App Router or Astro SSR) alongside the existing pure-TypeScript domain modules in `cloud/amplify/functions/api/core/` (`crypto.ts`, `defaults.ts`, `modelRegistry.ts`, `provider.ts`, `skillsCompiler.ts`, `types.ts`) before deleting Gen 2 files.
-- **Acceptance Criteria:**
-  - Local Gen 3 dev server boots cleanly (`aws amplifygen3 local run` or `npm --prefix cloud run dev`) with local PostgreSQL connectivity and zero leaked secrets.
+- **Files:** `cloud/package.json`, `amplify.yml`, `cloud/amplify.yml`, `.gitignore`, `cloud/src/`
+- **Implementation Details:**
+  - [ ] Verify Amplify Gen 3 CLI (`aws amplifygen3`) regional availability (select closest supported European region, e.g., `eu-central-1` Frankfurt if available, otherwise `eu-west-1` Ireland) and document the server-route execution timeout ceiling (Gen 2 API Gateway had a hard 30s limit).
+  - [ ] Relocate the pure-TypeScript backend core (`crypto.ts`, `defaults.ts`, `modelRegistry.ts`, `provider.ts`, `skillsCompiler.ts`, `types.ts`, and `InMemoryBushiStore` from `store.ts`) from `cloud/amplify/functions/api/core/` into `cloud/src/server/core/` and update imports in `cloud/tests/*.test.ts` so existing tests continue running during migration.
+  - [ ] Scaffold the unified Gen 3 full-stack app in `cloud/` (Next.js App Router or Astro SSR) with local dev configuration (`aws amplifygen3 local init --type fullstack`) and update `.gitignore` for any Gen 3 local state/env files.
+- **Validation:**
+  - Targeted: `npm --prefix cloud test -- tests/provider-routing.test.ts`
+  - Gate: `npm --prefix cloud run deploy:check && npm --prefix cloud test`
 
 ### [ ] A2 — PostgreSQL Schema & `PostgresBushiStore` Implementation (`Tier: Strong`)
-**Context:** Current backend persistence is abstracted behind the `BushiStore` interface (`cloud/amplify/functions/api/core/store.ts`) backed by single-table DynamoDB. Replacing DynamoDB with Gen 3's serverless PostgreSQL makes cost rollups, funnel analytics, and future atomic quota/ledger operations clean SQL queries.
-- **Files:** `cloud/amplify/functions/api/core/store.ts` (move to `cloud/src/server/core/`), SQL migration files in `cloud/`
-- **Work:**
-  - [ ] Design clean relational PostgreSQL migrations for:
-    - `server_configs` (versioned routing, capabilities, built-in skills, verified references, safety policy)
-    - `activation_groups`, `activation_codes`, `installations`
-    - `daily_quotas` (atomic SQL `INSERT ... ON CONFLICT DO UPDATE` so concurrent device requests cannot race)
-    - `usage_logs` (indexed by `utc_date`, `book_id`, `installation_id`, `task`, `model`, plus `estimated_cost_usd` column ready for `A5`)
-    - `telemetry_events` (`JSONB` payload indexed by `type` and `received_at`)
-    - `feedback_records` and `skill_logs`
-  - [ ] Implement `PostgresBushiStore` conforming to `BushiStore` (preserving `InMemoryBushiStore` for fast unit tests).
-  - [ ] Add integration/contract tests running the same `BushiStore` test suite against both `InMemoryBushiStore` and PostgreSQL.
-- **Acceptance Criteria:**
-  - All existing `BushiStore` behaviors (group quotas, code rotation, pause redemptions, idempotent `bookId` counting, config versioning) pass identically.
+- **Files:** `cloud/src/server/core/store.ts`, `cloud/src/server/db/schema.sql` (or Drizzle/pg migrations), `cloud/src/server/db/postgresStore.ts`, `cloud/tests/postgres-store.test.ts` (new)
+- **Implementation Details:**
+  - [ ] Implement relational PostgreSQL tables matching all 22 methods of `BushiStore` (`store.ts` L31–L83):
+    - `server_configs (id INT PRIMARY KEY DEFAULT 1, version INT NOT NULL, config_json JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL)`
+    - `activation_groups (activation_group_id TEXT PRIMARY KEY, label TEXT, revoked BOOLEAN, redemptions_paused BOOLEAN, daily_book_limit INT, daily_secondary_limit INT, developer_mode_enabled BOOLEAN, capabilities JSONB, legacy BOOLEAN, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)`
+    - `activation_codes (code_hash TEXT PRIMARY KEY, code_preview TEXT, label TEXT, mode TEXT, daily_book_limit INT, activation_group_id TEXT REFERENCES activation_groups, redemptions_paused BOOLEAN, redemption_count INT, last_redeemed_at TIMESTAMPTZ, rotated_at TIMESTAMPTZ, redeemed_at TIMESTAMPTZ, installation_id TEXT, revoked BOOLEAN, created_at TIMESTAMPTZ)`
+    - `redemption_attempts (code_hash TEXT, window_key TEXT, attempt_count INT, PRIMARY KEY (code_hash, window_key))` — atomic `INSERT ... ON CONFLICT DO UPDATE SET attempt_count = redemption_attempts.attempt_count + 1 RETURNING attempt_count`
+    - `installations (installation_id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, label TEXT, display_name TEXT, email TEXT, mode TEXT, activation_group_id TEXT, daily_book_limit INT, daily_secondary_limit INT, revoked BOOLEAN, developer_mode_enabled BOOLEAN, app_version TEXT, os TEXT, created_at TIMESTAMPTZ, last_active_at TIMESTAMPTZ)` (index on `token_hash`)
+    - `daily_quotas (owner_id TEXT, utc_date TEXT, book_ids TEXT[] NOT NULL DEFAULT '{}', secondary_ops INT NOT NULL DEFAULT 0, updated_at TIMESTAMPTZ, PRIMARY KEY (owner_id, utc_date))` — implement `reserveBookSlot` and `reserveSecondaryOp` atomically in a single SQL transaction/CTE so concurrent devices in the same `activationGroupId` cannot race past `limit`, while keeping repeated `bookId` retries idempotent (`alreadyCounted: true`).
+    - `usage_logs (usage_id TEXT PRIMARY KEY, installation_id TEXT, activation_group_id TEXT, utc_date TEXT, task TEXT, book_id TEXT, provider TEXT, model TEXT, status TEXT, duration_ms INT, input_tokens INT, output_tokens INT, cached_tokens INT, image_count INT DEFAULT 0, audio_seconds NUMERIC(10,2) DEFAULT 0, char_count INT DEFAULT 0, estimated_cost_usd NUMERIC(12,6) DEFAULT 0, provider_request_id TEXT, route_attempts JSONB, error_code TEXT, error_message TEXT, created_at TIMESTAMPTZ)` (indexes on `utc_date`, `book_id`, `installation_id`)
+    - `telemetry_events (installation_id TEXT, event_id TEXT, activation_group_id TEXT, type TEXT, timestamp TIMESTAMPTZ, app_version TEXT, os TEXT, payload JSONB, received_at TIMESTAMPTZ, PRIMARY KEY (installation_id, event_id))` — deduplicate via `ON CONFLICT (installation_id, event_id) DO NOTHING` returning `{ inserted, duplicates }`.
+    - `feedback_records` and `teacher_skill_logs`.
+  - [ ] Keep `InMemoryBushiStore` updated with the same interface so unit tests run in <1s without requiring a live DB, and gate live PostgreSQL contract tests behind `TEST_DATABASE_URL` (skipping cleanly when unset, running automatically when local Gen 3 Postgres is up).
+- **Validation:**
+  - Targeted: `npm --prefix cloud test -- tests/activation-groups.test.ts tests/postgres-store.test.ts`
+  - Gate: `npm --prefix cloud test`
 
-### [ ] A3 — Unified Server API Routes, Better Auth Admin & Gen 2 Cutover (`Tier: Strong`)
-**Context:** Port the HTTP endpoints from `cloud/amplify/functions/api/handler.ts` and the owner Admin console (`cloud/src/App.tsx`) onto the Gen 3 app, replacing Cognito JWT checks with **Better Auth** owner authentication.
-- **Files:** `cloud/src/`, `src/main/cloud/cloudClient.ts`, `cloud/tests/*.test.ts`
-- **Work:**
-  - [ ] Expose identical client routes (`/health`, `/activate`, `/config`, `/generate`, `/skills/compile`, `/events`, `/feedback`) so `src/main/cloud/cloudClient.ts` requires **zero breaking protocol changes** (only base URL config).
-  - [ ] Configure **Better Auth** restricted strictly to an allowlist of owner admin email(s) (`ADMIN_EMAIL_ALLOWLIST`), protecting all `/admin/*` API routes and the Admin UI.
-  - [ ] Migrate server-only provider secrets (`ALIBABA_API_KEY`, `GEMINI_API_KEY`, etc.) to Gen 3 environment secrets (`process.env.*` in server routes only).
-  - [ ] Port and pass all existing backend test suites (`activation-email`, `activation-groups`, `api`, `capability-enforcement`, `provider-routing`, `routing-fallback`), then remove obsolete Gen 2 CDK/Cognito/DynamoDB dependencies (`@aws-amplify/backend`, `aws-cdk-lib`, `@aws-sdk/client-dynamodb`).
-- **Acceptance Criteria:**
-  - `npm --prefix cloud test` and `npm --prefix cloud run build` pass cleanly; Electron app activates, fetches `/config`, generates a story via `/generate`, and submits `/events` and `/feedback` end-to-end against the Gen 3 backend.
+### [ ] A3 — Unified Server API Routes, Better Auth Protection & Gen 2 Cutover (`Tier: Strong`)
+- **Files:** `cloud/src/server/` (API route handlers + Better Auth config), `cloud/amplify/` (delete after cutover), `cloud/package.json`, `cloud/tests/*.test.ts`
+- **Implementation Details:**
+  - [ ] Extract framework-agnostic HTTP route dispatch from `cloud/amplify/functions/api/handler.ts` into `cloud/src/server/httpDispatcher.ts` (accepting standard Web `Request` → `Response`) so all 6 existing `cloud/tests/*.test.ts` files test the exact production handler directly without API Gateway event shims.
+  - [ ] Mount all client routes (`/health`, `/activate`, `/config`, `/generate`, `/skills/compile`, `/events`, `/feedback`) and `/admin/*` routes inside the Gen 3 SSR app.
+  - [ ] Configure **Better Auth** for the Admin session and `/admin/*` routes, enforcing `ADMIN_EMAIL_ALLOWLIST` (comma-separated owner emails; reject any authenticated user not on the allowlist with `403`).
+  - [ ] Read AI provider keys strictly from server `process.env` (`ALIBABA_API_KEY`, `GEMINI_API_KEY`, etc. — zero client exposure).
+  - [ ] Delete legacy Gen 2 `cloud/amplify/` folder and strip `@aws-amplify/backend*`, `aws-amplify`, `aws-cdk-lib`, `constructs`, and `@aws-sdk/*-dynamodb` from `cloud/package.json`.
+- **Validation:**
+  - Targeted: `npm --prefix cloud test -- tests/api.test.ts tests/capability-enforcement.test.ts`
+  - Gate: `npm --prefix cloud test && npm test` (verify Electron `tests/cloud.test.ts` passes).
+
+### [ ] A4 — Rebuild Cloud Admin Console with Cloudscape, `react-hook-form-cloudscape` & `zod` (`Tier: Standard`)
+- **Files:** `cloud/package.json`, `cloud/src/` (Admin layout, pages, forms, schemas), `cloud/tests/admin-schemas.test.ts` (new)
+- **Implementation Details:**
+  - [ ] **Consult Cloudscape MCP first** for layout patterns, component APIs, and best practices. Skip accessibility polish (`ariaLabels`/`i18nStrings` beyond required TypeScript props).
+  - [ ] Install `@cloudscape-design/components`, `@cloudscape-design/global-styles`, `@cloudscape-design/collection-hooks`, `react-hook-form`, `react-hook-form-cloudscape`, `@hookform/resolvers`, and `zod`; remove `@tailwindcss/vite`, `tailwindcss`, `@aws-amplify/ui-react`, and custom Tailwind classes in `cloud/src/styles.css` (import `@cloudscape-design/global-styles/index.css`).
+  - [ ] Structure the Admin shell using Cloudscape best practices:
+    - `TopNavigation` (app title, signed-in owner email, sign-out, JSON export action) + `AppLayout` with `SideNavigation` across clean sections (**Overview**, **Activation Groups & Codes**, **Installations**, **AI Routing & Capabilities**, **Built-in Skills & References**, **Usage & Telemetry**, **Feedback**) + centralized `Flashbar` notifications.
+  - [ ] Use `Table` + `@cloudscape-design/collection-hooks` (`useCollection` for text filtering, sorting, and pagination) on **Activation Groups**, **Installations**, **Usage Logs**, **Telemetry Events**, and **Feedback**.
+  - [ ] Create shared `zod` schemas (`cloud/src/schemas/adminForms.ts`) + `zodResolver` + `react-hook-form-cloudscape` (`CFormField`, `CInput`, `CSelect`, `CMultiselect`, `CTextarea`, `CToggle`) for every interactive form:
+    1. **Sign-In Form** (Better Auth email/password or magic link)
+    2. **Create / Edit Activation Group & Issue Code Modal** (`label`, `dailyBookLimit`, `dailySecondaryLimit`, `redemptionsPaused`, `developerModeEnabled`, capability overrides)
+    3. **Edit Installation Drawer / Modal** (`label`, `revoked`, `developerModeEnabled`)
+    4. **AI Routing, Capabilities & Safety Policy Form** (primary provider/model per `RouteSlot`, ordered fallback list, `geminiThinkingBudget`, `allowedModels`, global `AiCapabilities` toggles, `maxPages`)
+    5. **Built-in Skills & Verified References (`dua` / `hadith`) Modals** (preserving `dir="rtl"` input preview on the Arabic text field)
+- **Validation:**
+  - Targeted: `npm --prefix cloud test -- tests/admin-schemas.test.ts`
+  - Gate: `npm --prefix cloud run build && npm --prefix cloud test`
 
 ---
 
 ## Track 2: Closed-Loop Telemetry, Cost Attribution & Voluntary Feedback
 
-Instrument the app and Admin console so closed-loop Alpha testing automatically captures crashes, user flows, latency, and exact USD AI cost per book, alongside frictionless voluntary feedback.
+### [ ] A5 — Client Flow Instrumentation & Automatic Crash Diagnostics (`Tier: Standard`)
+- **Files:** `src/main/index.ts`, `src/main/ipc.ts`, `src/renderer/App.tsx`, `src/renderer/screens/WizardScreen.tsx`, `src/renderer/screens/ReaderScreen.tsx`, `src/renderer/screens/FullScreenReader.tsx`, `src/renderer/lib/useReadAloud.ts`, `src/renderer/components/VoiceInput.tsx`, `tests/telemetry-privacy.test.ts`
+- **Implementation Details:**
+  - [ ] **Crash Hooks:**
+    - In `src/main/index.ts`, register `process.on('uncaughtException')` and `process.on('unhandledRejection')` to record redacted error name + top 3 stack frames (via `redactString`) to `diagnosticsStore` and `cloud.enqueueEvent({ type: 'app.crash', payload: { process: 'main', errorName, errorSummary } })`.
+    - Create `src/renderer/components/ErrorBoundary.tsx` wrapping `<App />` with a friendly EN/AR "Reload bookshelf" button that invokes `cloud:enqueueEvent` with `{ type: 'app.crash', payload: { process: 'renderer', errorName, screen } }`.
+  - [ ] **Funnel Events (MUST obey `BLOCKED_PAYLOAD_KEYS` rule #3 above — never use `age`, `text`, `prompt`, `story`, or `profile` as keys!):**
+    - `app.session_start`: `{ uiLanguage, appTheme, colorMode, online, bookCount }`
+    - `wizard.completed` / `wizard.abandoned`: `{ stepIndex, ageBand, bookLanguage, pageCount, layoutChoice }`
+    - `generation.started` / `generation.completed` / `generation.failed` / `generation.cancelled`: `{ bookId, bookLanguage, ageBand, pageCount, durationMs, imageCount, errorCode }`
+    - `reader.opened` / `reader.completed`: `{ bookId, bookLanguage, maxSpreadIndex, totalSpreads, dwellMs, usedFullscreen, usedReadAloud }`
+    - `tts.played` / `tts.error` / `stt.used` / `pdf.exported`: `{ bookId, bookLanguage, pageIndex, durationMs, errorCode }`
+  - [ ] On Electron `before-quit` (`src/main/index.ts`), trigger `Promise.race([cloud.flushEvents(), sleep(1500)])` so queued events flush without hanging app exit.
+- **Validation:**
+  - Targeted: `npx vitest run tests/telemetry-privacy.test.ts` (assert zero keys in emitted payloads get dropped by `BLOCKED_PAYLOAD_KEYS`).
+  - Gate: `npm run typecheck && npm run lint && npm test`
 
-### [ ] A4 — Client Flow Instrumentation & Automatic Crash Diagnostics (`Tier: Standard`)
-**Context:** `EventQueue` (`src/main/cloud/eventQueue.ts`) and `cloud:enqueueEvent` already exist, but almost no screens emit events yet, and unhandled renderer/main-process crashes are not captured.
-- **Files:** `src/main/index.ts`, `src/main/ipc.ts`, `src/main/cloud/eventQueue.ts`, `src/renderer/App.tsx`, `src/renderer/screens/ReaderScreen.tsx`, `src/renderer/screens/FullScreenReader.tsx`, `src/renderer/lib/useReadAloud.ts`, `src/renderer/components/VoiceInput.tsx`
-- **Work:**
-  - [ ] Add a React `ErrorBoundary` in `src/renderer/App.tsx` (with a friendly bilingual recovery UI) and main-process `uncaughtException` / `unhandledRejection` hooks in `src/main/index.ts` that record redacted stack summaries to `diagnosticsStore` and enqueue `app.crash` events.
-  - [ ] Emit structured lifecycle & funnel events via `cloud:enqueueEvent`:
-    - `app.session_start` (OS, version, UI language, theme, online state, local book count)
-    - `wizard.started`, `wizard.completed`, `wizard.abandoned` (step index, selected age band, language, layout choice)
-    - `generation.started`, `generation.completed`, `generation.failed`, `generation.cancelled` (`bookId`, durationMs, pageCount, language, error code)
-    - `reader.opened`, `reader.spread_viewed`, `reader.completed` (`bookId`, max spread reached vs. total spreads, dwell timeMs, fullscreen used)
-    - `tts.started`, `tts.completed`, `tts.error`, `stt.used`, `pdf.exported`
-  - [ ] Ensure `EventQueue` flushes reliably on app startup, online recovery, and graceful quit (bounded timeout so quit never hangs).
-- **Acceptance Criteria:**
-  - Unit tests verify crash capture, secret redaction, and funnel event emission without blocking UI rendering or offline usage.
+### [ ] A6 — Per-Call & Per-Book USD Cost Attribution + Cloudscape Analytics Page (`Tier: Standard`)
+- **Files:** `cloud/src/server/core/modelRegistry.ts`, `cloud/src/server/core/types.ts`, `cloud/src/server/core/provider.ts`, `cloud/src/server/core/cost.ts` (new), `cloud/src/` (Admin Analytics page), `cloud/tests/cost-attribution.test.ts` (new)
+- **Implementation Details:**
+  - [ ] Create `cloud/src/server/core/cost.ts` with `ModelPricing` definitions attached to `MODEL_REGISTRY` (plus an optional `customPricing` map on `ServerConfig` editable via a `zod`-validated Cloudscape form):
+    ```ts
+    export interface ModelPricing {
+      inputPerMillionUsd?: number;
+      cachedInputPerMillionUsd?: number;
+      outputPerMillionUsd?: number;
+      thinkingPerMillionUsd?: number;
+      perImageUsd?: number;
+      perRefImageUsd?: number;
+      audioTokensPerMillionUsd?: number; // e.g. duration/token-billed TTS
+      charsPerMillionUsd?: number;       // e.g. character-billed TTS (counts UTF-16/codepoints incl. Arabic tashkeel)
+    }
+    ```
+  - [ ] Compute `estimatedCostUsd` (rounded to 6 decimals) on every `/generate` and `/skills/compile` call—including failed/retried `routeAttempts` that consumed billable tokens—and persist `imageCount`, `audioSeconds`, `charCount`, and `estimatedCostUsd` on `UsageLogRecord`.
+  - [ ] Extend `GET /admin/summary` with SQL aggregations (and matching logic in `InMemoryBushiStore`):
+    - `costSummary`: total USD (7d / 30d / all-time), **average USD per unique `bookId`**, breakdown by `task` (`text` vs. `image` vs. `tts` vs. `stt`) and by `model`.
+    - `latencySummary`: P50 and P95 `durationMs` per `task` + error/failover rate.
+    - `funnelSummary`: counts of `app.session_start`, `generation.started`, `generation.completed`, `reader.completed`, and `app.crash`.
+  - [ ] Build the **Analytics & Unit Costs** view in `cloud/src/` using Cloudscape MCP best practices (`ContentLayout`, `Container` + `KeyValuePairs` KPI summary, and `Table` + `useCollection` for per-model cost/latency breakdown; skip a11y polish).
+- **Validation:**
+  - Targeted: `npm --prefix cloud test -- tests/cost-attribution.test.ts`
+  - Gate: `npm --prefix cloud run build && npm --prefix cloud test`
 
-### [ ] A5 — Per-Call & Per-Book USD Cost Attribution + Admin Analytics View (`Tier: Standard`)
-**Context:** `UsageLogRecord` records token counts and latency, but does not calculate dollar cost across text tokens, generated images, and TTS audio duration/characters, nor aggregate total cost per book.
-- **Files:** `cloud/src/server/core/modelRegistry.ts`, `cloud/src/server/core/types.ts`, `cloud/src/server/core/provider.ts`, `cloud/src/App.tsx`
-- **Work:**
-  - [ ] Extend `MODEL_REGISTRY` (and Admin model config) with verified unit pricing metadata per model:
-    - Text: input / cached-input / output / thinking USD per 1M tokens
-    - Image: USD per generated image (by resolution/tier) + per reference image input
-    - TTS / STT: USD per 1M audio tokens, per second of audio, or per 1M characters (matching how each provider actually bills—note Arabic diacritics increase character count on character-billed TTS)
-  - [ ] Record `imageCount`, `audioSeconds` / `charCount`, and computed `estimatedCostUsd` on every `UsageLogRecord`.
-  - [ ] Add SQL rollups in `/admin/summary` and a new **Analytics & Unit Costs** tab in the Admin UI (`cloud/src/App.tsx`) displaying:
-    - **Average AI Cost per Completed Book** (broken down by Text vs. Image vs. TTS, and by language `en` vs. `ar` and age band)
-    - **Latency P50 / P95** per task slot and provider error/failover rates
-    - **Alpha Funnel Summary:** active installations, books started → completed, reader completion rate, and crash count.
-- **Acceptance Criteria:**
-  - Unit tests verify exact cost math for text, image, character-billed TTS, and duration/token-billed TTS, plus per-`bookId` SQL aggregation.
-
-### [ ] A6 — End-of-Book Quick Rating & Per-Page Report / Redraw Flow (`Tier: Fast`)
-**Context:** `FeedbackButton.tsx` supports generic global feedback, but testers reading with children need frictionless, contextual 1-tap feedback right where issues happen.
-- **Files:** `src/renderer/screens/ReaderScreen.tsx`, `src/renderer/screens/FullScreenReader.tsx`, `src/renderer/components/FeedbackButton.tsx`, `src/main/store/feedbackQueue.ts`, `cloud/src/App.tsx`, `src/renderer/i18n/en.ts`, `src/renderer/i18n/ar.ts`
-- **Work:**
-  - [ ] **End-of-Book Micro-Prompt:** When a reader reaches the final spread of a generated book for the first time, show a non-intrusive card (*"Did your child enjoy this story?"*) with 3 quick emoji reactions (`loved`, `okay`, `disliked`) and optional 1-tap tags (`great_story`, `weird_image`, `arabic_tashkeel`, `voice_issue`, `too_long`, `too_short`) + optional note.
-  - [ ] **Per-Page Report / Redraw Action:** Add a compact action in the reader toolbar/popover allowing the user to:
-    1. **Flag this page** (`pageIndex`, issue tag, optional auto-attached page metadata) directly to `/feedback`, and
-    2. **Redraw illustration** (when `capabilities.canRegenerateImages` is enabled) for that single page without regenerating the whole book.
-  - [ ] Surface structured ratings, tags, `bookId`, and `pageIndex` filters in the Admin Feedback tab (`cloud/src/App.tsx`).
-- **Acceptance Criteria:**
-  - Works in both LTR (`en`) and RTL (`ar`), queues offline via `feedbackQueue.ts` if disconnected, and passes component/IPC tests.
+### [ ] A7 — End-of-Book Quick Rating & Per-Page Report / Redraw Flow (`Tier: Fast`)
+- **Files:** `src/shared/types.ts`, `src/shared/ipc.ts`, `src/main/store/feedbackQueue.ts`, `src/renderer/screens/ReaderScreen.tsx`, `src/renderer/screens/FullScreenReader.tsx`, `src/renderer/i18n/en.ts`, `src/renderer/i18n/ar.ts`, `cloud/src/` (Admin Feedback table), `tests/reader-feedback.test.ts` (new)
+- **Implementation Details:**
+  - [ ] Extend `feedback:submit` / `PendingFeedback` / `FeedbackRecord` with optional backwards-compatible fields:
+    ```ts
+    rating?: 'loved' | 'okay' | 'disliked';
+    tags?: Array<'great_story' | 'weird_image' | 'arabic_tashkeel' | 'voice_issue' | 'too_long' | 'too_short' | 'other'>;
+    pageIndex?: number;
+    ```
+    (Expand `/feedback` validation in `cloud/` to accept `type: 'suggestion' | 'issue' | 'rating'`).
+  - [ ] **End-of-Book Card:** When the user reaches the final spread (`spread === totalSpreads - 1`) of a non-starter book and `localStorage.getItem('bushi-books:rated:' + book.id)` is unset, show a dismissible inline banner with 3 reaction buttons (`loved` 😍, `okay` 🙂, `disliked` 😕), optional 1-tap tag pills, and optional note. Persist `'1'` to `localStorage` on submit or dismiss so it never nags twice.
+  - [ ] **Per-Page Flag & Redraw Popover:** In `ReaderScreen` and `FullScreenReader` top bar, add a compact flag/sparkles menu for the visible spread page(s):
+    - **Report page issue:** submits `feedback:submit` with `type: 'issue'`, `bookId`, `pageIndex`, and selected issue tag.
+    - **Redraw illustration:** calls existing `api.invoke('library:regenerate', { bookId: book.id, pageIndex, reason })` when `accessState === 'activated' && capabilities.canRegenerateImages` (or triggers `requestAi('regenerateImage')` prompt when read-only).
+  - [ ] Update the Cloudscape Feedback `Table` in `cloud/src/` (`StatusIndicator` / `Badge` for `rating` and `tags`, `PropertyFilter` or `Select` filter by rating/tag, and `SplitPanel` / `Modal` for screenshot preview).
+- **Validation:**
+  - Targeted: `npx vitest run tests/reader-feedback.test.ts tests/i18n-and-themes.test.ts`
+  - Gate: `npm run typecheck && npm test && npm --prefix cloud test`
 
 ---
 
 ## Track 3: Multi-Provider AI Routing, Polymorphic Scene Engine & Cost Optimization
 
-Upgrade model routing and book generation so books feel editorial and varied rather than repetitive `Image + Text` slideshows—cutting image API spend by 40–75% while staying swappable across top AI providers.
+### [ ] A8 — Expand Server Provider Adapters (Bedrock, BFL FLUX, Recraft, Inworld TTS) (`Tier: Strong`)
+- **Files:** `cloud/src/server/core/types.ts`, `cloud/src/server/core/modelRegistry.ts`, `cloud/src/server/core/provider.ts`, `cloud/src/` (Admin Routing form + Zod schema), `cloud/tests/provider-adapters.test.ts` (new)
+- **Implementation Details:**
+  - [ ] Expand `AiProvider` in `cloud/src/server/core/types.ts`:
+    `export type AiProvider = 'alibaba' | 'gemini' | 'bedrock' | 'bfl' | 'recraft' | 'inworld';`
+  - [ ] Add `pageSpotImage` to `RouteSlot` (`'outline' | 'story' | 'cover' | 'pageImage' | 'pageSpotImage' | 'tts' | 'stt' | 'skillCompile'`) and `'spot_image'` to `AiTaskType` / `CloudTask` (defaulting to `pageImageProvider` / `pageImageModel` if unconfigured in legacy `ServerConfig`).
+  - [ ] Implement clean `fetch`-based (or AWS SigV4 for Bedrock) adapters in `provider.ts`, enabled dynamically based on configured credentials:
+    - **`bedrock`:** AWS Bedrock Converse REST API (`BEDROCK_REGION` defaulting to `eu-central-1` with cross-region inference profile IDs like `global.anthropic.claude-*`).
+    - **`bfl`:** Black Forest Labs API (`BFL_API_KEY`, default base `https://api.eu.bfl.ai/v1`) supporting synchronous/polled `flux-2-klein-*` generation + optional `input_image` character reference; **immediately fetch the signed result image and return `data:image/...;base64,...`** so BFL's 10-minute URL expiry never breaks client books.
+    - **`recraft`:** Recraft image API (`RECRAFT_API_KEY`) for fast spot vignettes (`recraftv4` / flash).
+    - **`inworld`:** Inworld TTS API (`INWORLD_API_KEY`) returning base64 audio (`mp3`/`wav`) + optional word timestamps.
+  - [ ] Update the Cloudscape AI Routing form & `zod` schema in `cloud/src/` (using `StatusIndicator` for each provider's credential status, `CSelect` for `pageSpotImage`, and Cloudscape `Button` route-test actions).
+- **Validation:**
+  - Targeted: `npm --prefix cloud test -- tests/provider-adapters.test.ts tests/routing-fallback.test.ts`
+  - Gate: `npm --prefix cloud run build && npm --prefix cloud test`
 
-### [ ] A7 — Expand Server Provider Adapters (Bedrock, BFL FLUX, Recraft, Inworld TTS) (`Tier: Strong`)
-**Context:** Today `AiProvider` only supports `'alibaba' | 'gemini'`. Expanding server-side adapters lets the Admin switch or fail over between the best text, image, spot-illustration, and Arabic/English TTS models live without client updates.
-- **Files:** `cloud/src/server/core/types.ts`, `cloud/src/server/core/modelRegistry.ts`, `cloud/src/server/core/provider.ts`, `cloud/src/App.tsx`
-- **Work:**
-  - [ ] Extend `AiProvider` and `provider.ts` with clean server-side adapters (activated only when their API key / IAM permission is configured):
-    - **`bedrock` (AWS Bedrock):** Converse API support for strong prose/outline models (e.g., Claude Sonnet / Haiku via cross-Region inference profile).
-    - **`bfl` (Black Forest Labs):** Synchronous `FLUX` image generation (`https://api.eu.bfl.ai/v1`) with character-reference image input support; immediately download/return image bytes or persist to S3 before BFL's 10-minute URL expiry.
-    - **`recraft` (Recraft):** Fast synchronous spot illustrations / chapter sketches (`recraftv4` / flash tiers).
-    - **`inworld` (Inworld TTS):** Multilingual EN/AR TTS adapter with optional word-level timestamps.
-  - [ ] Add a `pageSpotImage` route slot (falling back to `pageImage` if unset) so small spot vignettes can route to economy/sketch models independently of full-bleed character scenes.
-  - [ ] Ensure **all image prompts are always generated and sent in English** regardless of whether the book's reading language is `ar` or `en`.
-- **Acceptance Criteria:**
-  - Unit tests mock each provider's request/response/error normalization, failover behavior, andAdmin routing UI compatibility.
+### [ ] A9 — BookTheme Engine & Polymorphic `SceneVisual` Data Model (`Tier: Strong`)
+- **Files:** `src/shared/types.ts`, `src/shared/bookThemes.ts` (new), `src/renderer/components/BookSheet.tsx`, `src/renderer/styles.css`, `src/main/pdf/template.ts`, `tests/scene-blueprints.test.ts` (new)
+- **Implementation Details:**
+  - [ ] Add exact polymorphic scene & theme types in `src/shared/types.ts` (keeping all existing `Book` and `BookPage` fields intact):
+    ```ts
+    export type AgeTier = '1-4' | '5-8' | '9+';
+    export type BookThemePresetId = 'sunlit-meadow' | 'midnight-lantern' | 'pop-art' | 'paper-and-ink' | 'oceanic';
 
-### [ ] A8 — BookTheme Engine & Polymorphic `SceneVisual` Data Model (`Tier: Strong`)
-**Context:** Not every story beat needs a newly generated full-bleed image. Real children's books create rhythm by alternating rich illustrations with reused camera crops, playful typographic pages, spot sketches, and calm ambient spreads.
-- **Files:** `src/shared/types.ts`, `src/shared/themes.ts`, `src/renderer/components/BookSheet.tsx`, `src/renderer/styles.css`, `src/main/pdf/template.ts`
-- **Work:**
-  - [ ] Introduce `AgeTier` (`'1-4' | '5-8' | '9+'`) and `BookTheme` with 5 cohesive starter presets (`sunlit-meadow`, `midnight-lantern`, `pop-art`, `paper-and-ink`, `oceanic`), each defining CSS custom properties (`--book-bg-canvas`, `--book-bg-dramatic`, `--book-bg-quiet`, `--book-ink`, `--book-accent`), font pairing tokens, subtle CSS texture, and 2–3 lightweight inline SVG ambient motifs.
-  - [ ] Extend `BookPage` (maintaining 100% backward compatibility with existing saved `Book` JSON files and `starter-books/`) with an optional polymorphic `visual` union:
-    - `generated-full`: full illustration (`16:9` / `4:3` / `3:4` / `1:1`)
-    - `generated-spot`: isolated spot vignette / sketch routed to `pageSpotImage`
-    - `reuse-scene`: zero-cost framing cut referencing an earlier page's image with deterministic CSS `object-position` / gentle scale (`left`, `center`, `right`, `zoom-in`)
-    - `typographic`: zero-cost expressive display spread (`sound-effect`, `whisper`, `pull-quote`, `chapter-break`)
-    - `ambient`: zero-cost themed color wash + SVG motif (`quiet`, `dramatic`, `warm`)
-  - [ ] Implement the **6 deterministic CSS Grid blueprints** in `BookSheet.tsx` (and matching print fallbacks in `src/main/pdf/template.ts`), verified in both LTR (`en`) and RTL (`ar`).
-- **Acceptance Criteria:**
-  - Existing starter books and legacy saved books render unchanged; new unit/snapshot tests cover all 5 `BookTheme` presets and all 6 scene blueprints in both `en` and `ar`.
+    export interface BookThemeConfig {
+      presetId: BookThemePresetId;
+      ageTier: AgeTier;
+      artStylePrompt: string;
+    }
 
-### [ ] A9 — Single-Pass Structured Story Planner & Age-Adaptive Image Budgets (`Tier: Strong`)
-**Context:** Sending sequential per-page LLM requests multiplies input tokens and creates prose drift. Collapsing planning + prose + visual intent into a streamlined structured JSON call improves narrative cohesion and enforces strict image budgets by age.
-- **Files:** `src/main/ai/prompts.ts`, `src/main/ai/generator.ts`, `src/shared/creative.ts`, `skills/age-adaptive-writer/SKILL.md`, `skills/format-pacer/SKILL.md`
-- **Work:**
-  - [ ] Update the story generation prompt & JSON schema in `prompts.ts` / `generator.ts` to produce the `StyleBible` (with English character reference anchors), `BookTheme` selection, and the full page/scene array in **1 structured JSON pass** (falling back to a lightweight repair call only if schema validation fails).
-  - [ ] Enforce deterministic **Age-Adaptive Visual Budgets** in prompt instructions + post-parse validator:
-    - **Ages 1–4:** ~75–85% `generated-full`, 15–25% `typographic` sound-effect / `ambient` spreads; 5–15 words/page.
-    - **Ages 5–8:** ~50–60% `generated-full`, 15–25% `reuse-scene` dialogue/camera cuts, 20–25% `typographic` / `ambient`; 15–35 words/page.
-    - **Ages 9+:** ~15–30% `generated-spot` / chapter-opener art, 70–85% rich editorial `typographic` / pull-quote / `ambient` spreads; 40–90 words/page.
-  - [ ] Ensure `reuse-scene` always references a valid preceding `generated-full` page index (deterministically downgrading invalid references to `ambient` rather than crashing).
-- **Acceptance Criteria:**
-  - Unit tests verify single-pass generation, fallback repair, valid `reuse-scene` linking, and image-call reductions across all three age tiers.
+    export type SceneVisual =
+      | { kind: 'generated-full'; prompt: string; aspectRatio?: ImageAspect }
+      | { kind: 'generated-spot'; prompt: string }
+      | { kind: 'reuse-scene'; sourcePageIndex: number; focus: 'left' | 'center' | 'right' | 'zoom-in' }
+      | { kind: 'typographic'; emphasis: 'sound-effect' | 'whisper' | 'pull-quote' | 'chapter-break'; highlightText?: string }
+      | { kind: 'ambient'; mood: 'quiet' | 'dramatic' | 'warm'; motif?: 'stars' | 'leaves' | 'waves' | 'clouds' | 'dots' };
+    ```
+    Add optional `bookTheme?: BookThemeConfig` on `Book` and optional `visual?: SceneVisual`, `visualIntensity?: 'quiet' | 'normal' | 'dramatic'` on `BookPage`.
+  - [ ] Create `src/shared/bookThemes.ts` defining CSS variable tokens (`--book-bg-canvas`, `--book-bg-dramatic`, `--book-bg-quiet`, `--book-ink`, `--book-accent`), font stacks, texture class, and inline SVG motif helpers for all 5 `BookThemePresetId` presets, plus `ageToTier(age: number): AgeTier` (`<=4` → `'1-4'`, `5..8` → `'5-8'`, `>=9` → `'9+'`).
+  - [ ] Update `BookSheet.tsx` and `src/main/pdf/template.ts` to render the **6 deterministic CSS Grid blueprints**:
+    1. **Full-Bleed Cinematic** (`generated-full` + `dramatic`)
+    2. **Balanced Storybook** (`generated-full` + `normal`/`quiet`, or legacy pages where `page.visual` is `undefined` and `page.image.file` exists)
+    3. **Camera Pan / Dialogue Cut** (`reuse-scene` — resolves `book.pages[sourcePageIndex]?.image.file` with CSS `object-position` & scale; gracefully falls back to **Ambient Pause** if the source image is missing)
+    4. **Typographic Punch** (`typographic` — oversized expressive `highlightText` + narrative text on `--book-bg-dramatic` or `--book-bg-canvas`)
+    5. **Editorial Chapter / Spot** (`generated-spot` — generous editorial text with isolated vignette art)
+    6. **Ambient Pause** (`ambient` — soft color wash + 1–2 inline SVG theme ornaments + centered text)
+- **Validation:**
+  - Targeted: `npx vitest run tests/scene-blueprints.test.ts tests/theme-and-cards.test.ts`
+  - Gate: `npm run typecheck && npm run lint && npm test`
 
-### [ ] A10 — Progressive First-Spread Delivery ("Start Reading Fast") (`Tier: Standard`)
-**Context:** Waiting for all 12–15 illustrations to finish before opening a book feels slow for young children.
-- **Files:** `src/main/ai/generator.ts`, `src/shared/ipc.ts`, `src/renderer/screens/WizardScreen.tsx`, `src/renderer/screens/ReaderScreen.tsx`
-- **Work:**
-  - [ ] Prioritize generating **Cover + Pages 1–2** illustrations first in `generator.ts`, persisting progressive book updates to `libraryStore` as each subsequent illustration completes.
-  - [ ] Allow the user to open the reader as soon as the story text, cover, and opening spread are ready, showing a calm themed shimmer/skeleton state on any late page still rendering in the background and live-updating `ReaderScreen` via IPC progress events.
-- **Acceptance Criteria:**
-  - Cancelling or going offline mid-background-render leaves already-completed pages intact and cleanly marks remaining unrendered slots as retryable.
+### [ ] A10 — Single-Pass Structured Story Planner & Age-Adaptive Image Budgets (`Tier: Strong`)
+- **Files:** `src/main/ai/prompts.ts`, `src/main/ai/generator.ts`, `src/shared/creative.ts`, `skills/age-adaptive-writer/SKILL.md`, `skills/format-pacer/SKILL.md`, `tests/single-pass-planner.test.ts` (new)
+- **Implementation Details:**
+  - [ ] Add a single-pass structured JSON story planner (`singlePassStoryMessages` + `validateAndNormalizeSinglePassPlan`) in `src/main/ai/prompts.ts` that returns `{ title, bookTheme, styleBible, pages: Array<{ title, text, panels?, visualIntensity, visual }> }` in **one `story` LLM call** instead of separate `outline` + batched `story` calls.
+  - [ ] Enforce **Age-Adaptive Image & Word Budgets** both in prompt instructions and in a deterministic post-parse normalizer (`normalizeVisualBudget` in `src/shared/creative.ts`):
+    - **Tier `'1-4'`:** max `ceil(pageCount * 0.85)` generated images (`generated-full`), remaining pages `typographic` (`sound-effect`) or `ambient`; target 5–15 words/page.
+    - **Tier `'5-8'`:** max `ceil(pageCount * 0.55)` `generated-full` + up to 2 `generated-spot`, remaining split across `reuse-scene` (must point to an earlier `generated-full` index `< i`) and `typographic` / `ambient`; target 15–35 words/page.
+    - **Tier `'9+'`:** max `ceil(pageCount * 0.30)` images (preferring `generated-spot` via `spot_image` task + 1 opening `generated-full`), remaining 70%+ rich `typographic` (`chapter-break`, `pull-quote`) and `ambient`; target 40–90 words/page.
+  - [ ] Guarantee all `styleBible.characters[].visualAnchor` and `visual.prompt` strings are written in **English** even when `request.language === 'ar'`.
+  - [ ] Populate `page.image = { file: null, thumbFile: null, prompt: '', source: 'none', model: null }` on all `reuse-scene`, `typographic`, and `ambient` pages so zero image API calls are fired for them.
+- **Validation:**
+  - Targeted: `npx vitest run tests/single-pass-planner.test.ts tests/gemini-storyteller.test.ts tests/creative-studio.test.ts`
+  - Gate: `npm run typecheck && npm run lint && npm test`
+
+### [ ] A11 — Progressive First-Spread Delivery ("Start Reading Fast") (`Tier: Standard`)
+- **Files:** `src/main/ai/generator.ts`, `src/renderer/screens/ProgressScreen.tsx`, `src/renderer/screens/ReaderScreen.tsx`, `src/renderer/components/BookSheet.tsx`, `tests/progressive-generation.test.ts` (new)
+- **Implementation Details:**
+  - [ ] In `generator.ts`, after the single-pass story JSON succeeds:
+    1. Immediately save the initial `Book` (`status: 'generating'`, all text + `typographic`/`ambient` pages already complete!) to `libraryStore`.
+    2. Generate the **Cover** and any `generated-full`/`generated-spot` images appearing on **Pages 0–1** (first reading spread) **first**, saving to `libraryStore` and emitting `generation:progress` with `firstSpreadReady: true`.
+    3. Continue generating remaining illustrated pages (`index >= 2`) in the background, saving and emitting progress as each page finishes until `status: 'complete'`.
+  - [ ] On `ProgressScreen.tsx`, show a **"Start Reading Now"** button as soon as `firstSpreadReady` is true.
+  - [ ] In `ReaderScreen.tsx`, subscribe to `generation:progress` for the open `bookId` so newly completed page illustrations hot-swap in live without resetting the current `spread` or interrupting Read Aloud; render a calm themed shimmer placeholder on any `generated-*` page whose `image.file` is still `null` while `book.status === 'generating'`.
+- **Validation:**
+  - Targeted: `npx vitest run tests/progressive-generation.test.ts`
+  - Gate: `npm run typecheck && npm run lint && npm test`
 
 ---
 
 ## Track 4: Arabic *Tashkeel* QA, Guardrails & Model Bake-Off Harness
 
-Ensure high-trust Arabic and English quality and build a repeatable CLI benchmark to pick the winning production model stack from real data.
+### [ ] A12 — Deterministic Arabic *Tashkeel*, Script & Verbatim Reference Validator (`Tier: Fast`)
+- **Files:** `src/shared/arabicValidator.ts` (new), `src/main/ai/generator.ts`, `tests/arabic-validator.test.ts` (new)
+- **Implementation Details:**
+  - [ ] Implement pure, zero-dependency validation functions in `src/shared/arabicValidator.ts`:
+    - `measureTashkeelDensity(text: string): { arabicLetters: number; diacritics: number; ratio: number }` counting Unicode Arabic base letters (`\u0621-\u064A`) vs. harakat (`\u064B-\u0652`, `\u0670`).
+    - `validateArabicPageText(text: string, options: { tashkeelLevel: TashkeelLevel; expectedReferences?: VerifiedReferenceEntry[] }): { valid: boolean; issues: string[] }`:
+      - Minimum `ratio >= 0.45` when `tashkeelLevel === 'full'` (or `'auto'` for ages `<= 8`), and `ratio >= 0.12` when `tashkeelLevel === 'light'` (ignoring pages with `< 4` Arabic words).
+      - Rejects stray Latin words (`/[A-Za-z]{3,}/`), raw markdown code fences (`` ``` ``), or leaked JSON keys (`"visualIntensity"`, `"sceneType"`).
+      - When `expectedReferences` were injected for the book and quoted, verifies exact base-letter + harakat match against `entry.arabic`.
+  - [ ] In `generator.ts`, run `validateArabicPageText` on `language === 'ar'` story output. If invalid, perform **at most 1 targeted `story` JSON repair call** passing only the failing page indices and exact `issues[]`, and enqueue `cloud:enqueueEvent` (`type: 'quality.arabic_repair'`, `{ bookId, failedPageCount, repairedOk }`).
+- **Validation:**
+  - Targeted: `npx vitest run tests/arabic-validator.test.ts`
+  - Gate: `npm run typecheck && npm run lint && npm test`
 
-### [ ] A11 — Deterministic Arabic *Tashkeel*, Script & Verbatim Reference Validator (`Tier: Fast`)
-**Context:** Young Arabic readers and TTS pronunciation depend on accurate vowel diacritics (*tashkeel*), clean Arabic script (zero stray Latin/JSON leakage), and exact verbatim rendering of any enabled `VerifiedReferenceEntry` (*du'a* / *hadith*).
-- **Files:** `src/shared/arabicValidator.ts` (new), `src/main/ai/generator.ts`, `src/main/ai/safety.ts`, `skills/arabic-tashkeel/SKILL.md`
-- **Work:**
-  - [ ] Create `src/shared/arabicValidator.ts` with pure, fast checks for `language === 'ar'` books:
-    - Minimum diacritic-to-Arabic-letter ratio threshold according to `tashkeelLevel` (`full` vs. `light`).
-    - Detection of unintended Latin words, raw markdown fences, or JSON key leakage inside narrative text.
-    - Exact substring/normalized-harakat verification whenever a `VerifiedReferenceEntry` was injected into the story.
-  - [ ] Wire validator into `generator.ts`: if a page fails Arabic script/*tashkeel* checks or `checkSafetyBlocklist`, invoke at most **1 targeted LLM repair pass** (and log a `quality.arabic_repair` telemetry metric so Admin can compare which models need fewer repairs).
-- **Acceptance Criteria:**
-  - Comprehensive unit tests in `tests/arabic-validator.test.ts` covering vocalized MSA, unvocalized text detection, Latin leakage, and verbatim reference checks.
-
-### [ ] A12 — Reproducible CLI Model Bake-Off Harness (`scripts/bakeoff.mjs`) (`Tier: Standard`)
-**Context:** Before locking default model routes for Alpha testers, we need a repeatable side-by-side benchmark across candidate text, image, spot-art, and EN/AR TTS models.
-- **Files:** `scripts/bakeoff.mjs` (new), `package.json` (`npm run bakeoff`)
-- **Work:**
-  - [ ] Build a standalone CLI script (`node scripts/bakeoff.mjs`) that runs a standardized 4-part benchmark suite against the configured cloud `/generate` (or provider adapters) and writes an HTML + JSON comparison report to an ignored local output folder (`out/bakeoff-<timestamp>/`):
-    1. **Character Consistency Test:** 3 consecutive scenes featuring the same child protagonist across candidate image models.
-    2. **Spot / Chapter Sketch Test:** 5 minimalist ages-9+ spot illustrations across economy image models.
-    3. **Bilingual TTS Test (EN + Vocalized AR):** Identical English and fully vocalized Arabic (*with tashkeel*) story passages, recording audio files, latency, billed characters vs. audio duration, and estimated USD cost.
-    4. **Single-Pass Arabic & English Story JSON Test:** Schema validity rate, *tashkeel* density score (via `arabicValidator.ts`), latency, and USD cost across candidate LLMs.
-- **Acceptance Criteria:**
-  - Supports `--dry-run` (validates config and prints planned calls/estimated spend before calling paid APIs) and `--only=text|image|spot|tts`.
+### [ ] A13 — Reproducible CLI Model Bake-Off Harness (`scripts/bakeoff.mjs`) (`Tier: Standard`)
+- **Files:** `scripts/bakeoff.mjs` (new), `package.json`, `tests/bakeoff-cli.test.ts` (new)
+- **Implementation Details:**
+  - [ ] Add `"bakeoff": "node scripts/bakeoff.mjs"` to `package.json`.
+  - [ ] Support CLI flags: `--dry-run` (zero network calls; validates env/config and prints planned request count + estimated USD cost using `cost.ts`), `--only=text|image|spot|tts`, `--url=<cloudBaseUrl>`, and `--token=<adminOrInstallToken>`.
+  - [ ] Execute 4 standardized benchmark suites and write `summary.json` + a self-contained visual/audio comparison `report.html` into `out/bakeoff-<ISO-timestamp>/` (already gitignored via `out/`):
+    1. **Text (`text`):** 1-pass 10-page `ar` (`tashkeelLevel: 'full'`) and `en` story JSON across configured candidate text models — scoring JSON schema pass rate, `measureTashkeelDensity().ratio`, latency, and USD cost.
+    2. **Character Consistency (`image`):** 3 sequential scenes of the same child protagonist (using identical English `visualAnchor` + reference image where supported) across candidate full-image models.
+    3. **Spot Vignettes (`spot`):** 5 isolated ages-9+ chapter sketches across candidate economy/spot models.
+    4. **Bilingual TTS (`tts`):** Identical vocalized Arabic (*with tashkeel*) and English 120-word passages across candidate TTS models — recording audio players in `report.html`, latency, character count vs. audio duration seconds, and USD cost.
+- **Validation:**
+  - Targeted: `node scripts/bakeoff.mjs --dry-run && npx vitest run tests/bakeoff-cli.test.ts`
+  - Gate: `npm run typecheck && npm run lint && npm test`
