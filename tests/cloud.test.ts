@@ -713,7 +713,7 @@ describe('CloudClient telemetry', () => {
 
       // Subsequent feedback also hits the new endpoint
       await upgradedClient.submitFeedback({
-        type: 'bug',
+        type: 'issue',
         message: 'hello',
         screen: 'home',
         language: 'en',
