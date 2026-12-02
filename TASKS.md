@@ -6,7 +6,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 ## Progress Summary
 
-**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `8 / 13` Done
+**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `9 / 13` Done
 
 ### Done (Baseline Foundation — `v1.0.21`)
 - **Desktop App (Electron + React):** Local-first bookshelf, story wizard, reader & full-screen reader, PDF export, local child profiles, EN/AR translations & RTL support, and cross-platform packaging (macOS, Windows, ChromeOS).
@@ -19,7 +19,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 | :--- | :--- | :---: | :---: |
 | **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `Done` (`A1`–`A4` complete) |
 | **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `Done` (`A5`–`A7` complete) |
-| **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `In Progress` (`A8` Done; next: `A9`) |
+| **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `In Progress` (`A8`–`A9` Done; next: `A10`) |
 | **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A12`–`A13` | `Planned` |
 
 ---
@@ -237,10 +237,10 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
   - Targeted: `npm --prefix cloud test -- tests/provider-adapters.test.ts tests/routing-fallback.test.ts`
   - Gate: `npm --prefix cloud run build && npm --prefix cloud test`
 
-### [ ] A9 — BookTheme Engine & Polymorphic `SceneVisual` Data Model (`Tier: Strong`)
+### [x] A9 — BookTheme Engine & Polymorphic `SceneVisual` Data Model (`Tier: Strong`)
 - **Files:** `src/shared/types.ts`, `src/shared/bookThemes.ts` (new), `src/renderer/components/BookSheet.tsx`, `src/renderer/styles.css`, `src/main/pdf/template.ts`, `tests/scene-blueprints.test.ts` (new)
 - **Implementation Details:**
-  - [ ] Add exact polymorphic scene & theme types in `src/shared/types.ts` (keeping all existing `Book` and `BookPage` fields intact):
+  - [x] Add exact polymorphic scene & theme types in `src/shared/types.ts` (keeping all existing `Book` and `BookPage` fields intact):
     ```ts
     export type AgeTier = '1-4' | '5-8' | '9+';
     export type BookThemePresetId = 'sunlit-meadow' | 'midnight-lantern' | 'pop-art' | 'paper-and-ink' | 'oceanic';
@@ -259,8 +259,8 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
       | { kind: 'ambient'; mood: 'quiet' | 'dramatic' | 'warm'; motif?: 'stars' | 'leaves' | 'waves' | 'clouds' | 'dots' };
     ```
     Add optional `bookTheme?: BookThemeConfig` on `Book` and optional `visual?: SceneVisual`, `visualIntensity?: 'quiet' | 'normal' | 'dramatic'` on `BookPage`.
-  - [ ] Create `src/shared/bookThemes.ts` defining CSS variable tokens (`--book-bg-canvas`, `--book-bg-dramatic`, `--book-bg-quiet`, `--book-ink`, `--book-accent`), font stacks, texture class, and inline SVG motif helpers for all 5 `BookThemePresetId` presets, plus `ageToTier(age: number): AgeTier` (`<=4` → `'1-4'`, `5..8` → `'5-8'`, `>=9` → `'9+'`).
-  - [ ] Update `BookSheet.tsx` and `src/main/pdf/template.ts` to render the **6 deterministic CSS Grid blueprints**:
+  - [x] Create `src/shared/bookThemes.ts` defining CSS variable tokens (`--book-bg-canvas`, `--book-bg-dramatic`, `--book-bg-quiet`, `--book-ink`, `--book-accent`), font stacks, texture class, and inline SVG motif helpers for all 5 `BookThemePresetId` presets, plus `ageToTier(age: number): AgeTier` (`<=4` → `'1-4'`, `5..8` → `'5-8'`, `>=9` → `'9+'`).
+  - [x] Update `BookSheet.tsx` and `src/main/pdf/template.ts` to render the **6 deterministic CSS Grid blueprints**:
     1. **Full-Bleed Cinematic** (`generated-full` + `dramatic`)
     2. **Balanced Storybook** (`generated-full` + `normal`/`quiet`, or legacy pages where `page.visual` is `undefined` and `page.image.file` exists)
     3. **Camera Pan / Dialogue Cut** (`reuse-scene` — resolves `book.pages[sourcePageIndex]?.image.file` with CSS `object-position` & scale; gracefully falls back to **Ambient Pause** if the source image is missing)
