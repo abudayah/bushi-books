@@ -1,3 +1,4 @@
+import type { CostSummary, FunnelSummary, LatencySummaryItem } from '../server/core/cost';
 import type { ProviderTestResult } from '../server/core/provider';
 import type {
   ActivationGroupRecord,
@@ -73,6 +74,9 @@ export interface AdminSummary {
   };
   telemetry: { recentCount: number };
   teacherSkillLogs: TeacherSkillLogRecord[];
+  costSummary?: CostSummary;
+  latencySummary?: LatencySummaryItem[];
+  funnelSummary?: FunnelSummary;
 }
 
 export interface SessionState {
@@ -150,6 +154,7 @@ export interface InstallationPatch {
 }
 
 export interface ConfigPatch {
+  customPricing?: ServerConfig['customPricing'];
   routing?: ServerConfig['routing'];
   capabilities?: Partial<AiCapabilities>;
   policy?: Partial<ServerConfig['policy']>;

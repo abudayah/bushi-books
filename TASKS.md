@@ -6,7 +6,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 ## Progress Summary
 
-**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `5 / 13` Done
+**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `6 / 13` Done
 
 ### Done (Baseline Foundation — `v1.0.21`)
 - **Desktop App (Electron + React):** Local-first bookshelf, story wizard, reader & full-screen reader, PDF export, local child profiles, EN/AR translations & RTL support, and cross-platform packaging (macOS, Windows, ChromeOS).
@@ -18,7 +18,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 | Track | Scope | Tasks | Status |
 | :--- | :--- | :---: | :---: |
 | **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `Done` (`A1`–`A4` complete) |
-| **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `In Progress` (`A5` complete) |
+| **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `In Progress` (`A5`–`A6` Done; next: `A7`) |
 | **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `Planned` |
 | **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A12`–`A13` | `Planned` |
 
@@ -161,10 +161,10 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
   - Targeted: `npx vitest run tests/telemetry-privacy.test.ts` (assert zero keys in emitted payloads get dropped by `BLOCKED_PAYLOAD_KEYS`).
   - Gate: `npm run typecheck && npm run lint && npm test`
 
-### [ ] A6 — Per-Call & Per-Book USD Cost Attribution + Cloudscape Analytics Page (`Tier: Standard`)
+### [x] A6 — Per-Call & Per-Book USD Cost Attribution + Cloudscape Analytics Page (`Tier: Standard`)
 - **Files:** `cloud/src/server/core/modelRegistry.ts`, `cloud/src/server/core/types.ts`, `cloud/src/server/core/provider.ts`, `cloud/src/server/core/cost.ts` (new), `cloud/src/` (Admin Analytics page), `cloud/tests/cost-attribution.test.ts` (new)
 - **Implementation Details:**
-  - [ ] Create `cloud/src/server/core/cost.ts` with `ModelPricing` definitions attached to `MODEL_REGISTRY` (plus an optional `customPricing` map on `ServerConfig` editable via a `zod`-validated Cloudscape form):
+  - [x] Create `cloud/src/server/core/cost.ts` with `ModelPricing` definitions attached to `MODEL_REGISTRY` (plus an optional `customPricing` map on `ServerConfig` editable via a `zod`-validated Cloudscape form):
     ```ts
     export interface ModelPricing {
       inputPerMillionUsd?: number;
@@ -177,12 +177,12 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
       charsPerMillionUsd?: number;       // e.g. character-billed TTS (counts UTF-16/codepoints incl. Arabic tashkeel)
     }
     ```
-  - [ ] Compute `estimatedCostUsd` (rounded to 6 decimals) on every `/generate` and `/skills/compile` call—including failed/retried `routeAttempts` that consumed billable tokens—and persist `imageCount`, `audioSeconds`, `charCount`, and `estimatedCostUsd` on `UsageLogRecord`.
-  - [ ] Extend `GET /admin/summary` with SQL aggregations (and matching logic in `InMemoryBushiStore`):
+  - [x] Compute `estimatedCostUsd` (rounded to 6 decimals) on every `/generate` and `/skills/compile` call—including failed/retried `routeAttempts` that consumed billable tokens—and persist `imageCount`, `audioSeconds`, `charCount`, and `estimatedCostUsd` on `UsageLogRecord`.
+  - [x] Extend `GET /admin/summary` with SQL aggregations (and matching logic in `InMemoryBushiStore`):
     - `costSummary`: total USD (7d / 30d / all-time), **average USD per unique `bookId`**, breakdown by `task` (`text` vs. `image` vs. `tts` vs. `stt`) and by `model`.
     - `latencySummary`: P50 and P95 `durationMs` per `task` + error/failover rate.
     - `funnelSummary`: counts of `app.session_start`, `generation.started`, `generation.completed`, `reader.completed`, and `app.crash`.
-  - [ ] Build the **Analytics & Unit Costs** view in `cloud/src/` using Cloudscape MCP best practices (`ContentLayout`, `Container` + `KeyValuePairs` KPI summary, and `Table` + `useCollection` for per-model cost/latency breakdown; skip a11y polish).
+  - [x] Build the **Analytics & Unit Costs** view in `cloud/src/` using Cloudscape MCP best practices (`ContentLayout`, `Container` + `KeyValuePairs` KPI summary, and `Table` + `useCollection` for per-model cost/latency breakdown; skip a11y polish).
 - **Validation:**
   - Targeted: `npm --prefix cloud test -- tests/cost-attribution.test.ts`
   - Gate: `npm --prefix cloud run build && npm --prefix cloud test`

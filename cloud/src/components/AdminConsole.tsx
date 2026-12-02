@@ -23,6 +23,7 @@ import FeedbackSection, { FeedbackPanel } from './FeedbackSection';
 import GroupsSection, { GroupPanel } from './GroupsSection';
 import InstallationsSection, { InstallationPanel, installationRows } from './InstallationsSection';
 import AdminModals from './modals';
+import AnalyticsSection from './AnalyticsSection';
 import OverviewSection from './OverviewSection';
 import RoutingSection from './RoutingSection';
 import SignInScreen from './SignInScreen';
@@ -34,6 +35,7 @@ const SECTION_COMPONENTS: Record<SectionId, () => JSX.Element> = {
   groups: GroupsSection,
   installations: InstallationsSection,
   routing: RoutingSection,
+  analytics: AnalyticsSection,
   skills: SkillsSection,
   usage: UsageSection,
   feedback: FeedbackSection,

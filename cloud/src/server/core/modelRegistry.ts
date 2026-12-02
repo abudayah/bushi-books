@@ -1,4 +1,5 @@
-import type { AiProvider, RouteSlot } from './types';
+import { DEFAULT_MODEL_PRICING } from './cost';
+import type { AiProvider, ModelPricing, RouteSlot } from './types';
 
 export type ModelCapability = 'text' | 'image' | 'tts' | 'stt';
 
@@ -6,13 +7,14 @@ interface ModelDefinition {
   provider: AiProvider;
   model: string;
   capabilities: readonly ModelCapability[];
+  pricing?: ModelPricing;
 }
 
 /**
  * Server-owned model catalog. Provider prefixes are not capabilities: a model is
  * selectable only for the operations explicitly listed here.
  */
-export const MODEL_REGISTRY: readonly ModelDefinition[] = [
+export const MODEL_REGISTRY: readonly ModelDefinition[] = ([
   { provider: 'alibaba', model: 'qwen4-max', capabilities: ['text'] },
   { provider: 'alibaba', model: 'qwen3.8-max', capabilities: ['text'] },
   { provider: 'alibaba', model: 'qwen3.8-flash', capabilities: ['text'] },
@@ -29,7 +31,10 @@ export const MODEL_REGISTRY: readonly ModelDefinition[] = [
   { provider: 'gemini', model: 'gemini-2.5-flash-preview-tts', capabilities: ['tts'] },
   { provider: 'gemini', model: 'gemini-3.1-flash-image', capabilities: ['image'] },
   { provider: 'gemini', model: 'gemini-2.5-flash-image', capabilities: ['image'] },
-] as const;
+] as const).map((entry) => ({
+  ...entry,
+  pricing: DEFAULT_MODEL_PRICING[entry.model],
+}));
 
 const SLOT_CAPABILITY: Record<RouteSlot, ModelCapability> = {
   outline: 'text',
