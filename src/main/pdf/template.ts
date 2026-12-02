@@ -220,7 +220,7 @@ function renderSceneSheet(
   const motif = themeMotifSvg(theme, 'small');
   const style = Object.entries(theme.cssVars).map(([key, value]) => `${key}:${value}`).join(';');
   const root = (className: string, body: string) =>
-    `<section class="sheet scene-sheet ${className} ${theme.textureClass}" dir="${dir}" style="${style}">${body}</section>`;
+    `<section class="sheet scene-sheet ${className} ${theme.textureClass}" dir="${dir}" style="${style}">${body}<div class="folio">${page.index}</div></section>`;
 
   if (visual.kind === 'generated-full' && page.visualIntensity === 'dramatic') {
     return root('scene-full-bleed', `
@@ -261,7 +261,8 @@ function renderSceneSheet(
       <div class="scene-typographic-copy">${title}${visual.highlightText ? `<div class="scene-highlight"><bdi>${escapeXml(visual.highlightText)}</bdi></div>` : ''}${prose}</div>`);
   }
 
-  return root(`scene-ambient scene-ambient-${visual.mood}`, `
+  const ambientMood = visual.kind === 'ambient' ? visual.mood : 'quiet';
+  return root(`scene-ambient scene-ambient-${ambientMood}`, `
     ${motif}
     <div class="scene-ambient-copy">${title}${prose}</div>`);
 }
@@ -696,7 +697,7 @@ export function buildPdfHtml(
     inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
   }
   .scene-full-bleed-overlay {
     position: relative;
@@ -794,7 +795,7 @@ export function buildPdfHtml(
   .scene-pan-art img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
     transform-origin: center;
   }
   .scene-dialogue-copy {

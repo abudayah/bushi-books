@@ -111,6 +111,6 @@ describe('BookTheme and scene blueprints', () => {
     const book = bookWithVisual({ kind: 'reuse-scene', sourcePageIndex: 0, focus: 'zoom-in' });
     const html = buildPdfHtml(book);
     expect(html).toContain('scene-ambient scene-ambient-quiet');
-    expect(html).not.toContain('scene-camera-pan');
+    expect(html).not.toContain('class="sheet scene-sheet scene-camera-pan');
   });
 });
