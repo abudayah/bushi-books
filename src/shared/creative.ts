@@ -374,3 +374,75 @@ export function inventBushiCharacter(
     personality: [...chosen.personality],
   };
 }
+
+ 
+export interface VisualBudgetPage {
+  visual?: {
+    kind?: string; prompt?: string; sourcePageIndex?: number;
+    focus?: 'left' | 'center' | 'right' | 'zoom-in';
+    emphasis?: 'sound-effect' | 'whisper' | 'pull-quote' | 'chapter-break';
+    mood?: 'quiet' | 'dramatic' | 'warm';
+    motif?: 'stars' | 'leaves' | 'waves' | 'clouds' | 'dots';
+  };
+  visualIntensity?: 'quiet' | 'normal' | 'dramatic';
+  [key: string]: unknown;
+}
+
+export function normalizeVisualBudget<T extends VisualBudgetPage>(pages: T[], age: number): T[] {
+  const maxWords = tier === '1-4' ? 15 : tier === '5-8' ? 35 : 90;
+  const trimWords = (value: unknown): unknown => {
+    if (typeof value !== 'string') return value;
+    const words = value.trim().split(/\s+/).filter(Boolean);
+    return words.length > maxWords ? words.slice(0, maxWords).join(' ') : value.trim();
+  };
+  const tier = age <= 4 ? '1-4' : age <= 8 ? '5-8' : '9+';
+  const fullLimit = Math.max(0, Math.ceil(pages.length * (tier === '1-4' ? 0.85 : tier === '5-8' ? 0.55 : 0.30)));
+  let fullCount = 0;
+  let spotCount = 0;
+  const priorFull = new Set<number>();
+  return pages.map((page, index) => {
+    const visual = page.visual ?? {};
+    page = { ...page, text: trimWords(page.text) } as T;
+    const kind = visual.kind;
+    const make = (nextKind: string, extra: Record<string, unknown> = {}): T => ({
+      ...page,
+      visual: { ...visual, kind: nextKind, ...extra },
+      visualIntensity: nextKind === 'ambient' ? 'quiet' : page.visualIntensity ?? 'normal',
+    });
+    if (kind === 'generated-full' && fullCount < fullLimit) {
+      fullCount += 1;
+      priorFull.add(index);
+      return page;
+    }
+    if (kind === 'generated-full') {
+      if (tier === '5-8' && priorFull.size > 0) {
+        return make('reuse-scene', { sourcePageIndex: Math.max(...priorFull) + 1, focus: visual.focus ?? 'center', prompt: '' });
+      }
+      return make('typographic', { emphasis: visual.emphasis ?? (tier === '9+' ? 'pull-quote' : 'sound-effect'), prompt: '' });
+    }
+    if (kind === 'generated-spot' && tier === '5-8' && spotCount < 2) {
+      spotCount += 1;
+      return page;
+    }
+    if (kind === 'generated-spot' && tier === '9+' && fullCount + spotCount < fullLimit) {
+      spotCount += 1;
+      return page;
+    }
+    if (kind === 'generated-spot') return make('ambient', { mood: 'quiet', prompt: '' });
+    if (kind === 'reuse-scene') {
+      const source = Number(visual.sourcePageIndex);
+      if (tier === '5-8' && Number.isInteger(source) && source >= 1 && source <= index && priorFull.has(source - 1)) {
+        return make('reuse-scene', { sourcePageIndex: source });
+      }
+      return make('ambient', { mood: 'quiet', prompt: '' });
+    }
+    if (kind === 'typographic') return make('typographic', { prompt: '' });
+    if (kind === 'ambient') return make('ambient', { prompt: '' });
+    if (tier === '9+' && index === 0 && fullCount + spotCount < fullLimit) {
+      fullCount += 1;
+      priorFull.add(index);
+      return make('generated-full');
+    }
+    return make('ambient', { mood: 'warm', prompt: '' });
+  });
+}

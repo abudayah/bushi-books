@@ -12,6 +12,7 @@ import {
   resolveIllustrationFrequency,
   resolvePageLayout,
   shouldIllustratePage,
+  normalizeVisualBudget,
 } from '../../shared/creative';
 import {
   aspectForLayout,
@@ -65,6 +66,9 @@ import {
   outlineMessages,
   pagePrompt,
   storyMessages,
+  singlePassStoryMessages,
+  validateAndNormalizeSinglePassPlan,
+  type SinglePassStoryPlan,
   type OutlineResponse,
   type PlannedBeat,
   type PromptContext,
@@ -683,240 +687,103 @@ export class BookGenerator {
       }
       this.guard(job);
 
-      // 1. Outline + Character & Style Bible (reused on retry so the outline is never paid for twice)
+      // 1. Single-pass structured story planner. Fresh books pay for one story call only;
+      // retries of legacy/incomplete books keep their saved outline/beats for offline compatibility.
       const routeContext = { format: book.format, age: book.age, pageCount: book.pageCount };
       const savedBeats = options?.resume && book.outline && book.beats?.length ? book.beats : null;
-      let beats: PlannedBeat[];
       if (savedBeats) {
-        beats = savedBeats;
-        this.debug(job, {
-          phase: 'outline',
-          model: book.modelsUsed.outline ?? null,
-          status: 'ok',
-          title: 'Reusing the saved outline',
-          detail: `${beats.length} planned page(s) kept from the earlier attempt — no outline request needed.`,
-        });
-      } else {
-        this.emit(job, 'outline', 'Dreaming up the story and its characters…', 4, null, book);
-        const outline = await runWithFallback(
-          cloud?.isActivated() ? routes.outline.slice(0, 1) : routes.outline,
-          async (model) => {
-            job.activeModel = model;
-            const started = Date.now();
-            let callUsage: TokenUsage | undefined;
-            this.debug(job, { phase: 'outline', model, status: 'start', title: 'Outline & Style Bible request' });
-            try {
-              const value = await chatJson<OutlineResponse>(
-                config.api,
-                model,
-                outlineMessages(this.toRequest(book), book.author, context, job.generateTitle),
-                {
-                  signal,
-                  temperature: 0.9,
-                  thinkingTask: 'outline',
-                  routeContext,
-                  validate: isValidOutlineResponse,
-                  cloud,
-                  cloudTask: 'outline',
-                  bookId: book.id,
-                  onUsage: (usage) => {
-                    callUsage = usage;
-                    addTokenUsage(job.usage, usage, providerForModel(model, storyProvider));
-                  },
-                },
-              );
-              const bible = normalizeBible(value.bible, book.characters);
-              this.debug(job, {
-                phase: 'outline',
-                model,
-                status: 'ok',
-                durationMs: Date.now() - started,
-                title: 'Outline & Style Bible ready',
-                detail: [
-                  `characters: ${bible.characters.map((c) => c.name).join(', ') || 'none'}`,
-                  `setting: ${bible.setting.slice(0, 140)}`,
-                  `palette: ${bible.palette.join(', ')}`,
-                  callUsage ? `tokens: ${formatUsageSummary(callUsage)}` : '',
-                ]
-                  .filter(Boolean)
-                  .join('\n'),
-                usage: callUsage,
-              });
-              return value;
-            } catch (error) {
-              if (isCloudTerminalError(error)) job.terminalError = error;
-              this.debug(job, {
-                phase: 'outline',
-                model,
-                status: 'error',
-                durationMs: Date.now() - started,
-                title: 'Outline request failed',
-                detail: error instanceof Error ? error.message : String(error),
-              });
-              throw error;
-            }
-          },
-          (model, error) => {
-            this.fallbackEntry(job, 'outline', routes.outline, model, error);
-            this.emit(job, 'outline', `${model} was unavailable — trying the next model…`, 6, null, book);
-          },
-        );
-        this.guard(job);
-
-        beats = this.normalizeBeats(outline.value.pages, book.pageCount, book.format);
-        const fallbackTitle = book.language === 'ar' ? 'قصة جميلة' : 'A story for you';
-        book = this.persist({
-          ...book,
-          title: job.generateTitle
-            ? (outline.value.title?.trim().slice(0, 90) || book.idea.trim().split(/[.!?؟\n]/)[0].trim().slice(0, 90) || fallbackTitle)
-            : book.title,
-          outline: outline.value.outline?.trim() || book.idea || book.title,
-          bible: normalizeBible(outline.value.bible, book.characters),
-          beats,
-          modelsUsed: { ...book.modelsUsed, outline: outline.model },
-          warnings: [...book.warnings, ...outline.failures.map((failure) => this.scrub(failure))],
-        });
-      }
-      this.emit(job, 'outline', 'Story bible ready!', 10, null, book);
-
-      // 2. Story text, saved page by page (resumes only missing pages on retry)
-      const size = batchSize(book.age);
-      let written = book.pages.length;
-      for (let start = 0; start < book.pageCount; start += size) {
-        this.guard(job);
-        const slice = beats.slice(start, start + size);
-        const existingIndices = new Set(book.pages.filter((p) => p.text.trim().length > 0).map((p) => p.index));
-        const allPresent =
-          options?.resume === true && slice.every((_, idx) => existingIndices.has(start + idx + 1));
-        if (allPresent) {
-          this.debug(job, {
-            phase: 'story',
-            model: book.modelsUsed.story ?? null,
-            status: 'ok',
-            title: `Reusing saved story pages ${start + 1}–${start + slice.length}`,
-          });
-          continue;
+        const beats = savedBeats;
+        const size = batchSize(book.age);
+        let written = book.pages.length;
+        for (let start = 0; start < book.pageCount; start += size) {
+          this.guard(job);
+          const slice = beats.slice(start, start + size);
+          const existingIndices = new Set(book.pages.filter((p) => p.text.trim().length > 0).map((p) => p.index));
+          if (slice.every((_, idx) => existingIndices.has(start + idx + 1))) continue;
+          const sortedExisting = [...book.pages].sort((x, y) => x.index - y.index);
+          const prevPage = sortedExisting.filter((p) => p.index <= start).pop();
+          const previousTail = prevPage ? prevPage.text.slice(-240) : '';
+          const story = await runWithFallback(
+            cloud?.isActivated() ? routes.story.slice(0, 1) : routes.story,
+            async (model) => chatJson<StoryResponse>(
+              config.api, model, storyMessages(book, slice, start + 1, storyContext, previousTail),
+              { signal, temperature: 0.85, maxTokens: 6000, thinkingTask: 'story', routeContext, validate: isValidStoryResponse, cloud, cloudTask: 'story', bookId: book.id,
+                onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(model, storyProvider)) },
+            ),
+            (model, error) => this.fallbackEntry(job, 'story', routes.story, model, error),
+          );
+          this.guard(job);
+          const returned = story.value.pages ?? [];
+          for (let i = 0; i < slice.length; i += 1) {
+            const pageIndex = start + i + 1;
+            if (existingIndices.has(pageIndex)) continue;
+            const raw = returned[i];
+            const layout = slice[i].layout ?? defaultPageLayout(book, { index: pageIndex, panels: [] });
+            const page: BookPage = {
+              index: pageIndex, title: raw?.title?.trim() || slice[i].title, text: raw?.text?.trim() || slice[i].beat,
+              panels: book.format === 'graphic' ? normalizePanels([raw ?? {}], book.comicPanelCount ?? 3) : [],
+              layout, image: { file: null, prompt: raw?.illustration?.trim() || slice[i].beat, source: 'none', model: null, aspect: aspectForLayout(layout) },
+            };
+            book = this.persist({ ...book, pages: [...book.pages.filter((p) => p.index !== pageIndex), page].sort((x,y) => x.index-y.index), modelsUsed: { ...book.modelsUsed, story: story.model } });
+            written = book.pages.length;
+            this.emit(job, 'story', 'Page ' + pageIndex + ' written', 10 + (written / book.pageCount) * 40, pageIndex, book);
+          }
         }
-        const sortedExisting = [...book.pages].sort((a, b) => a.index - b.index);
-        const prevPage = sortedExisting.filter((p) => p.index <= start).pop();
-        const previousTail = prevPage ? prevPage.text.slice(-240) : '';
-        const percent = 10 + (written / book.pageCount) * 40;
-        this.emit(job, 'story', `Writing pages ${start + 1}–${start + slice.length}…`, percent, null, book);
-
-        const story = await runWithFallback(
+      } else {
+        this.emit(job, 'story', 'Writing the complete story plan in one pass…', 5, null, book);
+        const planResult = await runWithFallback(
           cloud?.isActivated() ? routes.story.slice(0, 1) : routes.story,
           async (model) => {
             job.activeModel = model;
             const started = Date.now();
             let callUsage: TokenUsage | undefined;
-            this.debug(job, {
-              phase: 'story',
-              model,
-              status: 'start',
-              title: `Story request — pages ${start + 1}–${start + slice.length}`,
-            });
+            this.debug(job, { phase: 'story', model, status: 'start', title: 'Single-pass story planner request' });
             try {
-              const value = await chatJson<StoryResponse>(
-                config.api,
-                model,
-                storyMessages(book, slice, start + 1, storyContext, previousTail),
+              const value = await chatJson<SinglePassStoryPlan>(
+                config.api, model,
+                singlePassStoryMessages(this.toRequest(book), book.author, storyContext, job.generateTitle),
                 {
-                  signal,
-                  temperature: 0.85,
-                  maxTokens: 6000,
-                  thinkingTask: 'story',
-                  routeContext,
-                  validate: isValidStoryResponse,
-                  cloud,
-                  cloudTask: 'story',
-                  bookId: book.id,
-                  onUsage: (usage) => {
-                    callUsage = usage;
-                    addTokenUsage(job.usage, usage, providerForModel(model, storyProvider));
-                  },
+                  signal, temperature: 0.85, maxTokens: 12000, thinkingTask: 'story', routeContext,
+                  validate: (candidate) => { try { validateAndNormalizeSinglePassPlan(candidate, this.toRequest(book)); return true; } catch { return false; } },
+                  cloud, cloudTask: 'story', bookId: book.id,
+                  onUsage: (usage) => { callUsage = usage; addTokenUsage(job.usage, usage, providerForModel(model, storyProvider)); },
                 },
               );
-              const returnedPages = value.pages ?? [];
-              const panelCount = returnedPages.reduce((n, p) => n + (p.panels?.length ?? 0), 0);
-              this.debug(job, {
-                phase: 'story',
-                model,
-                status: 'ok',
-                durationMs: Date.now() - started,
-                title: `Story batch ready — pages ${start + 1}–${start + slice.length}`,
-                detail: [
-                  `${returnedPages.length} page(s), ${panelCount} panel(s)`,
-                  `snippet: ${(returnedPages[0]?.text ?? '').slice(0, 140)}`,
-                  callUsage ? `tokens: ${formatUsageSummary(callUsage)}` : '',
-                ]
-                  .filter(Boolean)
-                  .join('\n'),
-                usage: callUsage,
-              });
+              this.debug(job, { phase: 'story', model, status: 'ok', durationMs: Date.now() - started, title: 'Single-pass story plan ready', detail: callUsage ? formatUsageSummary(callUsage) : '', usage: callUsage });
               return value;
             } catch (error) {
               if (isCloudTerminalError(error)) job.terminalError = error;
-              this.debug(job, {
-                phase: 'story',
-                model,
-                status: 'error',
-                durationMs: Date.now() - started,
-                title: `Story request failed — pages ${start + 1}–${start + slice.length}`,
-                detail: error instanceof Error ? error.message : String(error),
-              });
+              this.debug(job, { phase: 'story', model, status: 'error', durationMs: Date.now() - started, title: 'Single-pass story planner failed', detail: error instanceof Error ? error.message : String(error) });
               throw error;
             }
           },
-          (model, error) => {
-            this.fallbackEntry(job, 'story', routes.story, model, error);
-            this.emit(job, 'story', `${model} was unavailable — trying the next model…`, percent, null, book);
-          },
+          (model, error) => this.fallbackEntry(job, 'story', routes.story, model, error),
         );
         this.guard(job);
-
-        const returned = story.value.pages ?? [];
-        for (let i = 0; i < slice.length; i += 1) {
-          this.guard(job);
-          const pageIndex = start + i + 1;
-          if (options?.resume && existingIndices.has(pageIndex)) continue;
-          const raw = returned[i];
-          const layout = slice[i].layout ?? defaultPageLayout(book, { index: pageIndex, panels: [] });
-          const page: BookPage = {
-            index: pageIndex,
-            title: raw?.title?.trim() || slice[i].title,
-            text: raw?.text?.trim() || slice[i].beat,
-            panels: book.format === 'graphic' ? normalizePanels([raw ?? {}], book.comicPanelCount ?? 3) : [],
-            layout,
-            image: {
-              file: null,
-              prompt: raw?.illustration?.trim() || slice[i].beat,
-              source: 'none',
-              model: null,
-              aspect: aspectForLayout(layout),
-            },
+        const plan = validateAndNormalizeSinglePassPlan(planResult.value, this.toRequest(book));
+        const normalizedPages = normalizeVisualBudget(plan.pages as any, book.age);
+        const styleBible = normalizeBible(plan.styleBible, book.characters);
+        const pages: BookPage[] = normalizedPages.map((raw, i) => {
+          const pageIndex = i + 1;
+          const visual = raw.visual ?? { kind: 'ambient', mood: 'warm' };
+          const generated = visual.kind === 'generated-full' || visual.kind === 'generated-spot';
+          const layout = defaultPageLayout(book, { index: pageIndex, panels: raw.panels ?? [] });
+          return {
+            index: pageIndex, title: raw.title?.trim() || 'Page ' + pageIndex, text: raw.text?.trim() || '',
+            panels: book.format === 'graphic' ? normalizePanels([raw], book.comicPanelCount ?? 3) : [],
+            layout, visual: visual as BookPage['visual'], visualIntensity: raw.visualIntensity ?? 'normal',
+            image: { file: null, thumbFile: null, prompt: generated ? (visual.prompt?.trim() || raw.text) : '', source: 'none', model: null, ...(generated ? { aspect: visual.aspectRatio ?? aspectForLayout(layout) } : {}) },
           };
-          const mergedPages = [...book.pages.filter((p) => p.index !== pageIndex), page].sort((a, b) => a.index - b.index);
-          book = this.persist({
-            ...book,
-            pages: mergedPages,
-            modelsUsed: { ...book.modelsUsed, story: story.model },
-          });
-          written = book.pages.length;
-          this.emit(
-            job,
-            'story',
-            `Page ${page.index} written`,
-            10 + (written / book.pageCount) * 40,
-            page.index,
-            book,
-          );
-        }
-        if (returned.length < slice.length) {
-          book = this.persist({
-            ...book,
-            warnings: [...book.warnings, `Page ${start + 1}–${start + slice.length}: the model returned fewer pages; filled from the outline.`],
-          });
-        }
+        });
+        book = this.persist({
+          ...book,
+          title: job.generateTitle ? (plan.title?.trim().slice(0, 90) || (book.language === 'ar' ? 'قصة جميلة' : 'A story for you')) : book.title,
+          outline: pages.map((p) => p.title).join(' — ').slice(0, 4000),
+          bible: styleBible, bookTheme: plan.bookTheme, pages,
+          beats: pages.map((p) => ({ title: p.title, beat: p.text, layout: p.layout })),
+          modelsUsed: { ...book.modelsUsed, story: planResult.model },
+        });
+        this.emit(job, 'story', 'Story plan ready — text and scene structure saved.', 50, null, book);
       }
 
       // 2b. M4 second-pass safety check on the finished story before illustrating
@@ -946,101 +813,56 @@ export class BookGenerator {
         this.emit(job, 'cover', 'Cover ready!', 60, null, book);
       }
 
-      // 4. Page illustrations, saved incrementally (honouring illustrationFrequency, 2-way parallel)
+      // 4. Page illustrations. A10 paints only generated-* scene visuals;
+      // legacy books without visual metadata keep their existing illustration cadence.
+      const hasScenePlan = book.pages.some((page) => page.visual !== undefined);
       const resolvedLayout = resolvePageLayout(book.pageLayout, book.format, book.age, book.genre);
       const resolvedFrequency = resolveIllustrationFrequency(book.illustrationFrequency, resolvedLayout);
-      const illustratedIndices = book.pages
-        .filter((page) => shouldIllustratePage(page.index, book.pageCount, resolvedFrequency))
-        .map((page) => page.index);
+      const illustratedIndices = hasScenePlan
+        ? book.pages.filter((page) => page.visual?.kind === 'generated-full' || page.visual?.kind === 'generated-spot').map((page) => page.index)
+        : book.pages.filter((page) => shouldIllustratePage(page.index, book.pageCount, resolvedFrequency)).map((page) => page.index);
       const illustratedSet = new Set(illustratedIndices);
       const totalToPaint = Math.max(1, illustratedIndices.length);
       let completedIllustrations = 0;
-
       const pagesToPaint: number[] = [];
       for (let i = 0; i < book.pages.length; i += 1) {
         this.guard(job);
         const page = book.pages[i];
         if (!illustratedSet.has(page.index)) {
-          if (page.image.source !== 'none' || page.image.file !== null || page.image.note !== 'text-only') {
+          if (!hasScenePlan && (page.image.source !== 'none' || page.image.file !== null || page.image.note !== 'text-only')) {
             const pages = [...book.pages];
-            pages[i] = {
-              ...page,
-              image: { file: null, prompt: '', source: 'none', model: null, note: 'text-only' },
-            };
+            pages[i] = { ...page, image: { file: null, prompt: '', source: 'none', model: null, note: 'text-only' } };
             book = this.persist({ ...book, pages });
           }
-          this.debug(job, {
-            phase: 'page',
-            model: null,
-            status: 'ok',
-            title: `Page ${page.index} text-only (skipped by illustration frequency: ${resolvedFrequency})`,
-          });
           continue;
         }
         if (options?.resume && page.image.source === 'ai' && this.deps.library.assetExists(book.id, page.image.file)) {
           completedIllustrations += 1;
-          this.debug(job, {
-            phase: 'page',
-            model: page.image.model,
-            status: 'ok',
-            title: `Reusing saved illustration for page ${page.index}`,
-          });
           continue;
         }
         pagesToPaint.push(i);
       }
-
       let cursor = 0;
       const paintNext = async (): Promise<void> => {
         for (;;) {
           this.guard(job);
-          const pos = cursor;
-          cursor += 1;
+          const pos = cursor++;
           if (pos >= pagesToPaint.length) return;
           const idx = pagesToPaint[pos];
           const page = book.pages[idx];
           const layout = defaultPageLayout(book, page);
-          const aspect = aspectForLayout(layout);
+          const aspect = page.visual?.kind === 'generated-full' && page.visual.aspectRatio ? page.visual.aspectRatio : aspectForLayout(layout);
           const size = sizeForAspect(aspect, 'dashscope');
-          this.emit(
-            job,
-            'page',
-            `Illustrating page ${page.index}…`,
-            60 + (completedIllustrations / totalToPaint) * 38,
-            page.index,
-            book,
-          );
-          const image = await this.paint(
-            job,
-            book,
-            pagePrompt(book, page),
-            `page-${String(page.index).padStart(2, '0')}`,
-            routes.page,
-            size,
-            aspect,
-            routes.outline[0] ?? null,
-            storyProvider,
-          );
+          this.emit(job, 'page', 'Illustrating page ' + page.index + '…', 60 + (completedIllustrations / totalToPaint) * 38, page.index, book);
+          const image = await this.paint(job, book, page.image.prompt || page.text, (page.visual?.kind === 'generated-spot' ? 'spot-' : 'page-') + String(page.index).padStart(2, '0'), routes.page, size, aspect, routes.outline[0] ?? null, storyProvider);
           this.guard(job);
           const pages = [...book.pages];
           pages[idx] = { ...page, layout, image };
-          book = this.persist({
-            ...book,
-            pages,
-            modelsUsed: { ...book.modelsUsed, page: image.model ?? book.modelsUsed.page },
-          });
+          book = this.persist({ ...book, pages, modelsUsed: { ...book.modelsUsed, page: image.model ?? book.modelsUsed.page } });
           completedIllustrations += 1;
-          this.emit(
-            job,
-            'page',
-            `Page ${page.index} illustrated`,
-            60 + (completedIllustrations / totalToPaint) * 38,
-            page.index,
-            book,
-          );
+          this.emit(job, 'page', 'Page ' + page.index + ' illustrated', 60 + (completedIllustrations / totalToPaint) * 38, page.index, book);
         }
       };
-
       const workers = Math.min(IMAGE_CONCURRENCY, Math.max(1, pagesToPaint.length));
       await Promise.all(Array.from({ length: workers }, () => paintNext()));
       this.guard(job);
@@ -1338,7 +1160,7 @@ export class BookGenerator {
                 size,
                 aspect,
                 cloud: this.deps.cloud ?? null,
-                cloudTask: baseName === 'cover' ? 'cover' : 'page_image',
+                cloudTask: baseName === 'cover' ? 'cover' : baseName.startsWith('spot-') ? 'spot_image' : 'page_image',
                 bookId: book.id,
                 ...(job.regenerate ? { regenerate: true } : {}),
               });

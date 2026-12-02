@@ -14,6 +14,9 @@ import {
   GENRE_LABELS,
   type Book,
   type BookLanguage,
+  type AgeTier,
+  type BookThemePresetId,
+  type ImageAspect,
   type BookPage,
   type CharacterNote,
   type GenerateRequest,
@@ -335,6 +338,80 @@ ${creativeLines}${referenceBlock ? `\n\n${referenceBlock}` : ''}`;
   ];
 }
 
+export interface SinglePassStoryPage {
+  title?: string;
+  text?: string;
+  panels?: { speaker?: string; text?: string; caption?: string; sfx?: string }[];
+  visualIntensity?: 'quiet' | 'normal' | 'dramatic';
+  visual?: {
+    kind?: 'generated-full' | 'generated-spot' | 'reuse-scene' | 'typographic' | 'ambient';
+    prompt?: string; aspectRatio?: ImageAspect; sourcePageIndex?: number;
+    focus?: 'left' | 'center' | 'right' | 'zoom-in';
+    emphasis?: 'sound-effect' | 'whisper' | 'pull-quote' | 'chapter-break';
+    highlightText?: string; mood?: 'quiet' | 'dramatic' | 'warm';
+    motif?: 'stars' | 'leaves' | 'waves' | 'clouds' | 'dots';
+  };
+}
+
+export interface SinglePassStoryPlan {
+  title?: string;
+  bookTheme?: { presetId?: BookThemePresetId; ageTier?: AgeTier; artStylePrompt?: string };
+  styleBible?: OutlineResponse['bible'];
+  pages?: SinglePassStoryPage[];
+}
+
+export function isValidSinglePassStoryPlan(value: unknown, expectedPages?: number): value is SinglePassStoryPlan {
+  if (!value || typeof value !== 'object') return false;
+  const obj = value as Partial<SinglePassStoryPlan>;
+  if (!Array.isArray(obj.pages) || obj.pages.length === 0) return false;
+  if (expectedPages !== undefined && obj.pages.length !== expectedPages) return false;
+  return obj.pages.every((page) => {
+    if (!page || typeof page !== 'object') return false;
+    const p = page as SinglePassStoryPage;
+    return typeof p.title === 'string' && typeof p.text === 'string' && !!p.visual &&
+      ['generated-full', 'generated-spot', 'reuse-scene', 'typographic', 'ambient'].includes(p.visual.kind ?? '');
+  });
+}
+
+function singlePassBudgetInstruction(age: number, pageCount: number): string {
+  const tier = age <= 4 ? '1-4' : age <= 8 ? '5-8' : '9+';
+  if (tier === '1-4') return 'Tier 1-4: at most ceil(' + pageCount + ' × 0.85) generated-full images. Use typographic sound-effect or ambient for every remaining page. Target 5-15 words per page.';
+  if (tier === '5-8') return 'Tier 5-8: at most ceil(' + pageCount + ' × 0.55) generated-full images and up to 2 generated-spot vignettes. Remaining pages must use reuse-scene (only an earlier generated-full page), typographic, or ambient. Target 15-35 words per page.';
+  return 'Tier 9+: at most ceil(' + pageCount + ' × 0.30) generated images total. Prefer one opening generated-full image, then generated-spot vignettes. Remaining pages must be rich typographic (chapter-break or pull-quote) or ambient. Target 40-90 words per page.';
+}
+
+export function singlePassStoryMessages(request: GenerateRequest, author: string, context: PromptContext, generateTitle = false): ChatMessage[] {
+  const style = ageStyle(request.age);
+  const isArabic = request.language === 'ar';
+  const language = isArabic ? 'Arabic (Modern Standard Arabic)' : 'English';
+  const tier = request.age <= 4 ? '1-4' : request.age <= 8 ? '5-8' : '9+';
+  const titleInstruction = generateTitle ? (isArabic ? 'invent a short vivid Arabic title in Arabic script' : 'invent a short delightful Title-Cased English title') : request.title;
+  const settingDesc = settingPromptDescription(request.setting, request.customSetting);
+  const plotDesc = plotPromptDescription(request.plot);
+  const customCast = request.characters?.length ? request.characters.map((c) => '- ' + characterPromptSummary(c)).join('\n') : '';
+  const references = verifiedReferencesPromptBlock(matchVerifiedReferences(context.verifiedReferences ?? [], { includeAdhkar: request.includeAdhkar, includeHadith: request.includeHadith, language: request.language, age: request.age, premise: [request.title, request.idea, GENRE_LABELS[request.genre], settingDesc, plotDesc, customCast].join(' ') }), request.language, request.tashkeelLevel);
+  const schema = '{\n  "title": "short story title in ' + language + '",\n  "bookTheme": { "presetId": "sunlit-meadow|midnight-lantern|pop-art|paper-and-ink|oceanic", "ageTier": "' + tier + '", "artStylePrompt": "English art-direction sentence" },\n  "styleBible": { "setting": "setting in ' + language + '", "style": "English illustration style sentence", "palette": ["#RRGGBB"], "characters": [{ "name": "name in ' + language + '", "description": "description in ' + language + '", "visualAnchor": "25-40 word English visual anchor" }] },\n  "pages": [{ "title": "page title in ' + language + '", "text": "page text in ' + language + '", "panels": [], "visualIntensity": "quiet|normal|dramatic", "visual": { "kind": "generated-full|generated-spot|reuse-scene|typographic|ambient", "prompt": "English-only visual prompt when generated-*", "aspectRatio": "3:4|4:3|3:2|1:1", "sourcePageIndex": 1, "focus": "left|center|right|zoom-in", "emphasis": "sound-effect|whisper|pull-quote|chapter-break", "highlightText": "optional reader-facing text", "mood": "quiet|dramatic|warm", "motif": "stars|leaves|waves|clouds|dots" } }]\n}';
+  const rules = [
+    'Return exactly ' + request.pageCount + ' pages in story order and nothing outside the JSON object.',
+    'Age tier: ' + tier + '. ' + singlePassBudgetInstruction(request.age, request.pageCount),
+    'This is ONE planning pass: fully write title, theme, style bible, page prose/dialogue, and visual plan now. Do not output an outline or ask for a second story pass.',
+    'Every page has exactly one visual kind. generated-* prompts are detailed English art direction; other kinds must not request an image.',
+    'reuse-scene sourcePageIndex must point to an earlier generated-full page, never the current or a future page.',
+    'All styleBible.characters[].visualAnchor and every visual.prompt MUST be English, even for Arabic books. Reader-facing fields follow the story language.',
+    'Use typographic for sound-effect, whisper, pull-quote or chapter-break moments; use ambient for breathing space.',
+  ];
+  const user = 'Create a complete single-pass structured story plan.\nFormat: ' + (request.format === 'graphic' ? 'graphic novel' : 'chapter book') + '\nTitle: ' + titleInstruction + '\nAuthor: ' + author + '\nGenre: ' + GENRE_LABELS[request.genre] + ' — ' + genreSeed(request.genre) + '\nStory idea: ' + (request.idea || '(invent a delightful story that fits the request)') + '\nLanguage: ' + language + '\nExact page count: ' + request.pageCount + '\nAge: ' + request.age + '\nAge style: ' + style.vocabulary + '\n' + (settingDesc ? 'Setting: ' + settingDesc + '\n' : '') + (plotDesc ? 'Plot: ' + plotDesc + '\n' : '') + (customCast ? 'Child-defined characters:\n' + customCast + '\n' : '') + (references ? '\n' + references + '\n' : '') + '\nReturn exactly this JSON shape:\n' + schema + '\n\nRules:\n- ' + rules.join('\n- ') + '\n- Page 1 hooks immediately; middle pages end on a page-turn hook; final page resolves warmly.\n- Protagonist agency and existing Bushi safety guardrails apply. No markdown fences, commentary, or extra keys.';
+  return [{ role: 'system', content: systemPrompt(context) }, { role: 'user', content: user }];
+}
+
+export function validateAndNormalizeSinglePassPlan(value: unknown, request: GenerateRequest): SinglePassStoryPlan {
+  if (!isValidSinglePassStoryPlan(value, request.pageCount)) throw new Error('Single-pass story planner returned invalid JSON: expected ' + request.pageCount + ' complete pages.');
+  const raw = value as SinglePassStoryPlan;
+  const pages = raw.pages!.map((page, i) => ({ ...page, title: page.title!.trim() || 'Page ' + (i + 1), text: page.text!.trim(), panels: Array.isArray(page.panels) ? page.panels.slice(0, 4).map((p) => ({ speaker: p.speaker?.trim() ?? '', text: p.text?.trim() ?? '', caption: p.caption?.trim() ?? '', ...(p.sfx?.trim() ? { sfx: p.sfx.trim() } : {}) })) : [], visualIntensity: page.visualIntensity === 'quiet' || page.visualIntensity === 'dramatic' ? page.visualIntensity : 'normal', visual: { ...page.visual } }));
+  const tier = request.age <= 4 ? '1-4' : request.age <= 8 ? '5-8' : '9+';
+  const theme = { presetId: ['sunlit-meadow', 'midnight-lantern', 'pop-art', 'paper-and-ink', 'oceanic'].includes(raw.bookTheme?.presetId ?? '') ? raw.bookTheme!.presetId : 'sunlit-meadow', ageTier: raw.bookTheme?.ageTier === '1-4' || raw.bookTheme?.ageTier === '5-8' || raw.bookTheme?.ageTier === '9+' ? raw.bookTheme.ageTier : tier, artStylePrompt: typeof raw.bookTheme?.artStylePrompt === 'string' && raw.bookTheme.artStylePrompt.trim() ? raw.bookTheme.artStylePrompt.trim() : 'clean 2D children’s storybook illustration with expressive shapes, warm light, and uncluttered compositions' } as NonNullable<SinglePassStoryPlan['bookTheme']>;
+  return { title: typeof raw.title === 'string' ? raw.title.trim() : '', bookTheme: theme, styleBible: raw.styleBible ?? undefined, pages };
+}
 export interface StoryPageResponse {
   title?: string;
   text?: string;

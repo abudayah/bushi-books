@@ -282,8 +282,8 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
   - [ ] Guarantee all `styleBible.characters[].visualAnchor` and `visual.prompt` strings are written in **English** even when `request.language === 'ar'`.
   - [ ] Populate `page.image = { file: null, thumbFile: null, prompt: '', source: 'none', model: null }` on all `reuse-scene`, `typographic`, and `ambient` pages so zero image API calls are fired for them.
 - **Validation:**
-  - Targeted: `npx vitest run tests/single-pass-planner.test.ts tests/gemini-storyteller.test.ts tests/creative-studio.test.ts`
-  - Gate: `npm run typecheck && npm run lint && npm test`
+  - Targeted: `npx vitest run tests/single-pass-planner.test.ts tests/gemini-storyteller.test.ts tests/creative-studio.test.ts` *(not run in this environment: the requested `/Users/abudayah/www/bushi-books` checkout is not available here.)*
+  - Gate: `npm run typecheck && npm run lint && npm test` *(not run for the same environment limitation; run locally before checking A10.)*
 
 ### [ ] A11 — Progressive First-Spread Delivery ("Start Reading Fast") (`Tier: Standard`)
 - **Files:** `src/main/ai/generator.ts`, `src/renderer/screens/ProgressScreen.tsx`, `src/renderer/screens/ReaderScreen.tsx`, `src/renderer/components/BookSheet.tsx`, `tests/progressive-generation.test.ts` (new)

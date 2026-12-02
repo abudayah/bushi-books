@@ -28,3 +28,7 @@ Choose a deliberate `layout` for every page so the book reads like a real publis
   - 4 panels → `"4 equal panels in a clean 2x2 grid separated by thin clean white gutters"` (zero empty boxes).
 - **Dynamic Comic Metadata:** Script punchy, age-appropriate dialogue (`speaker` + `text`, max 16–18 words per bubble), crisp narrator `caption` boxes where they add momentum or setting, and occasional expressive `sfx` (e.g., `"CRACK!"`, `"WHOOSH!"`, or Arabic `"طرررق!"`, `"تششش!"`) rendered by the app UI.
 - **Zero Text Inside Artwork:** Never ask the image generator to draw speech bubbles, captions, or SFX letters inside the art; the app and PDF render all bubbles, captions, and SFX cleanly below the artwork.
+
+
+## A10 Scene Blueprint Contract
+The single-pass planner emits one visual kind per page: generated-full, generated-spot, reuse-scene, typographic, or ambient. Generated visuals receive English-only art prompts. Reuse-scene always points backward to an earlier generated-full page. Typographic and ambient pages must not trigger image generation.
