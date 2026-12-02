@@ -1518,3 +1518,238 @@ textarea:focus-visible {
     margin-inline: auto;
   }
 }
+
+
+/* ---------- BookTheme / polymorphic scene engine ---------- */
+.scene-blueprint {
+  --book-bg-canvas: var(--color-cream);
+  --book-bg-dramatic: var(--color-subtle);
+  --book-bg-quiet: var(--color-canvas);
+  --book-ink: var(--color-ink);
+  --book-accent: var(--color-purple);
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--book-ink);
+  background: var(--book-bg-canvas);
+  font-family: var(--font-story);
+}
+.scene-blueprint[dir='rtl'] {
+  font-family: var(--font-arabic);
+}
+.scene-blueprint.book-theme-texture-paper {
+  background-image: linear-gradient(rgba(255,255,255,.18), rgba(255,255,255,.18)), repeating-linear-gradient(0deg, transparent, transparent 18px, rgba(0,0,0,.018) 19px);
+}
+.scene-blueprint.book-theme-texture-stars {
+  background-image: radial-gradient(circle at 12% 18%, rgba(255,255,255,.2) 0 1px, transparent 2px), radial-gradient(circle at 78% 34%, rgba(255,255,255,.16) 0 1px, transparent 2px);
+}
+.scene-blueprint.book-theme-texture-dots {
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--book-accent) 18%, transparent) 1px, transparent 1.5px);
+  background-size: 18px 18px;
+}
+.scene-blueprint.book-theme-texture-waves {
+  background-image: repeating-radial-gradient(ellipse at 20% 120%, transparent 0 22px, color-mix(in srgb, var(--book-accent) 8%, transparent) 23px 24px);
+}
+.scene-full-bleed {
+  isolation: isolate;
+}
+.scene-full-bleed-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.scene-full-bleed-copy {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  min-height: 100%;
+  align-items: end;
+  padding: 8%;
+}
+.scene-scrim {
+  position: absolute;
+  inset: 35% 0 0;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--book-ink) 78%, transparent));
+  pointer-events: none;
+}
+.scene-copy-over-art {
+  position: relative;
+  max-width: 78%;
+  padding: 1.25rem 1.5rem;
+  color: var(--book-bg-canvas);
+  text-shadow: 0 1px 2px rgba(0,0,0,.35);
+}
+.scene-copy-over-art .scene-title,
+.scene-copy-over-art .page-prose {
+  color: inherit;
+}
+.scene-balanced {
+  padding: 6%;
+}
+.scene-balanced-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+  gap: 6%;
+  align-items: center;
+  min-height: 100%;
+}
+[dir='rtl'] .scene-balanced-grid {
+  grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+}
+.scene-art,
+.scene-spot-art,
+.scene-pan-art {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.scene-art img,
+.scene-spot-art img,
+.scene-pan-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.scene-balanced .scene-art {
+  height: 82%;
+  max-height: 82%;
+}
+.scene-copy,
+.scene-editorial-copy,
+.scene-dialogue-copy,
+.scene-typographic-copy,
+.scene-ambient-copy {
+  min-width: 0;
+  max-width: 100%;
+}
+.scene-title {
+  margin-block: 0 .55rem;
+  font-size: clamp(1.1rem, 3.2vw, 2rem);
+  line-height: 1.15;
+  color: var(--book-accent);
+}
+.scene-blueprint .page-prose {
+  margin: 0;
+  color: inherit;
+  line-height: 1.7;
+}
+.scene-missing {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 12rem;
+  border: 1px dashed color-mix(in srgb, var(--book-accent) 45%, transparent);
+  border-radius: 1rem;
+  color: var(--book-accent);
+  background: color-mix(in srgb, var(--book-bg-quiet) 72%, transparent);
+}
+.scene-camera-pan {
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0;
+  background: var(--book-bg-quiet);
+}
+.scene-pan-art {
+  min-height: 0;
+  height: 100%;
+  background: var(--book-bg-dramatic);
+}
+.scene-pan-art img {
+  object-fit: cover;
+  transform-origin: center;
+  transition: transform 180ms ease;
+}
+.scene-dialogue-copy {
+  padding: 1.2rem 8%;
+  background: color-mix(in srgb, var(--book-bg-canvas) 92%, transparent);
+}
+.scene-editorial {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
+  gap: 7%;
+  align-items: center;
+  padding: 8%;
+  background: var(--book-bg-quiet);
+}
+[dir='rtl'] .scene-editorial {
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+}
+.scene-editorial-copy {
+  max-width: 46rem;
+}
+.scene-spot-art {
+  width: 100%;
+  max-height: 58%;
+  aspect-ratio: 1;
+  justify-self: center;
+  align-self: center;
+}
+.scene-spot-art img {
+  object-fit: contain;
+}
+.scene-typographic {
+  place-items: center;
+  padding: 8%;
+  background: var(--book-bg-canvas);
+}
+.scene-typographic-dramatic {
+  background: var(--book-bg-dramatic);
+}
+.scene-typographic-copy {
+  width: min(86%, 48rem);
+  text-align: center;
+}
+.scene-typographic .scene-title {
+  color: var(--book-accent);
+}
+.scene-highlight {
+  margin-block: .8rem 1rem;
+  font-family: var(--font-ui);
+  font-size: clamp(2.6rem, 12vw, 7rem);
+  font-weight: 800;
+  line-height: .9;
+  letter-spacing: -.03em;
+  color: var(--book-accent);
+  overflow-wrap: anywhere;
+}
+[dir='rtl'] .scene-highlight {
+  font-family: var(--font-arabic-ui);
+  letter-spacing: 0;
+}
+.scene-motif {
+  position: absolute;
+  inset-block-start: 6%;
+  inset-inline-end: 7%;
+  color: var(--book-accent);
+  font-size: clamp(2rem, 8vw, 5rem);
+  opacity: .38;
+  line-height: 1;
+}
+.scene-ambient {
+  place-items: center;
+  padding: 9%;
+  background: var(--book-bg-quiet);
+}
+.scene-ambient-quiet {
+  background: var(--book-bg-quiet);
+}
+.scene-ambient-dramatic {
+  background: var(--book-bg-dramatic);
+}
+.scene-ambient-warm {
+  background: color-mix(in srgb, var(--book-bg-canvas) 76%, var(--book-accent));
+}
+.scene-ambient-copy {
+  width: min(78%, 44rem);
+  text-align: center;
+}
+.scene-ambient .scene-title {
+  margin-block-end: .8rem;
+}
