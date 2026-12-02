@@ -272,9 +272,19 @@ function renderStorySheet(
   rtl: boolean,
   resolveImageSrc?: (book: Book, file: string) => string,
 ): string {
-  return page.visual
-    ? renderSceneSheet(book, page, page.visual, rtl, resolveImageSrc)
-    : renderLegacyStorySheet(book, page, rtl, resolveImageSrc);
+  if (page.visual) {
+    return renderSceneSheet(book, page, page.visual, rtl, resolveImageSrc);
+  }
+  if (page.image.file) {
+    return renderSceneSheet(
+      book,
+      { ...page, visual: { kind: 'generated-full', prompt: page.image.prompt, aspectRatio: page.image.aspect }, visualIntensity: page.visualIntensity ?? 'normal' },
+      { kind: 'generated-full', prompt: page.image.prompt, aspectRatio: page.image.aspect },
+      rtl,
+      resolveImageSrc,
+    );
+  }
+  return renderLegacyStorySheet(book, page, rtl, resolveImageSrc);
 }
 
 export function buildPdfHtml(
