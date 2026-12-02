@@ -14,7 +14,7 @@ import type {
   FeedbackRecord,
   UsageLogRecord,
   VerifiedReferenceEntry,
-} from '../amplify/functions/api/core/types';
+} from './server/core/types';
 
 export interface AmplifyOutputsLike {
   custom?: {

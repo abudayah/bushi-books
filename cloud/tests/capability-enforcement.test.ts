@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { InMemoryBushiStore } from '../amplify/functions/api/core/store';
-import type { ServerConfig } from '../amplify/functions/api/core/types';
+import { InMemoryBushiStore } from '../src/server/core/store';
+import type { ServerConfig } from '../src/server/core/types';
 import { createHandler, type ApiEvent, type ApiResult } from '../amplify/functions/api/handler';
-import type { ProviderClient, ProviderGenerateRequest, ProviderGenerateResult } from '../amplify/functions/api/core/provider';
+import type { ProviderClient, ProviderGenerateRequest, ProviderGenerateResult } from '../src/server/core/provider';
 
 const ADMIN_CLAIMS = { email: 'owner@example.com', sub: 'cognito-sub-1' };
 const NOW = new Date('2026-11-30T10:00:00.000Z');
@@ -183,8 +183,8 @@ describe('backend-routed safety review', () => {
     expect(denied.statusCode).toBe(403);
     expect(calls).toHaveLength(0);
 
-    const { resolveModelForTask } = await import('../amplify/functions/api/core/provider');
-    const { defaultServerConfig } = await import('../amplify/functions/api/core/defaults');
+    const { resolveModelForTask } = await import('../src/server/core/provider');
+    const { defaultServerConfig } = await import('../src/server/core/defaults');
     const routing = defaultServerConfig().routing;
     expect(resolveModelForTask('safety', routing)).toBe(routing.outlineModel);
   });
@@ -219,8 +219,8 @@ describe('proxied voice transcription', () => {
   });
 
   it('rejects a malformed or oversized recording before calling the provider', async () => {
-    const { defaultServerConfig } = await import('../amplify/functions/api/core/defaults');
-    const { AlibabaProviderClient } = await import('../amplify/functions/api/core/provider');
+    const { defaultServerConfig } = await import('../src/server/core/defaults');
+    const { AlibabaProviderClient } = await import('../src/server/core/provider');
     const routing = defaultServerConfig().routing;
     const provider = new AlibabaProviderClient('sk-server-only');
     const originalFetch = globalThis.fetch;
@@ -245,7 +245,7 @@ describe('proxied voice transcription', () => {
 
 describe('legacy server config migration', () => {
   it('fills capabilities, policy, and the STT route for pre-unification configs without revoking pilot access', async () => {
-    const { defaultServerConfig } = await import('../amplify/functions/api/core/defaults');
+    const { defaultServerConfig } = await import('../src/server/core/defaults');
     const base = defaultServerConfig();
     const legacyRouting = { ...base.routing } as Record<string, unknown>;
     delete legacyRouting.sttModel;
@@ -269,7 +269,7 @@ describe('legacy server config migration', () => {
   });
 
   it('preserves an explicit false capability from a partially migrated config', async () => {
-    const { defaultServerConfig } = await import('../amplify/functions/api/core/defaults');
+    const { defaultServerConfig } = await import('../src/server/core/defaults');
     const base = defaultServerConfig();
     const legacy = { ...base, capabilities: { canTranscribeVoice: false } } as unknown as ServerConfig;
     const store = new InMemoryBushiStore(legacy);

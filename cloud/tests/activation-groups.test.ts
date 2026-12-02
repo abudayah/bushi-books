@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { sha256 } from '../amplify/functions/api/core/crypto';
-import { InMemoryBushiStore } from '../amplify/functions/api/core/store';
-import type { ActivationCodeRecord, InstallationRecord } from '../amplify/functions/api/core/types';
+import { sha256 } from '../src/server/core/crypto';
+import { InMemoryBushiStore } from '../src/server/core/store';
+import type { ActivationCodeRecord, InstallationRecord } from '../src/server/core/types';
 import { createHandler, type ApiEvent, type ApiResult } from '../amplify/functions/api/handler';
-import type { ProviderClient, ProviderGenerateResult } from '../amplify/functions/api/core/provider';
+import type { ProviderClient, ProviderGenerateResult } from '../src/server/core/provider';
 
 const ADMIN_CLAIMS = { email: 'owner@example.com', sub: 'cognito-sub-1' };
 const NOW = new Date('2026-11-30T10:00:00.000Z');

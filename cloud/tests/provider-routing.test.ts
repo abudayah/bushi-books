@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { defaultServerConfig } from '../amplify/functions/api/core/defaults';
+import { defaultServerConfig } from '../src/server/core/defaults';
 import {
   AlibabaProviderClient,
   GeminiProviderClient,
@@ -9,8 +9,8 @@ import {
   executeWithFallback,
   type ProviderClient,
   type ProviderGenerateRequest,
-} from '../amplify/functions/api/core/provider';
-import { isModelCompatibleForSlot, modelsForSlot } from '../amplify/functions/api/core/modelRegistry';
+} from '../src/server/core/provider';
+import { isModelCompatibleForSlot, modelsForSlot } from '../src/server/core/modelRegistry';
 
 const originalFetch = globalThis.fetch;
 

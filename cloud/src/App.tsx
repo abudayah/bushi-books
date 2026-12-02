@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Authenticator } from '@aws-amplify/ui-react';
-import { modelsForSlot } from '../amplify/functions/api/core/modelRegistry';
+import { modelsForSlot } from './server/core/modelRegistry';
 import type {
   AgeBand,
   BookLanguage,
@@ -12,7 +12,7 @@ import type {
   ServerConfig,
   SkillScope,
   VerifiedReferenceEntry,
-} from '../amplify/functions/api/core/types';
+} from './server/core/types';
 import {
   type AdminGroupCode,
   type AdminGroupSummary,
@@ -231,7 +231,7 @@ function AdminDashboard({
 }
 
 function FeedbackTab({ onError }: { onError: (msg: string | null) => void }) {
-  const [feedback, setFeedback] = useState<import('../amplify/functions/api/core/types').FeedbackRecord[]>([]);
+  const [feedback, setFeedback] = useState<import('./server/core/types').FeedbackRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
