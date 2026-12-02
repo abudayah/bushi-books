@@ -459,12 +459,12 @@ textarea:focus-visible {
   }
 
   .story-text {
-    font-family: var(--font-story);
+    font-family: var(--book-font, var(--font-story));
     line-height: 1.75;
   }
   [dir='rtl'] .story-text,
   .story-text.arabic {
-    font-family: var(--font-arabic);
+    font-family: var(--book-font-arabic, var(--font-arabic));
     line-height: 2;
   }
 
