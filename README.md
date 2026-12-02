@@ -45,6 +45,7 @@ npm run icons         # regenerate icon.icns / icon.ico from build/icon.png (mac
 | Child profiles | `userData/profiles.json` |
 | Books and illustrations | `userData/library/<bookId>/book.json` + `assets/` |
 | Skills, steering commands, MCP servers, model catalog & routing | in code (`skills/`, `src/shared/catalog.ts`) |
+| Architecture & AI terminology | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
 
 Nothing is uploaded anywhere except the Alibaba API calls needed to transcribe an optional voice idea and to write and illustrate a book. Voice recordings are processed for transcription and are not stored by Bushi.
 
