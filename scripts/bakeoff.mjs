@@ -139,6 +139,10 @@ Options:
   --only=<suite>  One of text, image, spot, or tts.
   --url=<url>     Cloud API base URL (or BUSHI_CLOUD_URL / BUSHI_API_URL).
   --token=<token> Admin JWT or installation token (or BUSHI_BAKEOFF_TOKEN / BUSHI_INSTALL_TOKEN).
+
+Note: live runs send a 'candidate' override on every request to test each model in the registry.
+The installation token must have Developer Mode enabled (developerModeEnabled: true), otherwise
+the server returns 403 capability_disabled. Admin JWTs bypass this check automatically.
 `);
 }
 
@@ -274,22 +278,24 @@ async function decodeMedia(data, kind) {
     if (imageUrl.protocol !== 'https:') return null;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 15_000);
-    let response;
+    let buffer;
     try {
-      response = await fetch(imageUrl, { signal: controller.signal });
-    } finally {
+      const response = await fetch(imageUrl, { signal: controller.signal, redirect: 'error' });
+      if (!response.ok) return null;
+      const declaredLength = Number(response.headers.get('content-length') ?? 0);
+      if (declaredLength > 25 * 1024 * 1024) return null;
+      buffer = Buffer.from(await response.arrayBuffer());
+      const rawMime = response.headers.get('content-type')?.split(';')[0].trim() || 'image/jpeg';
+      if (!MIME_RE.test(rawMime)) return null;
+      if (buffer.length === 0 || buffer.length > 25 * 1024 * 1024) return null;
       clearTimeout(timeoutId);
+      const mime = rawMime;
+      const base64 = buffer.toString('base64');
+      return { mime, base64, buffer, dataUrl: `data:${mime};base64,${base64}` };
+    } catch {
+      clearTimeout(timeoutId);
+      return null;
     }
-    if (!response.ok) return null;
-    const declaredLength = Number(response.headers.get('content-length') ?? 0);
-    if (declaredLength > 25 * 1024 * 1024) return null;
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length === 0 || buffer.length > 25 * 1024 * 1024) return null;
-    const rawMime = response.headers.get('content-type')?.split(';')[0].trim() || 'image/jpeg';
-    if (!MIME_RE.test(rawMime)) return null;
-    const mime = rawMime;
-    const base64 = buffer.toString('base64');
-    return { mime, base64, buffer, dataUrl: `data:${mime};base64,${base64}` };
   } catch {
     return null;
   }
