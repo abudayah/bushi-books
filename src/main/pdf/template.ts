@@ -818,13 +818,9 @@ export function buildPdfHtml(
   .scene-motif {
     position: absolute;
     top: 18mm;
-    right: 18mm;
+    inset-inline-end: 18mm;
     color: var(--book-accent);
     opacity: .38;
-  }
-  [dir="rtl"] .scene-motif {
-    right: auto;
-    left: 18mm;
   }
   .scene-motif svg {
     display: block;
