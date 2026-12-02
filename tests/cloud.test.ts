@@ -673,4 +673,54 @@ describe('CloudClient telemetry', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('routes requests and re-activation to the build apiBaseUrl even when cloud-activation.json holds a legacy URL', async () => {
+    const dir = tempDir();
+    try {
+      const oldFetch = fakeFetch([res(200, ACTIVATION_BODY)]);
+      const oldClient = new CloudClient({
+        userDataDir: dir,
+        apiBaseUrl: 'https://old-gen2.example.com',
+        fetch: oldFetch.fetchImpl,
+        secretAdapter: fakeAdapter(),
+        autoFlush: false,
+      });
+      await oldClient.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
+      expect(oldClient.isActivated()).toBe(true);
+
+      const newFetch = fakeFetch([
+        res(401, { error: { code: 'invalid_token', message: 'Unknown token' } }),
+        res(200, ACTIVATION_BODY),
+        res(200, { ok: true }),
+      ]);
+      const upgradedClient = new CloudClient({
+        userDataDir: dir,
+        apiBaseUrl: 'https://bushi-books.amplify.app',
+        fetch: newFetch.fetchImpl,
+        secretAdapter: fakeAdapter(),
+        autoFlush: false,
+      });
+
+      // syncConfig hits the new endpoint (not the stale FRA URL) and marks old token revoked on 401
+      await expect(upgradedClient.syncConfig()).rejects.toBeInstanceOf(CloudRevokedError);
+      expect(newFetch.calls[0].url).toBe('https://bushi-books.amplify.app/config');
+      expect(upgradedClient.getStatus().revoked).toBe(true);
+
+      // Re-activating hits the new endpoint and updates stored apiBaseUrl
+      await upgradedClient.activate({ code: 'BUSHI-NEW-5678', displayName: 'Room 3B', email: 'owner@example.com' });
+      expect(newFetch.calls[1].url).toBe('https://bushi-books.amplify.app/activate');
+      expect(upgradedClient.getStatus().apiBaseUrl).toBe('https://bushi-books.amplify.app');
+
+      // Subsequent feedback also hits the new endpoint
+      await upgradedClient.submitFeedback({
+        type: 'bug',
+        message: 'hello',
+        screen: 'home',
+        language: 'en',
+      });
+      expect(newFetch.calls[2].url).toBe('https://bushi-books.amplify.app/feedback');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

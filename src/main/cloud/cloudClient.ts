@@ -250,7 +250,7 @@ export class CloudClient {
         const record = this.activation();
         const token = this.token();
         if (!record || !token) throw new Error('Cloud installation is not activated');
-        const res = await this.request(record.apiBaseUrl, '/events', {
+        const res = await this.request(this.effectiveBaseUrl(record), '/events', {
           method: 'POST',
           token,
           body: { events },
@@ -317,7 +317,7 @@ export class CloudClient {
 
   async activate(params: ActivateParams): Promise<CloudStatus> {
     const existing = this.activation();
-    const apiBaseUrl = normalizeBaseUrl(existing?.apiBaseUrl || this.apiBaseUrl);
+    const apiBaseUrl = normalizeBaseUrl(this.apiBaseUrl || existing?.apiBaseUrl || '');
     if (!apiBaseUrl) {
       throw new CloudApiError('This build of Bushi Books is not set up for activation yet.', 0, 'not_configured');
     }
@@ -397,7 +397,7 @@ export class CloudClient {
     const cached = this.configCache.load();
     let res: CloudHttpResponse;
     try {
-      res = await this.request(record.apiBaseUrl, '/config', {
+      res = await this.request(this.effectiveBaseUrl(record), '/config', {
         method: 'GET',
         token,
         etag: cached?.etag ?? undefined,
@@ -523,6 +523,10 @@ export class CloudClient {
     this.persistRecord(record);
   }
 
+  private effectiveBaseUrl(record: ActivationRecord): string {
+    return this.apiBaseUrl || normalizeBaseUrl(record.apiBaseUrl);
+  }
+
   private async authedRequest(
     path: string,
     init: { method: string; body?: unknown },
@@ -530,7 +534,7 @@ export class CloudClient {
     const record = this.activation();
     const token = this.token();
     if (!record || !token) throw new CloudApiError('Cloud is not activated on this device.', 0);
-    return this.request(record.apiBaseUrl, path, { ...init, token });
+    return this.request(this.effectiveBaseUrl(record), path, { ...init, token });
   }
 
   private async request(
