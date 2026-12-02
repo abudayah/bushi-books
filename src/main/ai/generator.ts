@@ -20,7 +20,6 @@ import {
   clampPages,
   defaultPageLayout,
   HARD_MAX_PAGES,
-  isPageLayout,
   sizeForAspect,
 } from '../../shared/limits';
 import { MCP_SERVERS, MODEL_CATALOG, SMART_ROUTING, STEERING_COMMANDS } from '../../shared/catalog';
@@ -28,7 +27,6 @@ import { planRoutesForProvider, resolveStoryProvider, runWithFallback } from '..
 import { scrubSecrets } from '../../shared/scrub';
 import type {
   Book,
-  BookFormat,
   BookImage,
   BookPage,
   DebugLogEntry,
@@ -36,7 +34,6 @@ import type {
   GenerationPhase,
   GenerationProgress,
   ImageAspect,
-  PageLayout,
   Panel,
   StoryCharacter,
   StoryProvider,
@@ -61,16 +58,13 @@ import {
   batchSize,
   compactVisualAnchor,
   coverPrompt,
-  isValidOutlineResponse,
   isValidStoryResponse,
-  outlineMessages,
   pagePrompt,
   storyMessages,
   singlePassStoryMessages,
   validateAndNormalizeSinglePassPlan,
   type SinglePassStoryPlan,
   type OutlineResponse,
-  type PlannedBeat,
   type PromptContext,
   type StoryResponse,
 } from './prompts';
@@ -692,6 +686,12 @@ export class BookGenerator {
       const routeContext = { format: book.format, age: book.age, pageCount: book.pageCount };
       const savedBeats = options?.resume && book.outline && book.beats?.length ? book.beats : null;
       if (savedBeats) {
+        this.debug(job, {
+          phase: 'outline',
+          model: book.modelsUsed.outline ?? null,
+          status: 'ok',
+          title: 'Reusing the saved outline',
+        });
         const beats = savedBeats;
         const size = batchSize(book.age);
         let written = book.pages.length;
@@ -744,7 +744,14 @@ export class BookGenerator {
                 singlePassStoryMessages(this.toRequest(book), book.author, storyContext, job.generateTitle),
                 {
                   signal, temperature: 0.85, maxTokens: 12000, thinkingTask: 'story', routeContext,
-                  validate: (candidate) => { try { validateAndNormalizeSinglePassPlan(candidate, this.toRequest(book)); return true; } catch { return false; } },
+                  validate: (candidate): candidate is SinglePassStoryPlan => {
+                    try {
+                      validateAndNormalizeSinglePassPlan(candidate, this.toRequest(book));
+                      return true;
+                    } catch {
+                      return false;
+                    }
+                  },
                   cloud, cloudTask: 'story', bookId: book.id,
                   onUsage: (usage) => { callUsage = usage; addTokenUsage(job.usage, usage, providerForModel(model, storyProvider)); },
                 },
@@ -761,18 +768,30 @@ export class BookGenerator {
         );
         this.guard(job);
         const plan = validateAndNormalizeSinglePassPlan(planResult.value, this.toRequest(book));
-        const normalizedPages = normalizeVisualBudget(plan.pages as any, book.age);
+        const normalizedPages = normalizeVisualBudget(plan.pages, book.age);
         const styleBible = normalizeBible(plan.styleBible, book.characters);
         const pages: BookPage[] = normalizedPages.map((raw, i) => {
           const pageIndex = i + 1;
           const visual = raw.visual ?? { kind: 'ambient', mood: 'warm' };
           const generated = visual.kind === 'generated-full' || visual.kind === 'generated-spot';
-          const layout = defaultPageLayout(book, { index: pageIndex, panels: raw.panels ?? [] });
+          const normalizedPanels = book.format === 'graphic' ? normalizePanels([raw], book.comicPanelCount ?? 3) : [];
+          const layout = defaultPageLayout(book, { index: pageIndex, panels: normalizedPanels });
           return {
-            index: pageIndex, title: raw.title?.trim() || 'Page ' + pageIndex, text: raw.text?.trim() || '',
-            panels: book.format === 'graphic' ? normalizePanels([raw], book.comicPanelCount ?? 3) : [],
-            layout, visual: visual as BookPage['visual'], visualIntensity: raw.visualIntensity ?? 'normal',
-            image: { file: null, thumbFile: null, prompt: generated ? (visual.prompt?.trim() || raw.text) : '', source: 'none', model: null, ...(generated ? { aspect: visual.aspectRatio ?? aspectForLayout(layout) } : {}) },
+            index: pageIndex,
+            title: raw.title?.trim() || 'Page ' + pageIndex,
+            text: raw.text?.trim() || '',
+            panels: normalizedPanels,
+            layout,
+            visual: visual as BookPage['visual'],
+            visualIntensity: raw.visualIntensity ?? 'normal',
+            image: {
+              file: null,
+              thumbFile: null,
+              prompt: generated ? (visual.prompt?.trim() || raw.text?.trim() || '') : '',
+              source: 'none',
+              model: null,
+              ...(generated ? { aspect: visual.aspectRatio ?? aspectForLayout(layout) } : {}),
+            },
           };
         });
         book = this.persist({
@@ -813,14 +832,21 @@ export class BookGenerator {
         this.emit(job, 'cover', 'Cover ready!', 60, null, book);
       }
 
-      // 4. Page illustrations. A10 paints only generated-* scene visuals;
-      // legacy books without visual metadata keep their existing illustration cadence.
+      // 4. Page illustrations. Explicit illustrationFrequency overrides ('cover-only',
+      // 'every-2-3-pages', 'every-page') are always honored; otherwise A10 paints only
+      // generated-* scene visuals (and legacy books without visual metadata keep their cadence).
       const hasScenePlan = book.pages.some((page) => page.visual !== undefined);
+      const explicitFrequency =
+        book.illustrationFrequency && book.illustrationFrequency !== 'bushi-decides'
+          ? book.illustrationFrequency
+          : null;
       const resolvedLayout = resolvePageLayout(book.pageLayout, book.format, book.age, book.genre);
       const resolvedFrequency = resolveIllustrationFrequency(book.illustrationFrequency, resolvedLayout);
-      const illustratedIndices = hasScenePlan
-        ? book.pages.filter((page) => page.visual?.kind === 'generated-full' || page.visual?.kind === 'generated-spot').map((page) => page.index)
-        : book.pages.filter((page) => shouldIllustratePage(page.index, book.pageCount, resolvedFrequency)).map((page) => page.index);
+      const illustratedIndices = explicitFrequency
+        ? book.pages.filter((page) => shouldIllustratePage(page.index, book.pageCount, explicitFrequency)).map((page) => page.index)
+        : hasScenePlan
+          ? book.pages.filter((page) => page.visual?.kind === 'generated-full' || page.visual?.kind === 'generated-spot').map((page) => page.index)
+          : book.pages.filter((page) => shouldIllustratePage(page.index, book.pageCount, resolvedFrequency)).map((page) => page.index);
       const illustratedSet = new Set(illustratedIndices);
       const totalToPaint = Math.max(1, illustratedIndices.length);
       let completedIllustrations = 0;
@@ -829,7 +855,7 @@ export class BookGenerator {
         this.guard(job);
         const page = book.pages[i];
         if (!illustratedSet.has(page.index)) {
-          if (!hasScenePlan && (page.image.source !== 'none' || page.image.file !== null || page.image.note !== 'text-only')) {
+          if ((!hasScenePlan || explicitFrequency) && (page.image.source !== 'none' || page.image.file !== null || page.image.note !== 'text-only')) {
             const pages = [...book.pages];
             pages[i] = { ...page, image: { file: null, prompt: '', source: 'none', model: null, note: 'text-only' } };
             book = this.persist({ ...book, pages });
@@ -986,34 +1012,6 @@ export class BookGenerator {
       tashkeelLevel: book.tashkeelLevel,
       customSkillIds: book.customSkillIds,
     };
-  }
-
-  private normalizeBeats(pages: OutlineResponse['pages'], pageCount: number, format: BookFormat): PlannedBeat[] {
-    const source = Array.isArray(pages) ? pages : [];
-    const out: PlannedBeat[] = [];
-    for (let i = 0; i < pageCount; i += 1) {
-      const raw = source[i];
-      const index = i + 1;
-      const fallbackLayout = defaultPageLayout({ format }, { index, panels: [] });
-      let layout: PageLayout = isPageLayout(raw?.layout) ? raw.layout : fallbackLayout;
-      if (format === 'chapter' && layout === 'comic-strip') {
-        layout = fallbackLayout;
-      }
-      if (format === 'chapter' && index === 1 && !isPageLayout(raw?.layout)) {
-        layout = 'chapter-opener';
-      }
-      // Prevent monotonous 3-in-a-row runs in chapter books
-      if (format === 'chapter' && out.length >= 2 && out[i - 1].layout === layout && out[i - 2].layout === layout) {
-        const alternatives: PageLayout[] = ['split-left', 'top-banner', 'split-right'];
-        layout = alternatives.find((alt) => alt !== layout) ?? fallbackLayout;
-      }
-      out.push({
-        title: raw?.title?.trim() || `Page ${index}`,
-        beat: raw?.beat?.trim() || raw?.title?.trim() || 'the story continues with a small, kind surprise',
-        layout,
-      });
-    }
-    return out;
   }
 
   private persist(book: Book): Book {

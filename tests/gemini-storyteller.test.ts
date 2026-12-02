@@ -604,10 +604,19 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
   };
 
   const storyPayload = {
+    title: 'The Star Lantern',
+    bookTheme: {
+      presetId: 'midnight-lantern',
+      ageTier: '9+',
+      artStylePrompt: 'warm 2D storybook gouache',
+    },
+    styleBible: outlinePayload.bible,
     pages: outlinePayload.pages.map((p) => ({
       title: p.title,
       text: `${p.beat} It glowed softly under the twilight sky.`,
       panels: [],
+      visualIntensity: 'normal' as const,
+      visual: { kind: 'generated-full' as const, prompt: p.beat },
       illustration: p.beat,
     })),
   };
@@ -659,19 +668,8 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
         });
         expect(headers['x-goog-api-key']).toBe(GEMINI_SECRET);
 
-        // Outline leads with the current flash model
+        // First single-pass story attempt hits a 429 so the route falls through to the next model
         if (geminiCalls.length === 1) {
-          return jsonResponse(
-            geminiCandidate(JSON.stringify(outlinePayload), {
-              promptTokenCount: 1100,
-              candidatesTokenCount: 250,
-              thoughtsTokenCount: 80,
-              cachedContentTokenCount: 0,
-            }),
-          );
-        }
-        // First story attempt hits a 429 so the route falls through to the next model
-        if (geminiCalls.length === 2) {
           return jsonResponse({ error: { message: 'RESOURCE_EXHAUSTED quota exceeded' } }, 429);
         }
         return jsonResponse(
@@ -728,13 +726,12 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
 
     expect(final.phase).toBe('done');
     expect(geminiCalls).toEqual([
-      { model: GEMINI_FLASH_MODEL, thinkingBudget: 256 },
       { model: GEMINI_FLASH_MODEL, thinkingBudget: 768 },
       { model: GEMINI_PRO_MODEL, thinkingBudget: 1024 },
     ]);
 
-    // Cover + 4 pages must all go to Alibaba DashScope with Alibaba key
-    expect(alibabaImageCalls).toHaveLength(5);
+    // Cover + 2 illustrated pages (Tier 9+ caps 4 pages at ceil(4 * 0.30) = 2) go to Alibaba DashScope
+    expect(alibabaImageCalls).toHaveLength(3);
     for (const call of alibabaImageCalls) {
       expect(call.url).toContain('maas.aliyuncs.com');
       expect(call.auth).toBe(`Bearer ${ALIBABA_SECRET}`);
@@ -743,11 +740,11 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
 
     // Verify cumulative token & image accounting
     expect(final.usage).toMatchObject({
-      inputTokens: 2500,
-      outputTokens: 1070,
+      inputTokens: 1400,
+      outputTokens: 740,
       cachedTokens: 900,
-      thinkingTokens: 200,
-      imageCount: 5,
+      thinkingTokens: 120,
+      imageCount: 3,
     });
 
     // Verify persisted in StateStore and reloaded cleanly with per-provider breakdown
@@ -757,25 +754,25 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
       bookId: final.bookId,
       bookTitle: 'The Star Lantern',
       provider: 'gemini',
-      inputTokens: 2500,
-      outputTokens: 1070,
+      inputTokens: 1400,
+      outputTokens: 740,
       cachedTokens: 900,
-      thinkingTokens: 200,
-      imageCount: 5,
+      thinkingTokens: 120,
+      imageCount: 3,
       status: 'complete',
       byProvider: {
         gemini: {
-          inputTokens: 2500,
-          outputTokens: 1070,
+          inputTokens: 1400,
+          outputTokens: 740,
           cachedTokens: 900,
-          thinkingTokens: 200,
+          thinkingTokens: 120,
           imageCount: 0,
         },
         alibaba: {
           inputTokens: 0,
           outputTokens: 0,
           cachedTokens: 0,
-          imageCount: 5,
+          imageCount: 3,
         },
       },
     });

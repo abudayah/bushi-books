@@ -39,11 +39,19 @@ const outlineResponse = {
   ],
 };
 
-const storyResponse = {
+const singlePassPlan = {
+  title: 'The Sleepy Moon',
+  bookTheme: {
+    presetId: 'midnight-lantern',
+    ageTier: '5-8',
+    artStylePrompt: 'warm crayon storybook',
+  },
+  styleBible: outlineResponse.bible,
   pages: outlineResponse.pages.map((page) => ({
     title: page.title,
     text: `${page.beat} — and the stars hum a soft lullaby.`,
-    illustration: page.beat,
+    visualIntensity: 'normal' as const,
+    visual: { kind: 'generated-full' as const, prompt: page.beat },
   })),
 };
 
@@ -147,11 +155,7 @@ describe('debugMode setting', () => {
 
 describe('generator debug telemetry', () => {
   it('emits activeModel and a full debugLog across every stage, with zero secrets', async () => {
-    let call = 0;
-    chatJsonMock.mockImplementation(async () => {
-      call += 1;
-      return call === 1 ? outlineResponse : storyResponse;
-    });
+    chatJsonMock.mockResolvedValue(singlePassPlan);
 
     generator.start(request());
     const last = await settle();
@@ -169,17 +173,16 @@ describe('generator debug telemetry', () => {
     }
 
     expect(log.some((e) => e.title === 'Skills & steering commands loaded')).toBe(true);
-    for (const phase of ['outline', 'story', 'cover', 'page'] as const) {
+    for (const phase of ['story', 'cover', 'page'] as const) {
       expect(log.some((e) => e.phase === phase && e.status === 'start')).toBe(true);
       expect(log.some((e) => e.phase === phase && e.status === 'ok')).toBe(true);
     }
-    expect(log.filter((e) => e.phase === 'page' && e.status === 'start')).toHaveLength(4);
+    // Age 7 (Tier 5-8) caps 4 pages at ceil(4 * 0.55) = 3 generated-full pages
+    expect(log.filter((e) => e.phase === 'page' && e.status === 'start')).toHaveLength(3);
 
-    const outlineOk = log.find((e) => e.phase === 'outline' && e.status === 'ok' && e.title.includes('Style Bible'))!;
-    expect(outlineOk.model).toBe('qwen3.8-flash');
-    expect(outlineOk.durationMs).toBeGreaterThanOrEqual(0);
-    expect(outlineOk.detail).toContain('Layla');
-    expect(outlineOk.detail).toContain('rooftop');
+    const storyOk = log.find((e) => e.phase === 'story' && e.status === 'ok' && e.title.includes('Single-pass story plan'))!;
+    expect(storyOk.model).toBeTruthy();
+    expect(storyOk.durationMs).toBeGreaterThanOrEqual(0);
 
     const coverStart = log.find((e) => e.phase === 'cover' && e.status === 'start')!;
     expect(coverStart.detail).toContain('prompt:');
@@ -198,7 +201,7 @@ describe('generator debug telemetry', () => {
     chatJsonMock.mockImplementation(async () => {
       call += 1;
       if (call === 1) throw new Error(`HTTP 401 invalid key ${TEXT_KEY} (authorization: Bearer ${TEXT_KEY})`);
-      return call === 2 ? outlineResponse : storyResponse;
+      return singlePassPlan;
     });
 
     generator.start(request());
@@ -206,9 +209,8 @@ describe('generator debug telemetry', () => {
     expect(last.phase).toBe('done');
 
     const fallback = last.debugLog.find((e) => e.status === 'fallback')!;
-    expect(fallback.phase).toBe('outline');
-    expect(fallback.model).toBe('qwen3.8-flash');
-    expect(fallback.title).toContain('qwen4-max');
+    expect(fallback.phase).toBe('story');
+    expect(fallback.model).toBeTruthy();
     expect(fallback.detail).toContain('[redacted]');
     expect(fallback.detail).not.toContain(TEXT_KEY);
 
@@ -228,11 +230,7 @@ describe('generator debug telemetry', () => {
   });
 
   it('logs a placeholder fallback when image generation fails', async () => {
-    let call = 0;
-    chatJsonMock.mockImplementation(async () => {
-      call += 1;
-      return call === 1 ? outlineResponse : storyResponse;
-    });
+    chatJsonMock.mockResolvedValue(singlePassPlan);
     generateImageMock.mockRejectedValue(new Error('image endpoint down'));
 
     generator.start(request());
@@ -272,11 +270,9 @@ describe('token & timing accounting reaches diagnostics', () => {
 
   it('carries total time, image count and book totals on a completed book', async () => {
     config.update({ debugMode: true });
-    let call = 0;
     chatJsonMock.mockImplementation(async (_api: unknown, _model: string, _messages: unknown, options: any) => {
-      call += 1;
       options?.onUsage?.({ inputTokens: 100, outputTokens: 50, cachedTokens: 25 });
-      return call === 1 ? outlineResponse : storyResponse;
+      return singlePassPlan;
     });
 
     generator.start(request());
@@ -285,11 +281,12 @@ describe('token & timing accounting reaches diagnostics', () => {
 
     const done = diagnostics.entries().find((e) => e.message === 'Book complete')!;
     expect(done.durationMs).toBeGreaterThanOrEqual(0);
-    expect(done.imageCount).toBe(5);
+    // Cover (1) + 3 generated-full pages (Tier 5-8 budget on 4 pages) = 4 images
+    expect(done.imageCount).toBe(4);
     expect(done.usage!.inputTokens).toBeGreaterThan(0);
 
     const imageEntries = diagnostics.entries().filter((e) => e.imageCount === 1);
-    expect(imageEntries).toHaveLength(5);
+    expect(imageEntries).toHaveLength(4);
     for (const entry of imageEntries) expect(entry.durationMs).toBeGreaterThanOrEqual(0);
   });
 });

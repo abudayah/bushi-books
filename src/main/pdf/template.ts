@@ -273,6 +273,15 @@ function renderStorySheet(
   rtl: boolean,
   resolveImageSrc?: (book: Book, file: string) => string,
 ): string {
+  if (page.image.note === 'text-only') {
+    const dir = rtl ? 'rtl' : 'ltr';
+    const title = page.title ? `<h3><bdi>${escapeXml(page.title)}</bdi></h3>` : '';
+    const body = pageBody(page, rtl, false);
+    return `<section class="sheet story text-only" dir="${dir}">
+    <div class="copy">${title}${body}</div>
+    <div class="folio">${page.index}</div>
+  </section>`;
+  }
   if (page.visual) {
     return renderSceneSheet(book, page, page.visual, rtl, resolveImageSrc);
   }

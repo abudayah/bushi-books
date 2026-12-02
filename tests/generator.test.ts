@@ -186,7 +186,7 @@ describe('Retry keeps the prompts and the paid outline', () => {
     await settle();
     const titles = events.flatMap((e) => e.debugLog.map((d) => d.title));
     expect(titles).not.toContain('Reusing the saved outline');
-    expect(titles).toContain('Outline & Style Bible request');
+    expect(titles).toContain('Single-pass story planner request');
     globalThis.fetch = originalFetch;
   });
 

@@ -6,7 +6,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 ## Progress Summary
 
-**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `9 / 13` Done
+**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `10 / 13` Done
 
 ### Done (Baseline Foundation — `v1.0.21`)
 - **Desktop App (Electron + React):** Local-first bookshelf, story wizard, reader & full-screen reader, PDF export, local child profiles, EN/AR translations & RTL support, and cross-platform packaging (macOS, Windows, ChromeOS).
@@ -19,7 +19,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 | :--- | :--- | :---: | :---: |
 | **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `Done` (`A1`–`A4` complete) |
 | **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `Done` (`A5`–`A7` complete) |
-| **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `In Progress` (`A8`–`A9` Done; next: `A10`) |
+| **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `In Progress` (`A8`–`A10` Done; next: `A11`) |
 | **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A12`–`A13` | `Planned` |
 
 ---
@@ -271,19 +271,19 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
   - Targeted: `npx vitest run tests/scene-blueprints.test.ts tests/theme-and-cards.test.ts`
   - Gate: `npm run typecheck && npm run lint && npm test`
 
-### [ ] A10 — Single-Pass Structured Story Planner & Age-Adaptive Image Budgets (`Tier: Strong`)
+### [x] A10 — Single-Pass Structured Story Planner & Age-Adaptive Image Budgets (`Tier: Strong`)
 - **Files:** `src/main/ai/prompts.ts`, `src/main/ai/generator.ts`, `src/shared/creative.ts`, `skills/age-adaptive-writer/SKILL.md`, `skills/format-pacer/SKILL.md`, `tests/single-pass-planner.test.ts` (new)
 - **Implementation Details:**
-  - [ ] Add a single-pass structured JSON story planner (`singlePassStoryMessages` + `validateAndNormalizeSinglePassPlan`) in `src/main/ai/prompts.ts` that returns `{ title, bookTheme, styleBible, pages: Array<{ title, text, panels?, visualIntensity, visual }> }` in **one `story` LLM call** instead of separate `outline` + batched `story` calls.
-  - [ ] Enforce **Age-Adaptive Image & Word Budgets** both in prompt instructions and in a deterministic post-parse normalizer (`normalizeVisualBudget` in `src/shared/creative.ts`):
+  - [x] Add a single-pass structured JSON story planner (`singlePassStoryMessages` + `validateAndNormalizeSinglePassPlan`) in `src/main/ai/prompts.ts` that returns `{ title, bookTheme, styleBible, pages: Array<{ title, text, panels?, visualIntensity, visual }> }` in **one `story` LLM call** instead of separate `outline` + batched `story` calls.
+  - [x] Enforce **Age-Adaptive Image & Word Budgets** both in prompt instructions and in a deterministic post-parse normalizer (`normalizeVisualBudget` in `src/shared/creative.ts`):
     - **Tier `'1-4'`:** max `ceil(pageCount * 0.85)` generated images (`generated-full`), remaining pages `typographic` (`sound-effect`) or `ambient`; target 5–15 words/page.
     - **Tier `'5-8'`:** max `ceil(pageCount * 0.55)` `generated-full` + up to 2 `generated-spot`, remaining split across `reuse-scene` (must point to an earlier `generated-full` index `< i`) and `typographic` / `ambient`; target 15–35 words/page.
     - **Tier `'9+'`:** max `ceil(pageCount * 0.30)` images (preferring `generated-spot` via `spot_image` task + 1 opening `generated-full`), remaining 70%+ rich `typographic` (`chapter-break`, `pull-quote`) and `ambient`; target 40–90 words/page.
-  - [ ] Guarantee all `styleBible.characters[].visualAnchor` and `visual.prompt` strings are written in **English** even when `request.language === 'ar'`.
-  - [ ] Populate `page.image = { file: null, thumbFile: null, prompt: '', source: 'none', model: null }` on all `reuse-scene`, `typographic`, and `ambient` pages so zero image API calls are fired for them.
+  - [x] Guarantee all `styleBible.characters[].visualAnchor` and `visual.prompt` strings are written in **English** even when `request.language === 'ar'`.
+  - [x] Populate `page.image = { file: null, thumbFile: null, prompt: '', source: 'none', model: null }` on all `reuse-scene`, `typographic`, and `ambient` pages so zero image API calls are fired for them.
 - **Validation:**
-  - Targeted: `npx vitest run tests/single-pass-planner.test.ts tests/gemini-storyteller.test.ts tests/creative-studio.test.ts` *(not run in this environment: the requested `/Users/abudayah/www/bushi-books` checkout is not available here.)*
-  - Gate: `npm run typecheck && npm run lint && npm test` *(not run for the same environment limitation; run locally before checking A10.)*
+  - Targeted: `npx vitest run tests/single-pass-planner.test.ts tests/gemini-storyteller.test.ts tests/creative-studio.test.ts`
+  - Gate: `npm run typecheck && npm run lint && npm test`
 
 ### [ ] A11 — Progressive First-Spread Delivery ("Start Reading Fast") (`Tier: Standard`)
 - **Files:** `src/main/ai/generator.ts`, `src/renderer/screens/ProgressScreen.tsx`, `src/renderer/screens/ReaderScreen.tsx`, `src/renderer/components/BookSheet.tsx`, `tests/progressive-generation.test.ts` (new)
