@@ -651,6 +651,205 @@ export function buildPdfHtml(
     font-family: Helvetica, Arial, sans-serif;
   }
   .cover .badge { bottom: 6mm; inset-inline-start: 14mm; }
+
+  /* BookTheme scene blueprints */
+  .scene-sheet {
+    display: grid;
+    min-height: 100%;
+    padding: 0;
+    background: var(--book-bg-canvas);
+    color: var(--book-ink);
+    font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  }
+  .scene-sheet[dir="rtl"] {
+    font-family: 'Noto Naskh Arabic', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', sans-serif;
+  }
+  .scene-sheet.book-theme-texture-paper {
+    background-image: repeating-linear-gradient(0deg, transparent, transparent 5mm, rgba(0,0,0,.018) 5.2mm);
+  }
+  .scene-sheet.book-theme-texture-stars {
+    background-image: radial-gradient(circle at 12% 18%, rgba(255,255,255,.22) 0 1px, transparent 2px), radial-gradient(circle at 78% 34%, rgba(255,255,255,.18) 0 1px, transparent 2px);
+  }
+  .scene-sheet.book-theme-texture-dots {
+    background-image: radial-gradient(circle, rgba(0,0,0,.08) 0 1px, transparent 1.3px);
+    background-size: 6mm 6mm;
+  }
+  .scene-sheet.book-theme-texture-waves {
+    background-image: repeating-radial-gradient(ellipse at 20% 120%, transparent 0 8mm, rgba(8,145,178,.08) 8.2mm 8.7mm);
+  }
+  .scene-full-bleed {
+    position: relative;
+    isolation: isolate;
+  }
+  .scene-full-bleed-art {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .scene-full-bleed-overlay {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    min-height: 100%;
+    align-items: end;
+    padding: 18mm;
+  }
+  .scene-scrim {
+    position: absolute;
+    inset: 40% 0 0;
+    background: linear-gradient(to bottom, transparent, rgba(0,0,0,.72));
+  }
+  .scene-scene-copy {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+  }
+  .scene-full-bleed .scene-scene-copy {
+    max-width: 150mm;
+    color: var(--book-bg-canvas);
+  }
+  .scene-full-bleed h3,
+  .scene-full-bleed .prose {
+    color: inherit;
+  }
+  .scene-balanced {
+    padding: 18mm;
+  }
+  .scene-balanced-grid {
+    display: grid;
+    grid-template-columns: 1.05fr .95fr;
+    gap: 12mm;
+    align-items: center;
+    min-height: 100%;
+  }
+  .scene-balanced[dir="rtl"] .scene-balanced-grid {
+    grid-template-columns: .95fr 1.05fr;
+  }
+  .scene-art,
+  .scene-spot-art,
+  .scene-pan-art {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .scene-art img,
+  .scene-spot-art img,
+  .scene-pan-art img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+  }
+  .scene-art {
+    height: 210mm;
+  }
+  .scene-art img {
+    width: 100%;
+    height: 100%;
+  }
+  .scene-editorial {
+    display: grid;
+    grid-template-columns: 1.15fr .85fr;
+    gap: 14mm;
+    align-items: center;
+    padding: 22mm;
+  }
+  .scene-editorial[dir="rtl"] {
+    grid-template-columns: .85fr 1.15fr;
+  }
+  .scene-spot-art {
+    width: 100%;
+    height: 120mm;
+  }
+  .scene-spot-art img {
+    max-width: 100%;
+    max-height: 100%;
+  }
+  .scene-camera-pan {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    background: var(--book-bg-quiet);
+  }
+  .scene-pan-art {
+    height: 218mm;
+    background: var(--book-bg-dramatic);
+  }
+  .scene-pan-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform-origin: center;
+  }
+  .scene-dialogue-copy {
+    padding: 10mm 18mm 16mm;
+    background: var(--book-bg-canvas);
+  }
+  .scene-typographic,
+  .scene-ambient {
+    position: relative;
+    place-items: center;
+    padding: 24mm;
+    text-align: center;
+  }
+  .scene-typographic-dramatic {
+    background: var(--book-bg-dramatic);
+  }
+  .scene-typographic-copy,
+  .scene-ambient-copy {
+    width: 160mm;
+    max-width: 100%;
+  }
+  .scene-highlight {
+    margin: 8mm 0;
+    font-family: 'Fredoka', 'Noto Naskh Arabic', sans-serif;
+    font-size: 48pt;
+    font-weight: 800;
+    line-height: .95;
+    color: var(--book-accent);
+    overflow-wrap: anywhere;
+  }
+  .scene-motif {
+    position: absolute;
+    top: 18mm;
+    right: 18mm;
+    color: var(--book-accent);
+    opacity: .38;
+  }
+  [dir="rtl"] .scene-motif {
+    right: auto;
+    left: 18mm;
+  }
+  .scene-motif svg {
+    display: block;
+  }
+  .scene-ambient {
+    background: var(--book-bg-quiet);
+  }
+  .scene-ambient-dramatic {
+    background: var(--book-bg-dramatic);
+  }
+  .scene-ambient-warm {
+    background: var(--book-bg-canvas);
+  }
+  .scene-missing {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    min-height: 60mm;
+    border: 1.5pt dashed var(--book-accent);
+    color: var(--book-accent);
+    background: var(--book-bg-quiet);
+  }
+
 </style>
 </head>
 <body>
