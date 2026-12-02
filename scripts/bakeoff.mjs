@@ -119,7 +119,10 @@ function estimatePlan(models, pricing, selected) {
   if (selected.includes('spot')) add('spot', image, 5, (model) => costUsd(model, { imageCount: 5 }, pricing));
   if (selected.includes('tts')) {
     const chars = ARABIC_PASSAGE.length + ENGLISH_PASSAGE.length;
-    add('tts', tts, 2, (model) => costUsd(model, { charCount: chars }, pricing));
+    // ~1 input token per 4 chars; ~25 audio tokens/sec at ~3 chars/sec ≈ ~8 audio tokens per char
+    const estInputTokens = Math.ceil(chars / 4);
+    const estAudioTokens = chars * 8;
+    add('tts', tts, 2, (model) => costUsd(model, { charCount: chars, inputTokens: estInputTokens, audioTokens: estAudioTokens }, pricing));
   }
   return { suites: result, plannedRequests, estimatedUsd: Math.round(estimatedUsd * 1_000_000) / 1_000_000 };
 }
@@ -255,11 +258,13 @@ function usage(data) {
 }
 
 async function decodeMedia(data, kind) {
+  const MIME_RE = /^(?:image|audio)\/[a-z0-9.+-]+$/i;
   const raw = kind === 'image' ? data?.imageBase64 : data?.audioBase64;
   if (typeof raw === 'string' && raw) {
     const match = /^data:([^;,]+);base64,(.+)$/s.exec(raw);
     const mime = match?.[1] ?? data.mimeType ?? (kind === 'image' ? 'image/png' : 'audio/mpeg');
-    const base64 = match?.[2] ?? raw;
+    if (!MIME_RE.test(mime)) return null;
+    const base64 = Buffer.from(match?.[2] ?? raw, 'base64').toString('base64');
     const buffer = Buffer.from(base64, 'base64');
     return { mime, base64, buffer, dataUrl: `data:${mime};base64,${base64}` };
   }
@@ -267,13 +272,22 @@ async function decodeMedia(data, kind) {
   try {
     const imageUrl = new URL(data.imageUrl);
     if (imageUrl.protocol !== 'https:') return null;
-    const response = await fetch(imageUrl);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15_000);
+    let response;
+    try {
+      response = await fetch(imageUrl, { signal: controller.signal });
+    } finally {
+      clearTimeout(timeoutId);
+    }
     if (!response.ok) return null;
     const declaredLength = Number(response.headers.get('content-length') ?? 0);
     if (declaredLength > 25 * 1024 * 1024) return null;
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length === 0 || buffer.length > 25 * 1024 * 1024) return null;
-    const mime = response.headers.get('content-type')?.split(';')[0].trim() || 'image/jpeg';
+    const rawMime = response.headers.get('content-type')?.split(';')[0].trim() || 'image/jpeg';
+    if (!MIME_RE.test(rawMime)) return null;
+    const mime = rawMime;
     const base64 = buffer.toString('base64');
     return { mime, base64, buffer, dataUrl: `data:${mime};base64,${base64}` };
   } catch {
@@ -438,7 +452,7 @@ async function runTts(baseUrl, token, models, pricing) {
         audioDataUrl: media?.dataUrl ?? null, durationSeconds: seconds,
         charsPerSecond: seconds && seconds > 0 ? passage.text.length / seconds : null,
         error: call.error ?? (!media ? 'No audio data returned.' : null),
-        estimatedUsd: call.data?.model ? costUsd(call.data.model, { charCount: passage.text.length }, pricing) : 0,
+        estimatedUsd: call.data?.model ? costUsd(call.data.model, { ...usage(call.data), charCount: passage.text.length, audioTokens: Number(call.data?.audioTokens) || 0 }, pricing) : 0,
       });
     }
     results.push({
@@ -455,12 +469,12 @@ function htmlEscape(value) {
 }
 
 function renderReport(summary) {
-  const text = (summary.results.text ?? []).map((item) => `<article><h3>${htmlEscape(item.model)}</h3><p>Schema pass ${Math.round(item.schemaPassRate * 100)}% · ${item.latencyMs} ms · ${item.estimatedUsd.toFixed(6)}</p><p>Skill compile: ${item.skillCompile.error ? htmlEscape(item.skillCompile.error) : 'ok'} · Safety: ${item.safety.error ? htmlEscape(item.safety.error) : item.safety.safe === false ? 'flagged' : item.safety.safe === true ? 'safe' : 'no structured result'}</p>${item.stories.map((story) => `<p>${story.language.toUpperCase()}: ${story.schemaPass ? 'valid 10-page JSON' : htmlEscape(story.error ?? 'schema failed')} · ${story.latencyMs} ms · tashkeel ${story.tashkeel?.ratio?.toFixed(3) ?? '—'}</p>`).join('')}</article>`).join('');
+  const text = (summary.results.text ?? []).map((item) => `<article><h3>${htmlEscape(item.model)}</h3><p>Schema pass ${Math.round(item.schemaPassRate * 100)}% · ${item.latencyMs} ms · $${item.estimatedUsd.toFixed(6)}</p><p>Skill compile: ${item.skillCompile.error ? htmlEscape(item.skillCompile.error) : 'ok'} · Safety: ${item.safety.error ? htmlEscape(item.safety.error) : item.safety.safe === false ? 'flagged' : item.safety.safe === true ? 'safe' : 'no structured result'}</p>${item.stories.map((story) => `<p>${story.language.toUpperCase()}: ${story.schemaPass ? 'valid 10-page JSON' : htmlEscape(story.error ?? 'schema failed')} · ${story.latencyMs} ms · tashkeel ${story.tashkeel?.ratio?.toFixed(3) ?? '—'}</p>`).join('')}</article>`).join('');
   const gallery = (runs, key, count) => (runs ?? []).map((item) => {
     const entries = item[key] ?? [];
-    return `<article><h3>${htmlEscape(item.model)}</h3><p>${entries.filter((entry) => entry.imageDataUrl).length}/${count} images · ${item.latencyMs} ms · $${item.estimatedUsd.toFixed(6)}</p><div class="grid">${entries.map((entry) => entry.imageDataUrl ? `<figure><img src="${entry.imageDataUrl}" alt="Sample ${entry.index}"><figcaption>Sample ${entry.index} · ${entry.latencyMs} ms</figcaption></figure>` : `<p>${htmlEscape(entry.error)}</p>`).join('')}</div></article>`;
+    return `<article><h3>${htmlEscape(item.model)}</h3><p>${entries.filter((entry) => entry.imageDataUrl).length}/${count} images · ${item.latencyMs} ms · $${item.estimatedUsd.toFixed(6)}</p><div class="grid">${entries.map((entry) => entry.imageDataUrl ? `<figure><img src="${htmlEscape(entry.imageDataUrl)}" alt="Sample ${entry.index}"><figcaption>Sample ${entry.index} · ${entry.latencyMs} ms</figcaption></figure>` : `<p>${htmlEscape(entry.error)}</p>`).join('')}</div></article>`;
   }).join('');
-  const audio = (summary.results.tts ?? []).map((item) => `<article><h3>${htmlEscape(item.model)}</h3><p>${item.latencyMs} ms · $${item.estimatedUsd.toFixed(6)}</p>${item.passages.map((p) => `<p>${p.language.toUpperCase()} · ${p.wordCount} words · ${p.charCount} chars · duration ${p.durationSeconds?.toFixed(2) ?? 'unavailable'} s · ${p.charsPerSecond?.toFixed(1) ?? '—'} chars/s</p>${p.audioDataUrl ? `<audio controls preload="none" src="${p.audioDataUrl}"></audio>` : `<p>${htmlEscape(p.error)}</p>`}`).join('')}</article>`).join('');
+  const audio = (summary.results.tts ?? []).map((item) => `<article><h3>${htmlEscape(item.model)}</h3><p>${item.latencyMs} ms · $${item.estimatedUsd.toFixed(6)}</p>${item.passages.map((p) => `<p>${p.language.toUpperCase()} · ${p.wordCount} words · ${p.charCount} chars · duration ${p.durationSeconds?.toFixed(2) ?? 'unavailable'} s · ${p.charsPerSecond?.toFixed(1) ?? '—'} chars/s</p>${p.audioDataUrl ? `<audio controls preload="none" src="${htmlEscape(p.audioDataUrl)}"></audio>` : `<p>${htmlEscape(p.error)}</p>`}`).join('')}</article>`).join('');
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bushi Books Model Bake-Off</title><style>:root{color-scheme:dark;font:15px/1.5 system-ui;background:#111827;color:#f3f4f6}body{max-width:1200px;margin:auto;padding:2rem}article{background:#1f2937;border:1px solid #475569;border-radius:14px;padding:1rem;margin:1rem 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem}figure{margin:0}img{width:100%;height:220px;object-fit:contain;background:#0b1220;border-radius:8px}audio{width:100%}</style><body><h1>Bushi Books Model Bake-Off</h1><p>${htmlEscape(summary.generatedAt)} · ${summary.plannedRequests} planned requests · $${summary.estimatedUsd.toFixed(6)}</p><h2>Text: Arabic and English</h2>${text}<h2>Character consistency: three scenes</h2>${gallery(summary.results.image,'scenes',3)}<h2>Spot vignettes: five sketches</h2>${gallery(summary.results.spot,'sketches',5)}<h2>Bilingual TTS</h2>${audio}</body></html>`;
 }
 
@@ -502,7 +516,7 @@ async function main() {
     tts: candidateList(enabled, config, 'tts'),
   };
   for (const suite of selected) if (!candidates[suite].length) throw new Error(`No allowlisted ${suite} candidates are enabled.`);
-  const pricing = { ...defaultPricing, ...(config.customPricing ?? {}) };
+  const pricing = { ...defaultPricing, ...config.customPricing };
   const plan = estimatePlan(enabled, pricing, selected);
   const generatedAt = new Date().toISOString();
   const outputDir = join(ROOT, 'out', `bakeoff-${generatedAt.replace(/[:.]/g, '-')}`);
@@ -522,7 +536,7 @@ async function main() {
   };
   const compact = JSON.parse(JSON.stringify(summary, (key, value) =>
     key === 'imageDataUrl' || key === 'audioDataUrl' ? undefined : value));
-  await writeFile(join(outputDir, 'summary.json'), `${JSON.stringify(compact, null, 2)}\\n`, 'utf8');
+  await writeFile(join(outputDir, 'summary.json'), `${JSON.stringify(compact, null, 2)}\n`, 'utf8');
   await writeFile(join(outputDir, 'report.html'), renderReport(summary), 'utf8');
   process.stdout.write(`Bake-off saved to ${outputDir}\nCompleted ${plan.plannedRequests} planned requests; estimated cost $${actualCost.toFixed(6)}.\n`);
 }
