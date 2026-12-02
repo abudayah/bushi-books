@@ -47,5 +47,5 @@ jobs:
 
       - name: Build renderer and main bundles
         env:
-          BUSHI_CLOUD_URL: https://0t3jci88qf.execute-api.eu-central-1.amazonaws.com
+          BUSHI_CLOUD_URL: https://bushi-books.amplify.app
         run: npm run build
