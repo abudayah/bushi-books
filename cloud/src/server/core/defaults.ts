@@ -1,5 +1,7 @@
-import type { AgeBand, AiCapabilities, RouteCandidate, RouteSlot, SafetyPolicy, ServerConfig, VerifiedReferenceEntry } from './types';
+import type { AgeBand, AiCapabilities, AiProvider, ModelRoutingConfig, RouteCandidate, RouteSlot, SafetyPolicy, ServerConfig, VerifiedReferenceEntry } from './types';
 import { isModelCompatibleForSlot } from './modelRegistry';
+
+const VALID_PROVIDERS = new Set<AiProvider>(['alibaba', 'gemini', 'bedrock', 'bfl', 'recraft', 'inworld']);
 
 export const DEFAULT_AI_CAPABILITIES: AiCapabilities = {
   canGenerateStories: true,
@@ -26,7 +28,32 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
   }
   const maxPages = Number(raw.policy?.maxPages);
   const defaults = defaultServerConfig();
-  const routing = { ...defaults.routing, ...raw.routing };
+  const rawRouting = raw.routing as Partial<ModelRoutingConfig> | undefined;
+  const routing: ModelRoutingConfig = { ...defaults.routing, ...rawRouting };
+  // Legacy configs created before pageSpotImage existed must inherit pageImage rather than
+  // silently switching spot illustrations to the new default provider/model.
+  if (typeof rawRouting?.pageSpotImageProvider !== 'string' || !rawRouting.pageSpotImageProvider.trim()) {
+    routing.pageSpotImageProvider = routing.pageImageProvider;
+  }
+  if (typeof rawRouting?.pageSpotImageModel !== 'string' || !rawRouting.pageSpotImageModel.trim()) {
+    routing.pageSpotImageModel = routing.pageImageModel;
+  }
+  routing.bedrockRegion =
+    typeof rawRouting?.bedrockRegion === 'string' && rawRouting.bedrockRegion.trim()
+      ? rawRouting.bedrockRegion.trim()
+      : defaults.routing.bedrockRegion;
+  routing.bflBaseUrl =
+    typeof rawRouting?.bflBaseUrl === 'string' && rawRouting.bflBaseUrl.trim()
+      ? rawRouting.bflBaseUrl.trim()
+      : defaults.routing.bflBaseUrl;
+  routing.recraftBaseUrl =
+    typeof rawRouting?.recraftBaseUrl === 'string' && rawRouting.recraftBaseUrl.trim()
+      ? rawRouting.recraftBaseUrl.trim()
+      : defaults.routing.recraftBaseUrl;
+  routing.inworldBaseUrl =
+    typeof rawRouting?.inworldBaseUrl === 'string' && rawRouting.inworldBaseUrl.trim()
+      ? rawRouting.inworldBaseUrl.trim()
+      : defaults.routing.inworldBaseUrl;
   // Older unified configs stored Alibaba text/audio models without provider fields.
   // Keep explicitly selected Alibaba routes, but move legacy Gemini routes to the
   // current Gemini defaults so the saved configuration remains provider-compatible.
@@ -66,6 +93,7 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
     ['story', 'storyProvider', 'storyModel'],
     ['cover', 'coverProvider', 'coverModel'],
     ['pageImage', 'pageImageProvider', 'pageImageModel'],
+    ['pageSpotImage', 'pageSpotImageProvider', 'pageSpotImageModel'],
     ['tts', 'ttsProvider', 'ttsModel'],
     ['stt', 'sttProvider', 'sttModel'],
     ['skillCompile', 'skillCompileProvider', 'skillCompileModel'],
@@ -80,7 +108,7 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
   // Prune fallback routes to valid, allowlisted, provider-compatible models so a stale
   // backup entry can never fail an otherwise-good task at runtime.
   if (routing.fallbacks) {
-    const slots: RouteSlot[] = ['outline', 'story', 'cover', 'pageImage', 'tts', 'stt', 'skillCompile'];
+    const slots: RouteSlot[] = ['outline', 'story', 'cover', 'pageImage', 'pageSpotImage', 'tts', 'stt', 'skillCompile'];
     const cleaned: Partial<Record<RouteSlot, RouteCandidate[]>> = {};
     for (const slot of slots) {
       const list = routing.fallbacks[slot];
@@ -88,7 +116,7 @@ export function normalizeServerConfig(input: ServerConfig): ServerConfig {
       const seen = new Set<string>();
       const kept: RouteCandidate[] = [];
       for (const candidate of list) {
-        if (!candidate || (candidate.provider !== 'alibaba' && candidate.provider !== 'gemini')) continue;
+        if (!candidate || !VALID_PROVIDERS.has(candidate.provider)) continue;
         if (typeof candidate.model !== 'string' || !candidate.model) continue;
         if (!routing.allowedModels.includes(candidate.model)) continue;
         if (!isModelCompatibleForSlot(candidate.provider, candidate.model, slot)) continue;
@@ -901,6 +929,10 @@ export function defaultServerConfig(alibabaBaseUrl?: string): ServerConfig {
     routing: {
       alibabaBaseUrl: alibabaBaseUrl || 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
       geminiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      bedrockRegion: 'eu-central-1',
+      bflBaseUrl: 'https://api.eu.bfl.ai/v1',
+      recraftBaseUrl: 'https://external.api.recraft.ai/v1',
+      inworldBaseUrl: 'https://api.inworld.ai',
       outlineProvider: 'gemini',
       outlineModel: 'gemini-3.8-flash',
       storyProvider: 'gemini',
@@ -909,6 +941,8 @@ export function defaultServerConfig(alibabaBaseUrl?: string): ServerConfig {
       coverModel: 'gemini-3.1-flash-image',
       pageImageProvider: 'gemini',
       pageImageModel: 'gemini-2.5-flash-image',
+      pageSpotImageProvider: 'gemini',
+      pageSpotImageModel: 'gemini-2.5-flash-image',
       ttsProvider: 'gemini',
       ttsModel: 'gemini-2.5-flash-preview-tts',
       sttProvider: 'gemini',
@@ -933,6 +967,20 @@ export function defaultServerConfig(alibabaBaseUrl?: string): ServerConfig {
         'gemini-2.5-flash-preview-tts',
         'gemini-3.1-flash-image',
         'gemini-2.5-flash-image',
+        'global.amazon.ergo-1.0',
+        'global.anthropic.claude-sonnet-4-5-20250929-v1:0',
+        'global.anthropic.claude-haiku-4-5-20251001-v1:0',
+        'global.anthropic.claude-sonnet-5-5',
+        'global.anthropic.claude-haiku-5-5',
+        'flux-2-klein-9b',
+        'flux-2-klein-4b',
+        'flux-2-pro',
+        'recraftv4_1_flash',
+        'recraftv4',
+        'recraftv4_pro',
+        'recraftv3',
+        'inworld-tts-2-flash',
+        'inworld-tts-2',
       ],
     },
     capabilities: { ...DEFAULT_AI_CAPABILITIES },

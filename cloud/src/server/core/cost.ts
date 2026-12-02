@@ -33,6 +33,40 @@ export const DEFAULT_MODEL_PRICING: Record<string, ModelPricing> = {
   },
   'gemini-3.1-flash-image': { perImageUsd: 0.039, perRefImageUsd: 0.039 },
   'gemini-2.5-flash-image': { perImageUsd: 0.039, perRefImageUsd: 0.039 },
+  // AWS Bedrock Converse models
+  'global.amazon.ergo-1.0': { inputPerMillionUsd: 1.0, cachedInputPerMillionUsd: 0.03, outputPerMillionUsd: 3.0 },
+  'global.anthropic.claude-sonnet-4-5-20250929-v1:0': {
+    inputPerMillionUsd: 3.0,
+    cachedInputPerMillionUsd: 0.3,
+    outputPerMillionUsd: 15.0,
+  },
+  'global.anthropic.claude-haiku-4-5-20251001-v1:0': {
+    inputPerMillionUsd: 1.0,
+    cachedInputPerMillionUsd: 0.1,
+    outputPerMillionUsd: 5.0,
+  },
+  'global.anthropic.claude-sonnet-5-5': {
+    inputPerMillionUsd: 2.0,
+    cachedInputPerMillionUsd: 0.1,
+    outputPerMillionUsd: 10.0,
+  },
+  'global.anthropic.claude-haiku-5-5': {
+    inputPerMillionUsd: 0.1,
+    cachedInputPerMillionUsd: 0.01,
+    outputPerMillionUsd: 0.5,
+  },
+  // Black Forest Labs FLUX
+  'flux-2-klein-9b': { perImageUsd: 0.015, perRefImageUsd: 0.002 },
+  'flux-2-klein-4b': { perImageUsd: 0.014, perRefImageUsd: 0.001 },
+  'flux-2-pro': { perImageUsd: 0.03, perRefImageUsd: 0.005 },
+  // Recraft
+  recraftv4_1_flash: { perImageUsd: 0.007 },
+  recraftv4: { perImageUsd: 0.04 },
+  recraftv4_pro: { perImageUsd: 0.08 },
+  recraftv3: { perImageUsd: 0.04 },
+  // Inworld TTS
+  'inworld-tts-2-flash': { charsPerMillionUsd: 15.0 },
+  'inworld-tts-2': { charsPerMillionUsd: 25.0 },
 };
 
 export function roundUsd(value: number): number {
@@ -148,7 +182,7 @@ export interface FunnelSummary {
 }
 
 function taskCategory(task: AiTaskType): CostTaskCategory {
-  if (task === 'cover' || task === 'page_image') return 'image';
+  if (task === 'cover' || task === 'page_image' || task === 'spot_image') return 'image';
   if (task === 'tts') return 'tts';
   if (task === 'stt') return 'stt';
   return 'text';

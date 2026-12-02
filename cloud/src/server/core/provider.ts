@@ -1,6 +1,16 @@
+import { createHash, createHmac } from 'node:crypto';
 import { redactText } from './crypto';
 import type { AiProvider, AiTaskType, ModelRoutingConfig, RouteCandidate, RouteSlot, UsageRouteAttempt } from './types';
 import { isModelCompatibleForSlot } from './modelRegistry';
+
+export const ALL_AI_PROVIDERS: readonly AiProvider[] = [
+  'alibaba',
+  'gemini',
+  'bedrock',
+  'bfl',
+  'recraft',
+  'inworld',
+];
 
 export interface ProviderChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -18,12 +28,19 @@ export interface ProviderGenerateRequest {
   prompt?: string;
   negativePrompt?: string;
   size?: string;
+  inputImage?: string;
   // TTS task fields
   text?: string;
   voice?: string;
   // Voice transcription ("Tell Bushi") fields
   audioData?: string;
   language?: string;
+}
+
+export interface WordTimestamp {
+  word: string;
+  startSec: number;
+  endSec: number;
 }
 
 export interface ProviderGenerateResult {
@@ -37,6 +54,7 @@ export interface ProviderGenerateResult {
   imageBase64?: string;
   audioBase64?: string;
   mimeType?: string;
+  wordTimestamps?: WordTimestamp[];
   routeAttempts?: UsageRouteAttempt[];
 }
 
@@ -121,6 +139,7 @@ const TASK_SLOT: Record<AiTaskType, RouteSlot> = {
   story: 'story',
   cover: 'cover',
   page_image: 'pageImage',
+  spot_image: 'pageSpotImage',
   tts: 'tts',
   stt: 'stt',
   skill_compile: 'skillCompile',
@@ -133,6 +152,7 @@ const SLOT_PROVIDER: Record<RouteSlot, keyof ModelRoutingConfig> = {
   story: 'storyProvider',
   cover: 'coverProvider',
   pageImage: 'pageImageProvider',
+  pageSpotImage: 'pageSpotImageProvider',
   tts: 'ttsProvider',
   stt: 'sttProvider',
   skillCompile: 'skillCompileProvider',
@@ -143,6 +163,7 @@ const SLOT_MODEL: Record<RouteSlot, keyof ModelRoutingConfig> = {
   story: 'storyModel',
   cover: 'coverModel',
   pageImage: 'pageImageModel',
+  pageSpotImage: 'pageSpotImageModel',
   tts: 'ttsModel',
   stt: 'sttModel',
   skillCompile: 'skillCompileModel',
@@ -171,7 +192,7 @@ export function candidateChainForTask(task: AiTaskType, routing: ModelRoutingCon
   const seen = new Set<string>();
   const chain: RouteCandidate[] = [];
   for (const candidate of [primaryCandidateForTask(task, routing), ...backups]) {
-    if (!candidate || (candidate.provider !== 'alibaba' && candidate.provider !== 'gemini')) continue;
+    if (!candidate || !ALL_AI_PROVIDERS.includes(candidate.provider)) continue;
     if (typeof candidate.model !== 'string' || !candidate.model) continue;
     const key = `${candidate.provider}:${candidate.model}`;
     if (seen.has(key)) continue;
@@ -251,6 +272,191 @@ export function resolveProviderKey(source: ApiKeySource): string {
   return raw;
 }
 
+const AWS_REGION_RE = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
+
+export function validateAwsRegion(region: string): string {
+  const trimmed = region.trim();
+  if (!AWS_REGION_RE.test(trimmed)) {
+    throw new ProviderError(`Invalid AWS Bedrock region "${trimmed}".`, 0, false);
+  }
+  return trimmed;
+}
+
+function isTransientHttpStatus(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || (status >= 500 && status <= 599);
+}
+
+function awsUriEncode(input: string, encodeSlash = true): string {
+  let out = '';
+  for (const byte of Buffer.from(input, 'utf8')) {
+    const ch = String.fromCharCode(byte);
+    if (
+      (byte >= 0x41 && byte <= 0x5a) ||
+      (byte >= 0x61 && byte <= 0x7a) ||
+      (byte >= 0x30 && byte <= 0x39) ||
+      ch === '_' ||
+      ch === '-' ||
+      ch === '~' ||
+      ch === '.'
+    ) {
+      out += ch;
+    } else if (ch === '/' && !encodeSlash) {
+      out += '/';
+    } else {
+      out += `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+    }
+  }
+  return out;
+}
+
+function sha256Hex(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+function hmacSha256(key: string | Buffer, data: string): Buffer {
+  return createHmac('sha256', key).update(data, 'utf8').digest();
+}
+
+export interface BedrockCredentialsConfig {
+  bearerToken?: ApiKeySource;
+  accessKeyId?: ApiKeySource;
+  secretAccessKey?: ApiKeySource;
+  sessionToken?: ApiKeySource;
+  region?: ApiKeySource;
+}
+
+function signAwsRequest(options: {
+  method: 'GET' | 'POST';
+  host: string;
+  wirePath: string;
+  queryString?: string;
+  body: string;
+  service: string;
+  region: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  sessionToken?: string;
+  now?: Date;
+}): Record<string, string> {
+  const now = options.now ?? new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+  const dateStamp = amzDate.slice(0, 8);
+  const payloadHash = sha256Hex(options.body);
+  // Matches @smithy/signature-v4 uriEscapePath=true: each non-'/' segment in the wire path is encoded again.
+  const canonicalUri = options.wirePath
+    .split('/')
+    .map((segment) => awsUriEncode(segment, true))
+    .join('/');
+  const canonicalQuery = options.queryString
+    ? options.queryString
+        .split('&')
+        .filter(Boolean)
+        .map((pair) => {
+          const eq = pair.indexOf('=');
+          const k = eq >= 0 ? pair.slice(0, eq) : pair;
+          const v = eq >= 0 ? pair.slice(eq + 1) : '';
+          return `${awsUriEncode(decodeURIComponent(k), true)}=${awsUriEncode(decodeURIComponent(v), true)}`;
+        })
+        .sort()
+        .join('&')
+    : '';
+
+  const headersToSign: Record<string, string> = {
+    host: options.host,
+    'x-amz-content-sha256': payloadHash,
+    'x-amz-date': amzDate,
+    ...(options.sessionToken ? { 'x-amz-security-token': options.sessionToken } : {}),
+  };
+  const sortedKeys = Object.keys(headersToSign).sort();
+  const canonicalHeaders = sortedKeys.map((k) => `${k}:${headersToSign[k].trim()}\n`).join('');
+  const signedHeaders = sortedKeys.join(';');
+  const canonicalRequest = [
+    options.method,
+    canonicalUri,
+    canonicalQuery,
+    canonicalHeaders,
+    signedHeaders,
+    payloadHash,
+  ].join('\n');
+
+  const credentialScope = `${dateStamp}/${options.region}/${options.service}/aws4_request`;
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join('\n');
+
+  const kDate = hmacSha256(`AWS4${options.secretAccessKey}`, dateStamp);
+  const kRegion = hmacSha256(kDate, options.region);
+  const kService = hmacSha256(kRegion, options.service);
+  const kSigning = hmacSha256(kService, 'aws4_request');
+  const signature = hmacSha256(kSigning, stringToSign).toString('hex');
+
+  return {
+    'x-amz-date': amzDate,
+    'x-amz-content-sha256': payloadHash,
+    ...(options.sessionToken ? { 'x-amz-security-token': options.sessionToken } : {}),
+    authorization: `AWS4-HMAC-SHA256 Credential=${options.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+  };
+}
+
+function normalizeBasicAuthToken(raw: string): string {
+  const trimmed = raw.trim().replace(/^Basic\s+/i, '').trim();
+  if (trimmed.includes(':')) {
+    return Buffer.from(trimmed, 'utf8').toString('base64');
+  }
+  return trimmed;
+}
+
+function sanitizeInworldTtsVoice(voice?: string): string {
+  const trimmed = voice?.trim();
+  if (!trimmed) return 'Ashley';
+  const lower = trimmed.toLowerCase();
+  if (
+    ALIBABA_TTS_VOICES.some((v) => v.toLowerCase() === lower) ||
+    GEMINI_TTS_VOICES.some((v) => v.toLowerCase() === lower)
+  ) {
+    return 'Ashley';
+  }
+  return trimmed;
+}
+
+function detectImageMimeFromBase64(b64: string): string {
+  if (b64.startsWith('iVBOR')) return 'image/png';
+  if (b64.startsWith('/9j/')) return 'image/jpeg';
+  if (b64.startsWith('UklGR')) return 'image/webp';
+  if (b64.startsWith('PHN2') || b64.startsWith('<svg')) return 'image/svg+xml';
+  return 'image/png';
+}
+
+function parseImageSize(size?: string): { width: number; height: number } {
+  const match = /^(\d{2,4})[*xX](\d{2,4})$/.exec((size ?? '').trim());
+  if (!match) return { width: 1024, height: 1024 };
+  const width = Math.max(256, Math.min(2048, Number(match[1])));
+  const height = Math.max(256, Math.min(2048, Number(match[2])));
+  return { width, height };
+}
+
+export function getProviderCredentialStatus(): Record<AiProvider, boolean> {
+  const hasBedrockBearer = Boolean(
+    resolveProviderKey(process.env.BEDROCK_API_KEY ?? '') ||
+    resolveProviderKey(process.env.AWS_BEARER_TOKEN_BEDROCK ?? ''),
+  );
+  const hasBedrockSigV4 = Boolean(
+    resolveProviderKey(process.env.AWS_ACCESS_KEY_ID ?? '') &&
+    resolveProviderKey(process.env.AWS_SECRET_ACCESS_KEY ?? ''),
+  );
+  return {
+    alibaba: Boolean(resolveProviderKey(process.env.ALIBABA_API_KEY ?? '')),
+    gemini: Boolean(resolveProviderKey(process.env.GEMINI_API_KEY ?? '')),
+    bedrock: hasBedrockBearer || hasBedrockSigV4,
+    bfl: Boolean(resolveProviderKey(process.env.BFL_API_KEY ?? '')),
+    recraft: Boolean(resolveProviderKey(process.env.RECRAFT_API_KEY ?? '')),
+    inworld: Boolean(resolveProviderKey(process.env.INWORLD_API_KEY ?? '')),
+  };
+}
+
 export interface ProviderTestResult {
   ok: boolean;
   provider: AiProvider;
@@ -262,26 +468,154 @@ export interface ProviderTestResult {
 
 /**
  * Verifies provider authentication, endpoint reachability, and (when provided) model availability
- * using zero-cost endpoints (`:countTokens` / `GET /models`). Never exposes API keys.
+ * using zero-cost endpoints. Never exposes API keys.
  */
 export async function testProviderConnection(options: {
   provider: AiProvider;
-  baseUrl: string;
-  apiKeySource: ApiKeySource;
+  baseUrl?: string;
+  apiKeySource?: ApiKeySource;
   model?: string;
+  region?: string;
+  bedrockCredentials?: BedrockCredentialsConfig;
 }): Promise<ProviderTestResult> {
-  const { provider, baseUrl, apiKeySource, model } = options;
+  const { provider, baseUrl = '', apiKeySource = '', model } = options;
   const startedAt = Date.now();
+
+  if (provider === 'bedrock') {
+    const creds = options.bedrockCredentials ?? {};
+    const bearer = resolveProviderKey(creds.bearerToken ?? apiKeySource);
+    const accessKeyId = resolveProviderKey(creds.accessKeyId ?? '');
+    const secretAccessKey = resolveProviderKey(creds.secretAccessKey ?? '');
+    const sessionToken = resolveProviderKey(creds.sessionToken ?? '');
+    if (!bearer && (!accessKeyId || !secretAccessKey)) {
+      return {
+        ok: false,
+        provider,
+        ...(model ? { model } : {}),
+        status: 0,
+        durationMs: Date.now() - startedAt,
+        message: 'AWS Bedrock credentials (BEDROCK_API_KEY or AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY) are missing from the deployed Amplify function environment.',
+      };
+    }
+    let region: string;
+    try {
+      region = validateAwsRegion(options.region?.trim() || resolveProviderKey(creds.region ?? '') || 'eu-central-1');
+    } catch (err) {
+      return {
+        ok: false,
+        provider,
+        ...(model ? { model } : {}),
+        status: 0,
+        durationMs: Date.now() - startedAt,
+        message: err instanceof Error ? err.message : 'Invalid AWS Bedrock region.',
+      };
+    }
+
+    try {
+      if (bearer) {
+        const probeModel = model || 'global.amazon.ergo-1.0';
+        const wirePath = `/model/${awsUriEncode(probeModel, true)}/count-tokens`;
+        const res = await fetch(`https://bedrock-runtime.${region}.amazonaws.com${wirePath}`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${bearer}`,
+          },
+          body: JSON.stringify({
+            input: { converse: { messages: [{ role: 'user', content: [{ text: 'ping' }] }] } },
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { message?: string };
+        const durationMs = Date.now() - startedAt;
+        if (!res.ok) {
+          return {
+            ok: false,
+            provider,
+            ...(model ? { model } : {}),
+            status: res.status,
+            durationMs,
+            message: redactText(data.message || `Bedrock returned HTTP ${res.status}`),
+          };
+        }
+        return {
+          ok: true,
+          provider,
+          ...(model ? { model } : {}),
+          status: res.status,
+          durationMs,
+          message: model ? `${model} reachable (${region})` : `Authenticated (${region})`,
+        };
+      }
+
+      const host = `bedrock.${region}.amazonaws.com`;
+      const wirePath = '/inference-profiles';
+      const queryString = 'maxResults=5';
+      const sigHeaders = signAwsRequest({
+        method: 'GET',
+        host,
+        wirePath,
+        queryString,
+        body: '',
+        service: 'bedrock',
+        region,
+        accessKeyId,
+        secretAccessKey,
+        sessionToken: sessionToken || undefined,
+      });
+      const res = await fetch(`https://${host}${wirePath}?${queryString}`, {
+        method: 'GET',
+        headers: sigHeaders,
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string; inferenceProfileSummaries?: unknown[] };
+      const durationMs = Date.now() - startedAt;
+      if (!res.ok) {
+        return {
+          ok: false,
+          provider,
+          ...(model ? { model } : {}),
+          status: res.status,
+          durationMs,
+          message: redactText(data.message || `Bedrock returned HTTP ${res.status}`),
+        };
+      }
+      return {
+        ok: true,
+        provider,
+        ...(model ? { model } : {}),
+        status: res.status,
+        durationMs,
+        message: model
+          ? `${model} ready (${region}, SigV4)`
+          : `Authenticated (${data.inferenceProfileSummaries?.length ?? 0} profiles in ${region})`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        provider,
+        ...(model ? { model } : {}),
+        status: 0,
+        durationMs: Date.now() - startedAt,
+        message: redactText(err instanceof Error ? err.message : 'Network error'),
+      };
+    }
+  }
+
   const apiKey = resolveProviderKey(apiKeySource);
   if (!apiKey) {
-    const keyName = provider === 'gemini' ? 'GEMINI_API_KEY' : 'ALIBABA_API_KEY';
+    const keyNameMap: Record<Exclude<AiProvider, 'bedrock'>, string> = {
+      gemini: 'GEMINI_API_KEY',
+      alibaba: 'ALIBABA_API_KEY',
+      bfl: 'BFL_API_KEY',
+      recraft: 'RECRAFT_API_KEY',
+      inworld: 'INWORLD_API_KEY',
+    };
     return {
       ok: false,
       provider,
       ...(model ? { model } : {}),
       status: 0,
       durationMs: Date.now() - startedAt,
-      message: `${keyName} is missing from the deployed Amplify function environment.`,
+      message: `${keyNameMap[provider]} is missing from the deployed Amplify function environment.`,
     };
   }
 
@@ -318,6 +652,101 @@ export async function testProviderConnection(options: {
         status: res.status,
         durationMs,
         message: model ? `${model} reachable` : `Authenticated (${data.models?.length ?? 0} models listed)`,
+      };
+    }
+
+    if (provider === 'bfl') {
+      const effectiveBase = cleanBase || 'https://api.eu.bfl.ai/v1';
+      const res = await fetch(`${effectiveBase}/get_result?id=00000000-0000-0000-0000-000000000000`, {
+        method: 'GET',
+        headers: { 'x-key': apiKey },
+      });
+      const durationMs = Date.now() - startedAt;
+      if (res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          provider,
+          ...(model ? { model } : {}),
+          status: res.status,
+          durationMs,
+          message: `BFL rejected BFL_API_KEY (HTTP ${res.status})`,
+        };
+      }
+      if (res.status === 200 || res.status === 404 || res.status === 422) {
+        return {
+          ok: true,
+          provider,
+          ...(model ? { model } : {}),
+          status: res.status,
+          durationMs,
+          message: model ? `${model} reachable (key accepted)` : 'Authenticated (BFL key accepted)',
+        };
+      }
+      return {
+        ok: false,
+        provider,
+        ...(model ? { model } : {}),
+        status: res.status,
+        durationMs,
+        message: `BFL returned HTTP ${res.status}`,
+      };
+    }
+
+    if (provider === 'recraft') {
+      const effectiveBase = cleanBase || 'https://external.api.recraft.ai/v1';
+      const res = await fetch(`${effectiveBase}/users/me`, {
+        method: 'GET',
+        headers: { authorization: `Bearer ${apiKey}` },
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      const durationMs = Date.now() - startedAt;
+      if (!res.ok) {
+        return {
+          ok: false,
+          provider,
+          ...(model ? { model } : {}),
+          status: res.status,
+          durationMs,
+          message: redactText(data.message || data.error || `Recraft returned HTTP ${res.status}`),
+        };
+      }
+      return {
+        ok: true,
+        provider,
+        ...(model ? { model } : {}),
+        status: res.status,
+        durationMs,
+        message: model ? `${model} reachable` : 'Authenticated (Recraft)',
+      };
+    }
+
+    if (provider === 'inworld') {
+      const effectiveBase = cleanBase || 'https://api.inworld.ai';
+      const res = await fetch(`${effectiveBase}/voices/v1/voices`, {
+        method: 'GET',
+        headers: { authorization: `Basic ${normalizeBasicAuthToken(apiKey)}` },
+      });
+      const data = (await res.json().catch(() => ({}))) as { message?: string; voices?: unknown[] };
+      const durationMs = Date.now() - startedAt;
+      if (!res.ok) {
+        return {
+          ok: false,
+          provider,
+          ...(model ? { model } : {}),
+          status: res.status,
+          durationMs,
+          message: redactText(data.message || `Inworld returned HTTP ${res.status}`),
+        };
+      }
+      return {
+        ok: true,
+        provider,
+        ...(model ? { model } : {}),
+        status: res.status,
+        durationMs,
+        message: model
+          ? `${model} reachable (${data.voices?.length ?? 0} voices)`
+          : `Authenticated (${data.voices?.length ?? 0} voices listed)`,
       };
     }
 
@@ -384,7 +813,7 @@ export class GeminiProviderClient implements ProviderClient {
     if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain' || req.task === 'safety') {
       return this.callChat(model, req, routing.geminiBaseUrl, apiKey, routing.geminiThinkingBudget);
     }
-    if (req.task === 'cover' || req.task === 'page_image') return this.callImage(model, req, routing.geminiBaseUrl, apiKey);
+    if (req.task === 'cover' || req.task === 'page_image' || req.task === 'spot_image') return this.callImage(model, req, routing.geminiBaseUrl, apiKey);
     if (req.task === 'tts') return this.callTts(model, req, routing.geminiBaseUrl, apiKey);
     if (req.task === 'stt') return this.callStt(model, req, routing.geminiBaseUrl, apiKey);
     throw new ProviderError(`Gemini does not support AI task: ${req.task}`, 0, false);
@@ -570,6 +999,7 @@ export function providerForTask(task: AiTaskType, routing: ModelRoutingConfig): 
     story: routing.storyProvider,
     cover: routing.coverProvider,
     page_image: routing.pageImageProvider,
+    spot_image: routing.pageSpotImageProvider,
     tts: routing.ttsProvider,
     stt: routing.sttProvider,
     skill_compile: routing.skillCompileProvider,
@@ -579,15 +1009,33 @@ export function providerForTask(task: AiTaskType, routing: ModelRoutingConfig): 
   return map[task];
 }
 
+export type ExtraProviderClients = Partial<Record<Exclude<AiProvider, 'alibaba' | 'gemini'>, ProviderClient>>;
+
 export class RoutedProviderClient implements ProviderClient {
+  private readonly clients: Record<AiProvider, ProviderClient | undefined>;
+
   constructor(
-    private readonly alibaba: ProviderClient,
-    private readonly gemini: ProviderClient,
-  ) {}
+    alibaba: ProviderClient,
+    gemini: ProviderClient,
+    extras: ExtraProviderClients = {},
+  ) {
+    this.clients = {
+      alibaba,
+      gemini,
+      bedrock: extras.bedrock,
+      bfl: extras.bfl,
+      recraft: extras.recraft,
+      inworld: extras.inworld,
+    };
+  }
 
   async execute(req: ProviderGenerateRequest, routing: ModelRoutingConfig, candidate?: RouteCandidate): Promise<ProviderGenerateResult> {
     const route = candidate ?? primaryCandidateForTask(req.task, routing);
-    return (route.provider === 'gemini' ? this.gemini : this.alibaba).execute(req, routing, route);
+    const client = this.clients[route.provider];
+    if (!client) {
+      throw new ProviderError(`Provider "${route.provider}" is not configured on this server.`, 0, false);
+    }
+    return client.execute(req, routing, route);
   }
 }
 
@@ -613,7 +1061,7 @@ export class AlibabaProviderClient implements ProviderClient {
     if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain' || req.task === 'safety') {
       return this.callChat(model, req, routing.alibabaBaseUrl, apiKey);
     }
-    if (req.task === 'cover' || req.task === 'page_image') {
+    if (req.task === 'cover' || req.task === 'page_image' || req.task === 'spot_image') {
       return this.callImage(model, req, routing.alibabaBaseUrl, apiKey);
     }
     if (req.task === 'tts') {
@@ -832,6 +1280,505 @@ export class AlibabaProviderClient implements ProviderClient {
       outputTokens: Math.max(0, Number(data.usage?.output_tokens ?? 0)),
       cachedTokens: 0,
       text,
+    };
+  }
+}
+
+export class BedrockProviderClient implements ProviderClient {
+  private readonly creds: BedrockCredentialsConfig;
+
+  constructor(creds: BedrockCredentialsConfig = {}) {
+    this.creds = creds;
+  }
+
+  async execute(
+    req: ProviderGenerateRequest,
+    routing: ModelRoutingConfig,
+    candidate?: RouteCandidate,
+  ): Promise<ProviderGenerateResult> {
+    const bearer = resolveProviderKey(this.creds.bearerToken ?? '');
+    const accessKeyId = resolveProviderKey(this.creds.accessKeyId ?? '');
+    const secretAccessKey = resolveProviderKey(this.creds.secretAccessKey ?? '');
+    const sessionToken = resolveProviderKey(this.creds.sessionToken ?? '');
+    if (!bearer && (!accessKeyId || !secretAccessKey)) {
+      throw new ProviderError(
+        'AWS Bedrock credentials (BEDROCK_API_KEY or AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY) are missing from the deployed Amplify function environment.',
+        0,
+        false,
+      );
+    }
+
+    const route = candidate ?? primaryCandidateForTask(req.task, routing);
+    if (route.provider !== 'bedrock') {
+      throw new ProviderError(`Task "${req.task}" is configured for ${route.provider}, not Bedrock.`, 0, false);
+    }
+    const model = route.model;
+    if (!routing.allowedModels.includes(model)) {
+      throw new ProviderError(`Model "${model}" is not in the server allowlist.`, 0, false);
+    }
+    if (
+      req.task !== 'outline' &&
+      req.task !== 'story' &&
+      req.task !== 'skill_compile' &&
+      req.task !== 'explain' &&
+      req.task !== 'safety'
+    ) {
+      throw new ProviderError(`Bedrock does not support AI task: ${req.task}`, 0, false);
+    }
+
+    const region = validateAwsRegion(
+      routing.bedrockRegion?.trim() || (this.creds.region ? resolveProviderKey(this.creds.region) : '') || 'eu-central-1',
+    );
+    const host = `bedrock-runtime.${region}.amazonaws.com`;
+    const wirePath = `/model/${awsUriEncode(model, true)}/converse`;
+    const endpoint = `https://${host}${wirePath}`;
+
+    const rawMessages = req.messages ?? [];
+    const system = rawMessages
+      .filter((m) => m.role === 'system' && m.content.trim())
+      .map((m) => ({ text: m.content }));
+    const nonSystem: Array<{ role: 'user' | 'assistant'; content: Array<{ text: string }> }> = [];
+    for (const msg of rawMessages) {
+      if (msg.role === 'system') continue;
+      const role: 'user' | 'assistant' = msg.role === 'assistant' ? 'assistant' : 'user';
+      const last = nonSystem[nonSystem.length - 1];
+      if (last && last.role === role) {
+        last.content.push({ text: msg.content });
+      } else {
+        nonSystem.push({ role, content: [{ text: msg.content }] });
+      }
+    }
+    if (nonSystem.length === 0) {
+      nonSystem.push({ role: 'user', content: [{ text: req.prompt ?? 'Hello' }] });
+    } else if (nonSystem[0].role !== 'user') {
+      nonSystem.unshift({ role: 'user', content: [{ text: 'Continue' }] });
+    }
+
+    const bodyText = JSON.stringify({
+      ...(system.length > 0 ? { system } : {}),
+      messages: nonSystem,
+      inferenceConfig: {
+        maxTokens: Math.min(16384, req.maxTokens ?? 4096),
+        temperature: req.temperature ?? (req.task === 'skill_compile' ? 0.2 : 0.75),
+      },
+    });
+
+    const authHeaders = bearer
+      ? { authorization: `Bearer ${bearer}` }
+      : signAwsRequest({
+          method: 'POST',
+          host,
+          wirePath,
+          body: bodyText,
+          service: 'bedrock',
+          region,
+          accessKeyId,
+          secretAccessKey,
+          sessionToken: sessionToken || undefined,
+        });
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...authHeaders,
+      },
+      body: bodyText,
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      output?: { message?: { content?: Array<{ text?: string }> } };
+      usage?: { inputTokens?: number; outputTokens?: number; cacheReadInputTokens?: number };
+      message?: string;
+    };
+
+    if (!res.ok) {
+      throw new ProviderError(
+        redactText(data.message || `Bedrock Converse error (${res.status})`),
+        res.status,
+        isTransientHttpStatus(res.status),
+      );
+    }
+
+    const text = (data.output?.message?.content ?? [])
+      .filter((block) => typeof block.text === 'string')
+      .map((block) => block.text ?? '')
+      .join('');
+
+    return {
+      model,
+      providerRequestId: res.headers.get('x-amzn-requestid') ?? undefined,
+      inputTokens: Math.max(0, Number(data.usage?.inputTokens ?? 0)),
+      outputTokens: Math.max(0, Number(data.usage?.outputTokens ?? 0)),
+      cachedTokens: Math.max(0, Number(data.usage?.cacheReadInputTokens ?? 0)),
+      text,
+    };
+  }
+}
+
+export interface BflClientOptions {
+  pollIntervalMs?: number;
+  maxPollWaitMs?: number;
+}
+
+export class BflProviderClient implements ProviderClient {
+  private readonly apiKeySource: ApiKeySource;
+  private readonly pollIntervalMs: number;
+  private readonly maxPollWaitMs: number;
+
+  constructor(apiKey: ApiKeySource, options: BflClientOptions = {}) {
+    this.apiKeySource = apiKey;
+    this.pollIntervalMs = options.pollIntervalMs ?? 750;
+    this.maxPollWaitMs = options.maxPollWaitMs ?? 45_000;
+  }
+
+  async execute(
+    req: ProviderGenerateRequest,
+    routing: ModelRoutingConfig,
+    candidate?: RouteCandidate,
+  ): Promise<ProviderGenerateResult> {
+    const apiKey = resolveProviderKey(this.apiKeySource);
+    if (!apiKey) {
+      throw new ProviderError('BFL_API_KEY is missing from the deployed Amplify function environment.', 0, false);
+    }
+    const route = candidate ?? primaryCandidateForTask(req.task, routing);
+    if (route.provider !== 'bfl') {
+      throw new ProviderError(`Task "${req.task}" is configured for ${route.provider}, not BFL.`, 0, false);
+    }
+    const model = route.model;
+    if (!routing.allowedModels.includes(model)) {
+      throw new ProviderError(`Model "${model}" is not in the server allowlist.`, 0, false);
+    }
+    if (req.task !== 'cover' && req.task !== 'page_image' && req.task !== 'spot_image') {
+      throw new ProviderError(`BFL does not support AI task: ${req.task}`, 0, false);
+    }
+
+    const baseUrl = (routing.bflBaseUrl?.trim() || 'https://api.eu.bfl.ai/v1').replace(/\/+$/, '');
+    const promptText = req.negativePrompt
+      ? `${req.prompt ?? ''}\n\nAvoid: ${req.negativePrompt}`
+      : (req.prompt ?? '');
+    const { width, height } = parseImageSize(req.size);
+    const body: Record<string, unknown> = {
+      prompt: promptText,
+      width,
+      height,
+      output_format: 'jpeg',
+      ...(req.inputImage?.trim() ? { input_image: req.inputImage.trim() } : {}),
+    };
+
+    const postRes = await fetch(`${baseUrl}/${encodeURIComponent(model)}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-key': apiKey,
+      },
+      body: JSON.stringify(body),
+    });
+
+    const postData = (await postRes.json().catch(() => ({}))) as {
+      id?: string;
+      polling_url?: string;
+      status?: string;
+      result?: { sample?: string };
+      detail?: unknown;
+      message?: string;
+      error?: string;
+    };
+
+    if (!postRes.ok) {
+      throw new ProviderError(
+        redactText(postData.message || postData.error || `BFL image error (${postRes.status})`),
+        postRes.status,
+        isTransientHttpStatus(postRes.status),
+      );
+    }
+
+    if (postData.status === 'Request Moderated' || postData.status === 'Content Moderated') {
+      throw new ProviderError('BFL rejected the image prompt due to content moderation.', 422, false);
+    }
+
+    let sampleUrl = postData.status === 'Ready' ? postData.result?.sample : undefined;
+
+    if (!sampleUrl) {
+      const pollUrl = postData.polling_url || (postData.id ? `${baseUrl}/get_result?id=${encodeURIComponent(postData.id)}` : '');
+      if (!pollUrl) {
+        throw new ProviderError('BFL response did not include a polling URL or image result.', 0, true);
+      }
+      const deadline = Date.now() + this.maxPollWaitMs;
+      while (Date.now() < deadline) {
+        const waitMs = this.pollIntervalMs > 0 ? Math.min(this.pollIntervalMs, Math.max(0, deadline - Date.now())) : 1;
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        if (Date.now() >= deadline) break;
+
+        const pollRes = await fetch(pollUrl, {
+          method: 'GET',
+          headers: { 'x-key': apiKey },
+        });
+        const pollData = (await pollRes.json().catch(() => ({}))) as {
+          status?: string;
+          result?: { sample?: string };
+          message?: string;
+          error?: string;
+        };
+        if (!pollRes.ok) {
+          throw new ProviderError(
+            redactText(pollData.message || pollData.error || `BFL polling error (${pollRes.status})`),
+            pollRes.status,
+            isTransientHttpStatus(pollRes.status),
+          );
+        }
+        if (pollData.status === 'Ready' && pollData.result?.sample) {
+          sampleUrl = pollData.result.sample;
+          break;
+        }
+        if (pollData.status === 'Request Moderated' || pollData.status === 'Content Moderated') {
+          throw new ProviderError('BFL rejected the image prompt due to content moderation.', 422, false);
+        }
+        if (pollData.status === 'Error' || pollData.status === 'Failed') {
+          throw new ProviderError(
+            redactText(pollData.error || pollData.message || 'BFL image generation failed.'),
+            502,
+            true,
+          );
+        }
+      }
+      if (!sampleUrl) {
+        throw new ProviderError('BFL image generation timed out waiting for result.', 504, true);
+      }
+    }
+
+    // Download the signed delivery URL immediately without leaking x-key.
+    const imgRes = await fetch(sampleUrl);
+    if (!imgRes.ok) {
+      throw new ProviderError(
+        `Failed to download BFL generated image (${imgRes.status}).`,
+        imgRes.status,
+        isTransientHttpStatus(imgRes.status),
+      );
+    }
+    const headerMime = imgRes.headers.get('content-type')?.split(';')[0].trim() ?? '';
+    const mimeType = headerMime.startsWith('image/') ? headerMime : 'image/jpeg';
+    const base64Body = Buffer.from(await imgRes.arrayBuffer()).toString('base64');
+
+    return {
+      model,
+      ...(postData.id ? { providerRequestId: postData.id } : {}),
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      imageBase64: `data:${mimeType};base64,${base64Body}`,
+      mimeType,
+    };
+  }
+}
+
+export class RecraftProviderClient implements ProviderClient {
+  private readonly apiKeySource: ApiKeySource;
+
+  constructor(apiKey: ApiKeySource) {
+    this.apiKeySource = apiKey;
+  }
+
+  async execute(
+    req: ProviderGenerateRequest,
+    routing: ModelRoutingConfig,
+    candidate?: RouteCandidate,
+  ): Promise<ProviderGenerateResult> {
+    const apiKey = resolveProviderKey(this.apiKeySource);
+    if (!apiKey) {
+      throw new ProviderError('RECRAFT_API_KEY is missing from the deployed Amplify function environment.', 0, false);
+    }
+    const route = candidate ?? primaryCandidateForTask(req.task, routing);
+    if (route.provider !== 'recraft') {
+      throw new ProviderError(`Task "${req.task}" is configured for ${route.provider}, not Recraft.`, 0, false);
+    }
+    const model = route.model;
+    if (!routing.allowedModels.includes(model)) {
+      throw new ProviderError(`Model "${model}" is not in the server allowlist.`, 0, false);
+    }
+    if (req.task !== 'cover' && req.task !== 'page_image' && req.task !== 'spot_image') {
+      throw new ProviderError(`Recraft does not support AI task: ${req.task}`, 0, false);
+    }
+
+    const baseUrl = (routing.recraftBaseUrl?.trim() || 'https://external.api.recraft.ai/v1').replace(/\/+$/, '');
+    const promptText = req.negativePrompt
+      ? `${req.prompt ?? ''}\n\nAvoid: ${req.negativePrompt}`
+      : (req.prompt ?? '');
+    const size = req.size?.trim() ? req.size.trim().replace('*', 'x') : undefined;
+
+    const res = await fetch(`${baseUrl}/images/generations`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        prompt: promptText,
+        response_format: 'b64_json',
+        ...(size ? { size } : {}),
+      }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      data?: Array<{ b64_json?: string; url?: string; image_id?: string }>;
+      message?: string;
+      error?: string;
+    };
+
+    if (!res.ok) {
+      throw new ProviderError(
+        redactText(data.message || data.error || `Recraft image error (${res.status})`),
+        res.status,
+        isTransientHttpStatus(res.status),
+      );
+    }
+
+    const item = data.data?.[0];
+    let imageBase64 = '';
+    let mimeType = 'image/png';
+    if (item?.b64_json) {
+      const dataUrlMatch = /^data:([^;]+);base64,(.+)$/i.exec(item.b64_json);
+      if (dataUrlMatch) {
+        mimeType = dataUrlMatch[1];
+        imageBase64 = item.b64_json;
+      } else {
+        mimeType = detectImageMimeFromBase64(item.b64_json);
+        imageBase64 = `data:${mimeType};base64,${item.b64_json}`;
+      }
+    } else if (item?.url) {
+      const imgRes = await fetch(item.url);
+      if (!imgRes.ok) {
+        throw new ProviderError(
+          `Failed to download Recraft generated image (${imgRes.status}).`,
+          imgRes.status,
+          isTransientHttpStatus(imgRes.status),
+        );
+      }
+      const headerMime = imgRes.headers.get('content-type')?.split(';')[0].trim() ?? '';
+      mimeType = headerMime.startsWith('image/') ? headerMime : 'image/png';
+      const b64 = Buffer.from(await imgRes.arrayBuffer()).toString('base64');
+      imageBase64 = `data:${mimeType};base64,${b64}`;
+    } else {
+      throw new ProviderError('Recraft image generation returned no image.', 0, true);
+    }
+
+    return {
+      model,
+      ...(item?.image_id ? { providerRequestId: item.image_id } : {}),
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      imageBase64,
+      mimeType,
+    };
+  }
+}
+
+export class InworldTtsProviderClient implements ProviderClient {
+  private readonly apiKeySource: ApiKeySource;
+
+  constructor(apiKey: ApiKeySource) {
+    this.apiKeySource = apiKey;
+  }
+
+  async execute(
+    req: ProviderGenerateRequest,
+    routing: ModelRoutingConfig,
+    candidate?: RouteCandidate,
+  ): Promise<ProviderGenerateResult> {
+    const apiKey = resolveProviderKey(this.apiKeySource);
+    if (!apiKey) {
+      throw new ProviderError('INWORLD_API_KEY is missing from the deployed Amplify function environment.', 0, false);
+    }
+    const route = candidate ?? primaryCandidateForTask(req.task, routing);
+    if (route.provider !== 'inworld') {
+      throw new ProviderError(`Task "${req.task}" is configured for ${route.provider}, not Inworld.`, 0, false);
+    }
+    const model = route.model;
+    if (!routing.allowedModels.includes(model)) {
+      throw new ProviderError(`Model "${model}" is not in the server allowlist.`, 0, false);
+    }
+    if (req.task !== 'tts') {
+      throw new ProviderError(`Inworld does not support AI task: ${req.task}`, 0, false);
+    }
+
+    const baseUrl = (routing.inworldBaseUrl?.trim() || 'https://api.inworld.ai').replace(/\/+$/, '');
+    const res = await fetch(`${baseUrl}/tts/v1/voice`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Basic ${normalizeBasicAuthToken(apiKey)}`,
+      },
+      body: JSON.stringify({
+        text: (req.text ?? '').slice(0, 2000),
+        voiceId: sanitizeInworldTtsVoice(req.voice),
+        modelId: model,
+        timestampType: 'WORD',
+        audioConfig: {
+          audioEncoding: 'MP3',
+          sampleRateHertz: 24000,
+        },
+      }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      audioContent?: string;
+      timestampInfo?: {
+        wordAlignment?: {
+          words?: unknown[];
+          wordStartTimeSeconds?: unknown[];
+          wordEndTimeSeconds?: unknown[];
+        };
+      };
+      message?: string;
+      error?: { message?: string };
+    };
+
+    if (!res.ok) {
+      throw new ProviderError(
+        redactText(data.error?.message || data.message || `Inworld TTS error (${res.status})`),
+        res.status,
+        isTransientHttpStatus(res.status),
+      );
+    }
+
+    if (!data.audioContent) {
+      throw new ProviderError('Inworld TTS returned no audio.', 0, true);
+    }
+
+    const alignment = data.timestampInfo?.wordAlignment;
+    const wordTimestamps: WordTimestamp[] = [];
+    if (
+      alignment &&
+      Array.isArray(alignment.words) &&
+      Array.isArray(alignment.wordStartTimeSeconds) &&
+      Array.isArray(alignment.wordEndTimeSeconds)
+    ) {
+      const count = Math.min(
+        alignment.words.length,
+        alignment.wordStartTimeSeconds.length,
+        alignment.wordEndTimeSeconds.length,
+      );
+      for (let i = 0; i < count; i += 1) {
+        const word = String(alignment.words[i] ?? '').trim();
+        if (!word) continue;
+        wordTimestamps.push({
+          word,
+          startSec: Number(alignment.wordStartTimeSeconds[i] ?? 0),
+          endSec: Number(alignment.wordEndTimeSeconds[i] ?? 0),
+        });
+      }
+    }
+
+    return {
+      model,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      audioBase64: data.audioContent,
+      mimeType: 'audio/mpeg',
+      ...(wordTimestamps.length > 0 ? { wordTimestamps } : {}),
     };
   }
 }

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Bug, Camera, Check, Lightbulb, MessageSquare, Send, X } from 'lucide-react';
+import type { FeedbackType } from '../../shared/types';
 import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
 
-type FeedbackType = 'suggestion' | 'issue';
+type QuickFeedbackType = Extract<FeedbackType, 'suggestion' | 'issue'>;
 
 interface Props {
   screen: string;
@@ -14,7 +15,7 @@ interface Props {
 export function FeedbackButton({ screen, bookId, bookTitle }: Props) {
   const { t, lang } = useI18n();
   const [open, setOpen] = useState(false);
-  const [type, setType] = useState<FeedbackType | null>(null);
+  const [type, setType] = useState<QuickFeedbackType | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);

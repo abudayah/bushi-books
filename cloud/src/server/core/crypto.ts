@@ -63,7 +63,10 @@ const SECRET_PATTERNS = [
   // Before the code pattern so a code-shaped local part is scrubbed as one email.
   /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
   /BUSHI-[A-Za-z0-9-]+/gi,
-  /Bearer\s+[a-zA-Z0-9._~+/-]+/gi,
+  /Bearer\s+[a-zA-Z0-9._~+/=-]+/gi,
+  /Basic\s+[a-zA-Z0-9._~+/=-]{12,}/gi,
+  /(?:AKIA|ASIA)[0-9A-Z]{16}/g,
+  /ABSK[A-Za-z0-9+/=_-]{16,}/g,
   /AIza[0-9A-Za-z_-]{20,}/g,
   /AQ\.[0-9A-Za-z_-]{20,}/g,
 ];

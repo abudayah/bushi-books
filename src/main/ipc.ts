@@ -3,6 +3,14 @@ import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { GEMINI_FLASH_MODEL, MODEL_CATALOG } from '../shared/catalog';
+import {
+  isFeedbackRating,
+  isFeedbackType,
+  isValidFeedbackPageIndex,
+  sanitizeFeedbackPageIndex,
+  sanitizeFeedbackRating,
+  sanitizeFeedbackTags,
+} from '../shared/readerFeedback';
 import { resolveStoryProvider } from '../shared/routing';
 import { buildRuntimeInfo } from '../shared/runtime';
 import { ageBandFor, telemetryEvents } from '../shared/telemetry';
@@ -24,7 +32,7 @@ import { normalizeVerifiedReferences } from './ai/prompts';
 import { chat } from './ai/textClient';
 import { previewGeminiVoice, synthesizeBookPageTts } from './ai/ttsClient';
 import { transcribeVoice } from './ai/voiceClient';
-import { CloudClient } from './cloud/cloudClient';
+import { CloudApiError, CloudClient } from './cloud/cloudClient';
 import type { CachedCloudConfig } from './cloud/configCache';
 import { cloudApiBaseUrl, isElectronOnline } from './platform';
 import type { SecretStorageAdapter } from './security/secrets';
@@ -300,17 +308,46 @@ async function captureFeedbackScreenshot(win: BrowserWindow | null): Promise<str
   return undefined;
 }
 
-async function flushPendingFeedback(services: Services): Promise<void> {
-  if (!services.cloud.isActivated()) return;
-  for (const item of loadPendingFeedback(services.root)) {
-    try {
-      const { id: _id, createdAt: _createdAt, ...payload } = item;
-      await services.cloud.submitFeedback(payload);
-      removePendingFeedback(services.root, item.id);
-    } catch {
-      break;
+const inFlightFeedbackFlushes = new Map<string, Promise<void>>();
+
+function isNonRetryableFeedbackError(error: unknown): boolean {
+  return (
+    error instanceof CloudApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 401 &&
+    error.status !== 403 &&
+    error.status !== 429
+  );
+}
+
+function flushPendingFeedback(services: Services): Promise<void> {
+  if (!services.cloud.isActivated()) return Promise.resolve();
+  const existing = inFlightFeedbackFlushes.get(services.root);
+  if (existing) return existing;
+
+  const flushPromise = (async () => {
+    for (const item of loadPendingFeedback(services.root)) {
+      try {
+        const { id: _id, createdAt: _createdAt, ...payload } = item;
+        await services.cloud.submitFeedback(payload);
+        removePendingFeedback(services.root, item.id);
+      } catch (error) {
+        if (isNonRetryableFeedbackError(error)) {
+          removePendingFeedback(services.root, item.id);
+          continue;
+        }
+        break;
+      }
     }
-  }
+  })().finally(() => {
+    if (inFlightFeedbackFlushes.get(services.root) === flushPromise) {
+      inFlightFeedbackFlushes.delete(services.root);
+    }
+  });
+
+  inFlightFeedbackFlushes.set(services.root, flushPromise);
+  return flushPromise;
 }
 
 /** Developer Mode is a server-granted entitlement, not a local preference or a PIN. */
@@ -679,16 +716,46 @@ export function registerIpc(services: Services): void {
     return cloud.compileSkill(req.rawText);
   });
   handle('feedback:submit', async (req) => {
-    if (!req || (req.type !== 'suggestion' && req.type !== 'issue')) throw new Error('Choose a feedback type.');
+    if (!req || !isFeedbackType(req.type)) throw new Error('Choose a feedback type.');
+    if (req.type === 'rating' && !isFeedbackRating(req.rating)) {
+      throw new Error('Choose a rating.');
+    }
+    if (req.rating !== undefined && !isFeedbackRating(req.rating)) {
+      throw new Error('Invalid feedback rating.');
+    }
+    const rating = sanitizeFeedbackRating(req.rating);
     const message = typeof req.message === 'string' ? req.message.trim().slice(0, 2000) : '';
-    if (!message) throw new Error('Please enter a short message.');
+    if (req.type !== 'rating' && !message) {
+      throw new Error('Please enter a short message.');
+    }
+    if (req.tags !== undefined && !Array.isArray(req.tags)) {
+      throw new Error('Invalid feedback tags.');
+    }
+    const tags = sanitizeFeedbackTags(req.tags);
+    if (req.pageIndex !== undefined && !isValidFeedbackPageIndex(req.pageIndex)) {
+      throw new Error('Invalid page index.');
+    }
+    const pageIndex = sanitizeFeedbackPageIndex(req.pageIndex);
+
     const config = services.config.load();
+    const screen =
+      typeof req.screen === 'string' && req.screen.trim() ? req.screen.trim().slice(0, 64) : 'unknown';
+    const bookId =
+      typeof req.bookId === 'string' && req.bookId.trim() ? req.bookId.trim().slice(0, 128) : undefined;
+    const bookTitle =
+      typeof req.bookTitle === 'string' && req.bookTitle.trim()
+        ? req.bookTitle.trim().slice(0, 200)
+        : undefined;
+
     const payload: CloudFeedbackPayload = {
       type: req.type,
       message,
-      screen: typeof req.screen === 'string' ? req.screen.slice(0, 64) : 'unknown',
-      ...(typeof req.bookId === 'string' ? { bookId: req.bookId.slice(0, 128) } : {}),
-      ...(typeof req.bookTitle === 'string' ? { bookTitle: req.bookTitle.slice(0, 200) } : {}),
+      ...(rating ? { rating } : {}),
+      ...(tags.length > 0 ? { tags } : {}),
+      ...(pageIndex !== undefined ? { pageIndex } : {}),
+      screen,
+      ...(bookId ? { bookId } : {}),
+      ...(bookTitle ? { bookTitle } : {}),
       language: req.language === 'ar' ? 'ar' : 'en',
       appVersion: app.getVersion(),
       os: process.platform,

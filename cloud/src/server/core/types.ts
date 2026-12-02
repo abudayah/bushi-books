@@ -2,10 +2,10 @@ export type InstallationMode = 'teacher' | 'family';
 export type SkillScope = 'outline' | 'story' | 'cover';
 export type AgeBand = 'toddler' | 'early' | 'middle' | 'older';
 export type BookLanguage = 'ar' | 'en';
-export type AiProvider = 'alibaba' | 'gemini';
+export type AiProvider = 'alibaba' | 'gemini' | 'bedrock' | 'bfl' | 'recraft' | 'inworld';
 
 /** Configurable route slots; several tasks can share one slot (explain→skillCompile, safety→outline). */
-export type RouteSlot = 'outline' | 'story' | 'cover' | 'pageImage' | 'tts' | 'stt' | 'skillCompile';
+export type RouteSlot = 'outline' | 'story' | 'cover' | 'pageImage' | 'pageSpotImage' | 'tts' | 'stt' | 'skillCompile';
 
 /** One concrete provider/model pair the router can attempt for a task. */
 export interface RouteCandidate {
@@ -18,6 +18,7 @@ export type AiTaskType =
   | 'story'
   | 'cover'
   | 'page_image'
+  | 'spot_image'
   | 'tts'
   | 'stt'
   | 'skill_compile'
@@ -115,6 +116,10 @@ export interface VerifiedReferenceEntry {
 export interface ModelRoutingConfig {
   alibabaBaseUrl: string;
   geminiBaseUrl: string;
+  bedrockRegion?: string;
+  bflBaseUrl?: string;
+  recraftBaseUrl?: string;
+  inworldBaseUrl?: string;
   outlineProvider: AiProvider;
   storyProvider: AiProvider;
   outlineModel: string;
@@ -123,6 +128,8 @@ export interface ModelRoutingConfig {
   coverModel: string;
   pageImageProvider: AiProvider;
   pageImageModel: string;
+  pageSpotImageProvider: AiProvider;
+  pageSpotImageModel: string;
   ttsProvider: AiProvider;
   ttsModel: string;
   sttProvider: AiProvider;

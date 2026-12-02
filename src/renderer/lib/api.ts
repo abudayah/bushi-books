@@ -7,9 +7,13 @@ export type RendererApi = BushiApi & {
 
 export const api: RendererApi = window.bushi;
 
-export function imageUrl(bookId: string, image: BookImage | null | undefined): string | null {
+export function imageUrl(
+  bookId: string,
+  image: BookImage | null | undefined,
+  version?: string | number | null,
+): string | null {
   if (!image?.file) return null;
-  return assetUrl(bookId, image.file);
+  return assetUrl(bookId, image.file, version);
 }
 
 export function summaryCoverUrl(summary: BookSummary): string | null {

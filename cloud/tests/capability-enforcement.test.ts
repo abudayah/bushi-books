@@ -69,7 +69,7 @@ function generate(handler: ReturnType<typeof createHandler>, token: string, body
 describe('server-side capability enforcement', () => {
   it('rejects every AI task without a valid installation credential', async () => {
     const { handler, calls } = setup();
-    for (const task of ['outline', 'story', 'cover', 'page_image', 'tts', 'stt', 'explain', 'safety']) {
+    for (const task of ['outline', 'story', 'cover', 'page_image', 'spot_image', 'tts', 'stt', 'explain', 'safety']) {
       const res = await handler(makeEvent({ method: 'POST', path: '/generate', body: { task, bookId: 'b1', audioData: AUDIO } }));
       expect(res.statusCode).toBe(401);
     }
@@ -91,7 +91,7 @@ describe('server-side capability enforcement', () => {
     const { code } = await issueCode(handler);
     const device = await activate(handler, code, 'Device A');
     await handler(makeEvent({ method: 'PUT', path: `/admin/installations/${device.installationId}`, admin: true, body: { revoked: true } }));
-    for (const task of ['outline', 'story', 'cover', 'page_image', 'tts', 'stt', 'explain', 'safety']) {
+    for (const task of ['outline', 'story', 'cover', 'page_image', 'spot_image', 'tts', 'stt', 'explain', 'safety']) {
       const res = await generate(handler, device.token, { task, bookId: 'b1', audioData: AUDIO });
       expect(res.statusCode).toBe(403);
     }
@@ -123,6 +123,7 @@ describe('server-side capability enforcement', () => {
     const { code, activationGroupId } = await issueCode(handler);
     const device = await activate(handler, code, 'Device A');
     expect((await generate(handler, device.token, { task: 'page_image', bookId: 'b1', prompt: 'a fox' })).statusCode).toBe(200);
+    expect((await generate(handler, device.token, { task: 'spot_image', bookId: 'b1', prompt: 'a lantern spot' })).statusCode).toBe(200);
 
     await handler(makeEvent({
       method: 'PUT',
@@ -132,7 +133,19 @@ describe('server-side capability enforcement', () => {
     }));
     const denied = await generate(handler, device.token, { task: 'page_image', bookId: 'b1', prompt: 'a fox', regenerate: true });
     expect(denied.statusCode).toBe(403);
+    const spotDenied = await generate(handler, device.token, { task: 'spot_image', bookId: 'b1', prompt: 'a lantern spot', regenerate: true });
+    expect(spotDenied.statusCode).toBe(403);
     expect((await generate(handler, device.token, { task: 'page_image', bookId: 'b2', prompt: 'a fox' })).statusCode).toBe(200);
+    expect((await generate(handler, device.token, { task: 'spot_image', bookId: 'b2', prompt: 'a lantern spot' })).statusCode).toBe(200);
+
+    await handler(makeEvent({
+      method: 'PUT',
+      path: `/admin/groups/${activationGroupId}`,
+      admin: true,
+      body: { capabilities: { canGenerateImages: false, canRegenerateImages: true } },
+    }));
+    expect((await generate(handler, device.token, { task: 'spot_image', bookId: 'b3', prompt: 'a lantern spot' })).statusCode).toBe(403);
+    expect((await generate(handler, device.token, { task: 'spot_image', bookId: 'b3', prompt: 'a lantern spot', regenerate: true })).statusCode).toBe(200);
   });
 
   it('rejects a model outside the server allowlist', async () => {
@@ -192,7 +205,12 @@ describe('backend-routed safety review', () => {
 
 describe('proxied voice transcription', () => {
   it('executes STT server-side with the recording and returns only the transcript', async () => {
-    const { handler, calls } = setup();
+    const { store, handler, calls } = setup();
+    const config = await store.getServerConfig();
+    await store.saveServerConfig({
+      ...config,
+      routing: { ...config.routing, sttProvider: 'alibaba', sttModel: 'qwen-audio-3.0-asr-flash' },
+    });
     const { code } = await issueCode(handler);
     const device = await activate(handler, code, 'Device A');
     const res = await generate(handler, device.token, { task: 'stt', audioData: AUDIO, language: 'ar' });
@@ -221,7 +239,11 @@ describe('proxied voice transcription', () => {
   it('rejects a malformed or oversized recording before calling the provider', async () => {
     const { defaultServerConfig } = await import('../src/server/core/defaults');
     const { AlibabaProviderClient } = await import('../src/server/core/provider');
-    const routing = defaultServerConfig().routing;
+    const routing = {
+      ...defaultServerConfig().routing,
+      sttProvider: 'alibaba' as const,
+      sttModel: 'qwen-audio-3.0-asr-flash',
+    };
     const provider = new AlibabaProviderClient('sk-server-only');
     const originalFetch = globalThis.fetch;
     let fetched = false;

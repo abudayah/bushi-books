@@ -45,7 +45,7 @@ function Illustration({
   pendingLabel: string;
   className?: string;
 }) {
-  const src = imageUrl(book.id, page.image);
+  const src = imageUrl(book.id, page.image, book.updatedAt);
   const altText = page.image.prompt?.trim() || page.title || `Illustration for page ${page.index}`;
   const aspect = page.image.aspect?.replace(':', ' / ');
   return (
@@ -130,7 +130,7 @@ export function BookSheet({ book, sheet, fontScale }: Props) {
   if (!sheet) return <div className={`h-full w-full ${paperClass}`} />;
 
   if (sheet.kind === 'cover') {
-    const src = imageUrl(book.id, book.cover);
+    const src = imageUrl(book.id, book.cover, book.updatedAt);
     const coverAlt = book.cover.prompt?.trim() || book.title;
     return (
       <div className={`cover-sheet flex h-full w-full items-center justify-center p-3 ${paperClass}`}>
@@ -197,7 +197,7 @@ export function BookSheet({ book, sheet, fontScale }: Props) {
 
   const page = sheet.page;
   const layout = defaultPageLayout(book, page);
-  const src = imageUrl(book.id, page.image);
+  const src = imageUrl(book.id, page.image, book.updatedAt);
   const resolvedBookLayout = resolvePageLayout(book.pageLayout, book.format, book.age, book.genre);
   const resolvedFreq = resolveIllustrationFrequency(book.illustrationFrequency, resolvedBookLayout);
   const awaitingArt =

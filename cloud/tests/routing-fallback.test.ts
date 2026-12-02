@@ -303,3 +303,247 @@ describe('normalizeServerConfig fallback pruning', () => {
     }
   });
 });
+
+describe('A8 multi-provider routing, legacy pageSpotImage fallback & credentials', () => {
+  it('inherits pageImage routing for pageSpotImage on legacy configs without overwriting custom pageImage', () => {
+    const base = defaultServerConfig();
+    const legacyRouting = { ...base.routing } as Record<string, unknown>;
+    delete legacyRouting.pageSpotImageProvider;
+    delete legacyRouting.pageSpotImageModel;
+    legacyRouting.pageImageProvider = 'alibaba';
+    legacyRouting.pageImageModel = 'wan2.7-image';
+
+    const normalized = normalizeServerConfig({
+      ...base,
+      routing: legacyRouting as unknown as ModelRoutingConfig,
+    });
+    expect(normalized.routing.pageSpotImageProvider).toBe('alibaba');
+    expect(normalized.routing.pageSpotImageModel).toBe('wan2.7-image');
+
+    const explicit = normalizeServerConfig({
+      ...base,
+      routing: {
+        ...base.routing,
+        pageImageProvider: 'alibaba',
+        pageImageModel: 'wan2.7-image',
+        pageSpotImageProvider: 'recraft',
+        pageSpotImageModel: 'recraftv4_1_flash',
+      },
+    });
+    expect(explicit.routing.pageSpotImageProvider).toBe('recraft');
+    expect(explicit.routing.pageSpotImageModel).toBe('recraftv4_1_flash');
+  });
+
+  it('retains valid fallbacks across all 6 providers and 8 slots while pruning incompatible entries', () => {
+    const base = defaultServerConfig();
+    const messy: ServerConfig = {
+      ...base,
+      routing: {
+        ...base.routing,
+        fallbacks: {
+          story: [
+            { provider: 'bedrock', model: 'global.anthropic.claude-sonnet-4-5-20250929-v1:0' },
+            { provider: 'bfl', model: 'flux-2-pro' },
+          ],
+          pageSpotImage: [
+            { provider: 'recraft', model: 'recraftv4_1_flash' },
+            { provider: 'bfl', model: 'flux-2-klein-4b' },
+            { provider: 'inworld', model: 'inworld-tts-2-flash' },
+          ],
+          tts: [
+            { provider: 'inworld', model: 'inworld-tts-2-flash' },
+            { provider: 'bedrock', model: 'global.amazon.ergo-1.0' },
+          ],
+        },
+      },
+    };
+
+    const normalized = normalizeServerConfig(messy);
+    expect(normalized.routing.fallbacks?.story).toEqual([
+      { provider: 'bedrock', model: 'global.anthropic.claude-sonnet-4-5-20250929-v1:0' },
+    ]);
+    expect(normalized.routing.fallbacks?.pageSpotImage).toEqual([
+      { provider: 'recraft', model: 'recraftv4_1_flash' },
+      { provider: 'bfl', model: 'flux-2-klein-4b' },
+    ]);
+    expect(normalized.routing.fallbacks?.tts).toEqual([
+      { provider: 'inworld', model: 'inworld-tts-2-flash' },
+    ]);
+  });
+
+  it('executes spot_image primary route and fails over cross-provider when primary has a retryable error', async () => {
+    const base = defaultServerConfig();
+    const store = new InMemoryBushiStore({
+      ...base,
+      routing: {
+        ...base.routing,
+        pageSpotImageProvider: 'recraft',
+        pageSpotImageModel: 'recraftv4_1_flash',
+        fallbacks: {
+          pageSpotImage: [{ provider: 'bfl', model: 'flux-2-klein-4b' }],
+        },
+      },
+    });
+    const { provider, calls } = scriptedProvider((_req, candidate) => {
+      if (candidate?.provider === 'recraft') {
+        return new ProviderError('Recraft rate limited', 429, true);
+      }
+      return {
+        model: candidate?.model ?? 'unknown',
+        imageBase64: 'data:image/jpeg;base64,AAAA',
+        mimeType: 'image/jpeg',
+        inputTokens: 0,
+        outputTokens: 0,
+        cachedTokens: 0,
+      };
+    });
+    const handler = createHandler({ store, provider, now: () => NOW });
+    const token = await openDevice(handler);
+
+    const res = await generate(handler, token, {
+      task: 'spot_image',
+      bookId: 'book-spot-1',
+      prompt: 'A tiny brass compass',
+      inputImage: 'data:image/png;base64,BBBB',
+    });
+    expect(res.statusCode).toBe(200);
+    const body = parse<{ model: string; imageBase64: string }>(res);
+    expect(body.model).toBe('flux-2-klein-4b');
+    expect(body.imageBase64).toBe('data:image/jpeg;base64,AAAA');
+    expect(calls).toEqual([
+      { task: 'spot_image', provider: 'recraft', model: 'recraftv4_1_flash' },
+      { task: 'spot_image', provider: 'bfl', model: 'flux-2-klein-4b' },
+    ]);
+  });
+
+  it('validates 6-provider routing, pageSpotImage, and optional endpoints/region on PUT /admin/config', async () => {
+    const store = new InMemoryBushiStore();
+    const { provider } = scriptedProvider((_req, candidate) => ok(candidate));
+    const handler = createHandler({ store, provider, now: () => NOW });
+    const base = defaultServerConfig().routing;
+
+    const validRes = await handler(
+      makeEvent({
+        method: 'PUT',
+        path: '/admin/config',
+        admin: true,
+        body: {
+          routing: {
+            ...base,
+            bedrockRegion: 'us-east-1',
+            bflBaseUrl: 'https://api.us1.bfl.ai/v1',
+            recraftBaseUrl: 'https://external.api.recraft.ai/v1',
+            inworldBaseUrl: 'https://api.inworld.ai',
+            storyProvider: 'bedrock',
+            storyModel: 'global.anthropic.claude-sonnet-4-5-20250929-v1:0',
+            pageSpotImageProvider: 'recraft',
+            pageSpotImageModel: 'recraftv4_1_flash',
+            ttsProvider: 'inworld',
+            ttsModel: 'inworld-tts-2-flash',
+            fallbacks: {
+              pageSpotImage: [{ provider: 'bfl', model: 'flux-2-klein-9b' }],
+            },
+          },
+        },
+      }),
+    );
+    expect(validRes.statusCode).toBe(200);
+
+    const badRegion = await handler(
+      makeEvent({
+        method: 'PUT',
+        path: '/admin/config',
+        admin: true,
+        body: { routing: { ...base, bedrockRegion: 'invalid_region' } },
+      }),
+    );
+    expect(badRegion.statusCode).toBe(400);
+
+    const badUrl = await handler(
+      makeEvent({
+        method: 'PUT',
+        path: '/admin/config',
+        admin: true,
+        body: { routing: { ...base, bflBaseUrl: 'http://api.eu.bfl.ai/v1' } },
+      }),
+    );
+    expect(badUrl.statusCode).toBe(400);
+
+    const incompatibleSpot = await handler(
+      makeEvent({
+        method: 'PUT',
+        path: '/admin/config',
+        admin: true,
+        body: {
+          routing: {
+            ...base,
+            pageSpotImageProvider: 'inworld',
+            pageSpotImageModel: 'inworld-tts-2-flash',
+          },
+        },
+      }),
+    );
+    expect(incompatibleSpot.statusCode).toBe(400);
+  });
+
+  it('reports missing credentials cleanly on POST /admin/routing/test for new providers and exposes providerCredentials on GET /admin/config', async () => {
+    const { handler } = setup({ behavior: (_req, candidate) => ok(candidate) });
+    const envKeys = [
+      'ALIBABA_API_KEY',
+      'GEMINI_API_KEY',
+      'BEDROCK_API_KEY',
+      'AWS_BEARER_TOKEN_BEDROCK',
+      'AWS_ACCESS_KEY_ID',
+      'AWS_SECRET_ACCESS_KEY',
+      'BFL_API_KEY',
+      'RECRAFT_API_KEY',
+      'INWORLD_API_KEY',
+    ] as const;
+    const savedEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+    for (const k of envKeys) delete process.env[k];
+    process.env.GEMINI_API_KEY = 'AIzaSyFakeTestKeyForStatusCheck123456';
+    process.env.BFL_API_KEY = 'bfl-test-secret';
+
+    try {
+      const cfgRes = await handler(makeEvent({ method: 'GET', path: '/admin/config', admin: true }));
+      expect(cfgRes.statusCode).toBe(200);
+      const cfgBody = parse<{
+        config: ServerConfig;
+        providerCredentials: Record<string, boolean>;
+      }>(cfgRes);
+      expect(cfgBody.providerCredentials).toEqual({
+        alibaba: false,
+        gemini: true,
+        bedrock: false,
+        bfl: true,
+        recraft: false,
+        inworld: false,
+      });
+      expect(JSON.stringify(cfgBody)).not.toContain('AIzaSyFakeTestKeyForStatusCheck123456');
+      expect(JSON.stringify(cfgBody)).not.toContain('bfl-test-secret');
+
+      delete process.env.BFL_API_KEY;
+      for (const provider of ['bedrock', 'bfl', 'recraft', 'inworld'] as const) {
+        const res = await handler(
+          makeEvent({
+            method: 'POST',
+            path: '/admin/routing/test',
+            admin: true,
+            body: { provider },
+          }),
+        );
+        expect(res.statusCode).toBe(200);
+        expect(parse<{ ok: boolean; provider: string; status: number }>(res)).toMatchObject({
+          ok: false,
+          provider,
+          status: 0,
+        });
+      }
+    } finally {
+      for (const k of envKeys) {
+        if (savedEnv[k] === undefined) delete process.env[k];
+        else process.env[k] = savedEnv[k];
+      }
+    }
+  });
+});
