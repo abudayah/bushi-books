@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -8,9 +8,11 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_TTS_SPEED, DEFAULT_TTS_VOICE } from '../../shared/catalog';
+import { extractSheetTargets } from '../../shared/readerFeedback';
 import { formatSheetLocation, keyTurnDelta, navDelta, readerNav, type SheetRef } from '../../shared/readerNav';
 import type { Book } from '../../shared/types';
 import { BookSheet, type Sheet } from '../components/BookSheet';
+import { PageFeedbackMenu } from '../components/PageFeedbackMenu';
 import { ReadAloudControls } from '../components/ReadAloudControls';
 import { useI18n } from '../i18n';
 import { api, errorMessage, formatNumber } from '../lib/api';
@@ -23,6 +25,7 @@ interface Props {
   startIndex: number;
   fontScale: number;
   onFontScale: (scale: number) => void;
+  onBookUpdated?: (book: Book) => void;
   onReadAloudUsed?: () => void;
   onClose: () => void;
 }
@@ -33,10 +36,11 @@ export function FullScreenReader({
   startIndex,
   fontScale,
   onFontScale,
+  onBookUpdated,
   onReadAloudUsed,
   onClose,
 }: Props) {
-  const { config, accessState, capabilities, requestAi, reportAiError } = useApp();
+  const { config, accessState, capabilities, aiPrompt, requestAi, reportAiError } = useApp();
   const { t, lang } = useI18n();
   const [index, setIndex] = useState(startIndex);
   const [bookmarked, setBookmarked] = useState(false);
@@ -132,6 +136,9 @@ export function FullScreenReader({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (aiPrompt) return;
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       const delta = keyTurnDelta(event.key, rtl);
       if (event.key === 'Escape') handleClose();
       else if (delta !== null) step(delta);
@@ -140,9 +147,13 @@ export function FullScreenReader({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [step, rtl, handleClose, onFontScale, fontScale]);
+  }, [aiPrompt, step, rtl, handleClose, onFontScale, fontScale]);
 
   const sheet = sheets[index] ?? null;
+  const pageFeedbackTargets = useMemo(
+    () => extractSheetTargets(sheet, Boolean(book.cover.file)),
+    [sheet, book.cover.file],
+  );
   const nav = readerNav(index, sheets.length, rtl);
   const sheetRef: SheetRef | null = sheet
     ? sheet.kind === 'page'
@@ -161,7 +172,7 @@ export function FullScreenReader({
   const arrow = 'text-ink hover:bg-subtle';
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex flex-col bg-cream">
+    <div className="fixed inset-0 z-[45] flex flex-col bg-cream">
       {/* Physical left padding keeps macOS traffic lights clear of the book title in LTR and RTL. */}
       <div
         className={`flex flex-wrap items-center gap-2 px-5 py-3 ${api.platform === 'darwin' ? 'pl-24' : ''} text-ink`}
@@ -211,6 +222,12 @@ export function FullScreenReader({
           hint={readAloudHint}
           language={book.language}
           onToggle={toggleReadAloud}
+          chromeClass={chrome}
+        />
+        <PageFeedbackMenu
+          book={book}
+          targets={pageFeedbackTargets}
+          onBookUpdated={(updated) => onBookUpdated?.(updated)}
           chromeClass={chrome}
         />
         <button

@@ -12,8 +12,10 @@ import {
 import { estimateCallCostUsd, summarizeAnalytics } from './core/cost';
 import { isModelCompatibleForSlot } from './core/modelRegistry';
 import {
+  ALL_AI_PROVIDERS,
   candidateChainForTask,
   executeWithFallback,
+  getProviderCredentialStatus,
   RouteAttemptsError,
   testProviderConnection,
 } from './core/provider';
@@ -102,7 +104,7 @@ const MAX_REDEMPTIONS_PER_WINDOW = 30;
 const MAX_DISPLAY_NAME_LENGTH = 60;
 const MAX_EMAIL_LENGTH = 254;
 const BOOK_TASKS: AiTaskType[] = ['outline', 'story', 'safety'];
-const GENERATE_TASKS: AiTaskType[] = ['outline', 'story', 'cover', 'page_image', 'tts', 'stt', 'explain', 'safety'];
+const GENERATE_TASKS: AiTaskType[] = ['outline', 'story', 'cover', 'page_image', 'spot_image', 'tts', 'stt', 'explain', 'safety'];
 const SKILL_EVENT_RE = /^(?:custom_)?skill\.(create|update|delete|select|compile)$/;
 
 /** Every provider task maps to an explicit entitlement; nothing is implicitly allowed. */
@@ -111,6 +113,7 @@ const TASK_CAPABILITY: Record<AiTaskType, keyof AiCapabilities> = {
   story: 'canGenerateStories',
   cover: 'canGenerateImages',
   page_image: 'canGenerateImages',
+  spot_image: 'canGenerateImages',
   tts: 'canUseReadAloud',
   stt: 'canTranscribeVoice',
   skill_compile: 'canGenerateStories',
@@ -427,7 +430,7 @@ async function handleGenerate(
   if (!body) return error(400, 'invalid_body', 'Request body must be a JSON object.');
   const task = body.task;
   if (!GENERATE_TASKS.includes(task as AiTaskType)) {
-    return error(400, 'invalid_task', 'task must be one of outline, story, cover, page_image, tts, stt, explain, safety.');
+    return error(400, 'invalid_task', 'task must be one of outline, story, cover, page_image, spot_image, tts, stt, explain, safety.');
   }
   const aiTask = task as AiTaskType;
   const isBookTask = BOOK_TASKS.includes(aiTask);
@@ -441,7 +444,9 @@ async function handleGenerate(
 
   const config = await store.getServerConfig();
   const capabilities = capabilitiesFor(config, group, installation);
-  const isImageRegeneration = body.regenerate === true && (aiTask === 'cover' || aiTask === 'page_image');
+  const isImageRegeneration =
+    body.regenerate === true &&
+    (aiTask === 'cover' || aiTask === 'page_image' || aiTask === 'spot_image');
   const requiredCapability = isImageRegeneration ? 'canRegenerateImages' : TASK_CAPABILITY[aiTask];
   if (!capabilities[requiredCapability]) {
     return error(403, 'capability_disabled', 'This AI capability is not enabled for this activation.');
@@ -470,6 +475,7 @@ async function handleGenerate(
     prompt: body.prompt as string | undefined,
     negativePrompt: body.negativePrompt as string | undefined,
     size: body.size as string | undefined,
+    ...(isNonEmptyString(body.inputImage) ? { inputImage: body.inputImage.trim() } : {}),
     text: body.text as string | undefined,
     voice: body.voice as string | undefined,
     audioData: body.audioData as string | undefined,
@@ -483,7 +489,8 @@ async function handleGenerate(
     const durationMs = Date.now() - startedAt;
     const providerUsed =
       result.routeAttempts?.[result.routeAttempts.length - 1]?.provider ?? candidates[0].provider;
-    const imageCount = aiTask === 'cover' || aiTask === 'page_image' ? 1 : 0;
+    const imageCount =
+      aiTask === 'cover' || aiTask === 'page_image' || aiTask === 'spot_image' ? 1 : 0;
     const charCount = aiTask === 'tts' && typeof request.text === 'string' ? request.text.length : 0;
     const estimatedCostUsd = estimateCallCostUsd(
       {
@@ -1174,32 +1181,63 @@ async function handleAdminUpdateInstallation(event: ApiEvent, store: BushiStore,
 
 function validateRouting(value: unknown): string | null {
   if (!isRecord(value)) return 'routing must be an object.';
-  const modelFields = ['outlineModel', 'storyModel', 'coverModel', 'pageImageModel', 'ttsModel', 'sttModel', 'skillCompileModel'];
-  const providerFields = ['outlineProvider', 'storyProvider', 'coverProvider', 'pageImageProvider', 'ttsProvider', 'sttProvider', 'skillCompileProvider'];
+  const modelFields = [
+    'outlineModel',
+    'storyModel',
+    'coverModel',
+    'pageImageModel',
+    'pageSpotImageModel',
+    'ttsModel',
+    'sttModel',
+    'skillCompileModel',
+  ];
+  const providerFields = [
+    'outlineProvider',
+    'storyProvider',
+    'coverProvider',
+    'pageImageProvider',
+    'pageSpotImageProvider',
+    'ttsProvider',
+    'sttProvider',
+    'skillCompileProvider',
+  ];
   for (const field of ['alibabaBaseUrl', 'geminiBaseUrl', ...modelFields]) {
     if (!isNonEmptyString(value[field])) return `routing.${field} must be a non-empty string.`;
   }
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL((value.alibabaBaseUrl as string).trim());
-  } catch {
-    return 'routing.alibabaBaseUrl must be a valid https:// URL.';
+  for (const urlField of ['alibabaBaseUrl', 'geminiBaseUrl'] as const) {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL((value[urlField] as string).trim());
+    } catch {
+      return `routing.${urlField} must be a valid https:// URL.`;
+    }
+    if (parsedUrl.protocol !== 'https:') {
+      return `routing.${urlField} must use the https:// protocol.`;
+    }
   }
-  if (parsedUrl.protocol !== 'https:') {
-    return 'routing.alibabaBaseUrl must use the https:// protocol.';
+  for (const optUrlField of ['bflBaseUrl', 'recraftBaseUrl', 'inworldBaseUrl'] as const) {
+    if (value[optUrlField] === undefined) continue;
+    if (!isNonEmptyString(value[optUrlField])) {
+      return `routing.${optUrlField} must be a valid https:// URL.`;
+    }
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL((value[optUrlField] as string).trim());
+    } catch {
+      return `routing.${optUrlField} must be a valid https:// URL.`;
+    }
+    if (parsedUrl.protocol !== 'https:') {
+      return `routing.${optUrlField} must use the https:// protocol.`;
+    }
   }
-  let geminiUrl: URL;
-  try {
-    geminiUrl = new URL((value.geminiBaseUrl as string).trim());
-  } catch {
-    return 'routing.geminiBaseUrl must be a valid https:// URL.';
-  }
-  if (geminiUrl.protocol !== 'https:') {
-    return 'routing.geminiBaseUrl must use the https:// protocol.';
+  if (value.bedrockRegion !== undefined) {
+    if (!isNonEmptyString(value.bedrockRegion) || !/^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(value.bedrockRegion.trim())) {
+      return 'routing.bedrockRegion must be a valid AWS region (e.g. eu-central-1).';
+    }
   }
   for (const field of providerFields) {
-    if (value[field] !== 'alibaba' && value[field] !== 'gemini') {
-      return `routing.${field} must be alibaba or gemini.`;
+    if (!ALL_AI_PROVIDERS.includes(value[field] as AiProvider)) {
+      return `routing.${field} must be one of ${ALL_AI_PROVIDERS.join(', ')}.`;
     }
   }
   if (!Array.isArray(value.allowedModels) || value.allowedModels.length === 0 || !value.allowedModels.every(isNonEmptyString)) {
@@ -1217,6 +1255,7 @@ function validateRouting(value: unknown): string | null {
     ['story', 'storyProvider', 'storyModel'],
     ['cover', 'coverProvider', 'coverModel'],
     ['pageImage', 'pageImageProvider', 'pageImageModel'],
+    ['pageSpotImage', 'pageSpotImageProvider', 'pageSpotImageModel'],
     ['tts', 'ttsProvider', 'ttsModel'],
     ['stt', 'sttProvider', 'sttModel'],
     ['skillCompile', 'skillCompileProvider', 'skillCompileModel'],
@@ -1236,7 +1275,7 @@ function validateRouting(value: unknown): string | null {
   }
   if (value.fallbacks !== undefined) {
     if (!isRecord(value.fallbacks)) return 'routing.fallbacks must be an object.';
-    const slots = ['outline', 'story', 'cover', 'pageImage', 'tts', 'stt', 'skillCompile'];
+    const slots = ['outline', 'story', 'cover', 'pageImage', 'pageSpotImage', 'tts', 'stt', 'skillCompile'];
     for (const [slot, list] of Object.entries(value.fallbacks)) {
       if (!slots.includes(slot)) return `Unknown routing.fallbacks slot: ${slot}.`;
       if (!Array.isArray(list)) return `routing.fallbacks.${slot} must be an array.`;
@@ -1245,8 +1284,8 @@ function validateRouting(value: unknown): string | null {
       }
       for (const candidate of list) {
         if (!isRecord(candidate)) return `Each routing.fallbacks.${slot} entry must be an object.`;
-        if (candidate.provider !== 'alibaba' && candidate.provider !== 'gemini') {
-          return `routing.fallbacks.${slot}.provider must be alibaba or gemini.`;
+        if (!ALL_AI_PROVIDERS.includes(candidate.provider as AiProvider)) {
+          return `routing.fallbacks.${slot}.provider must be one of ${ALL_AI_PROVIDERS.join(', ')}.`;
         }
         if (!isNonEmptyString(candidate.model)) return `routing.fallbacks.${slot}.model must be a non-empty string.`;
         if (!allowed.has(candidate.model)) {
@@ -1379,21 +1418,29 @@ async function handleAdminConfigPut(event: ApiEvent, store: BushiStore): Promise
   }
   next.version = current.version + 1;
   const saved = await store.saveServerConfig(next);
-  return json(200, { config: saved });
+  return json(200, { config: saved, providerCredentials: getProviderCredentialStatus() });
 }
 
 async function handleAdminRoutingTest(event: ApiEvent, store: BushiStore): Promise<ApiResult> {
   const body = parseBody(event);
   if (!body) return error(400, 'invalid_json', 'Request body must be valid JSON.');
-  const provider = body.provider;
-  if (provider !== 'alibaba' && provider !== 'gemini') {
-    return error(400, 'validation_error', 'provider must be alibaba or gemini.');
+  const rawProvider = body.provider;
+  if (!ALL_AI_PROVIDERS.includes(rawProvider as AiProvider)) {
+    return error(400, 'validation_error', `provider must be one of ${ALL_AI_PROVIDERS.join(', ')}.`);
   }
+  const provider = rawProvider as AiProvider;
   const model = body.model !== undefined ? (isNonEmptyString(body.model) ? body.model.trim() : null) : undefined;
   if (model === null) return error(400, 'validation_error', 'model must be a non-empty string when provided.');
 
   const config = await store.getServerConfig();
-  let baseUrl = provider === 'gemini' ? config.routing.geminiBaseUrl : config.routing.alibabaBaseUrl;
+  const defaultBaseUrls: Record<Exclude<AiProvider, 'bedrock'>, string> = {
+    gemini: config.routing.geminiBaseUrl,
+    alibaba: config.routing.alibabaBaseUrl,
+    bfl: config.routing.bflBaseUrl || 'https://api.eu.bfl.ai/v1',
+    recraft: config.routing.recraftBaseUrl || 'https://external.api.recraft.ai/v1',
+    inworld: config.routing.inworldBaseUrl || 'https://api.inworld.ai',
+  };
+  let baseUrl = provider === 'bedrock' ? '' : defaultBaseUrls[provider];
   if (body.baseUrl !== undefined) {
     if (!isNonEmptyString(body.baseUrl)) return error(400, 'validation_error', 'baseUrl must be a non-empty https:// URL.');
     try {
@@ -1405,10 +1452,37 @@ async function handleAdminRoutingTest(event: ApiEvent, store: BushiStore): Promi
     }
   }
 
+  let region = config.routing.bedrockRegion || process.env.BEDROCK_REGION || process.env.AWS_REGION || 'eu-central-1';
+  if (body.region !== undefined) {
+    if (!isNonEmptyString(body.region) || !/^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(body.region.trim())) {
+      return error(400, 'validation_error', 'region must be a valid AWS region (e.g. eu-central-1).');
+    }
+    region = body.region.trim();
+  }
+
+  const apiKeySources: Record<Exclude<AiProvider, 'bedrock'>, () => string> = {
+    gemini: () => process.env.GEMINI_API_KEY ?? '',
+    alibaba: () => process.env.ALIBABA_API_KEY ?? '',
+    bfl: () => process.env.BFL_API_KEY ?? '',
+    recraft: () => process.env.RECRAFT_API_KEY ?? '',
+    inworld: () => process.env.INWORLD_API_KEY ?? '',
+  };
+
   const result = await testProviderConnection({
     provider,
     baseUrl,
-    apiKeySource: () => (provider === 'gemini' ? (process.env.GEMINI_API_KEY ?? '') : (process.env.ALIBABA_API_KEY ?? '')),
+    ...(provider === 'bedrock'
+      ? {
+          region,
+          bedrockCredentials: {
+            bearerToken: () => process.env.BEDROCK_API_KEY ?? process.env.AWS_BEARER_TOKEN_BEDROCK ?? '',
+            accessKeyId: () => process.env.AWS_ACCESS_KEY_ID ?? '',
+            secretAccessKey: () => process.env.AWS_SECRET_ACCESS_KEY ?? '',
+            sessionToken: () => process.env.AWS_SESSION_TOKEN ?? '',
+            region: () => process.env.BEDROCK_REGION ?? process.env.AWS_REGION ?? '',
+          },
+        }
+      : { apiKeySource: apiKeySources[provider] }),
     ...(model ? { model } : {}),
   });
   return json(200, result);
@@ -1476,7 +1550,7 @@ async function dispatchAdmin(event: ApiEvent, method: string, path: string, stor
   if (section === 'config' && segments.length === 2) {
     if (method === 'GET') {
       const config = await store.getServerConfig();
-      return json(200, { config }, { etag: configEtag(config, config.capabilities) });
+      return json(200, { config, providerCredentials: getProviderCredentialStatus() }, { etag: configEtag(config, config.capabilities) });
     }
     if (method === 'PUT') return handleAdminConfigPut(event, store);
     return error(405, 'method_not_allowed', 'Use GET or PUT /admin/config.');

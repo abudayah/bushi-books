@@ -492,6 +492,36 @@ export interface CloudEventPayload {
   payload?: Record<string, unknown>;
 }
 
+export const FEEDBACK_TYPES = ['suggestion', 'issue', 'rating'] as const;
+export type FeedbackType = (typeof FEEDBACK_TYPES)[number];
+
+export const FEEDBACK_RATINGS = ['loved', 'okay', 'disliked'] as const;
+export type FeedbackRating = (typeof FEEDBACK_RATINGS)[number];
+
+export const FEEDBACK_TAGS = [
+  'great_story',
+  'weird_image',
+  'arabic_tashkeel',
+  'voice_issue',
+  'too_long',
+  'too_short',
+  'other',
+] as const;
+export type FeedbackTag = (typeof FEEDBACK_TAGS)[number];
+
+export interface FeedbackSubmitRequest {
+  type: FeedbackType;
+  message?: string;
+  rating?: FeedbackRating;
+  tags?: FeedbackTag[];
+  /** 0 = cover, 1-based page.index = story page. */
+  pageIndex?: number;
+  screen: string;
+  bookId?: string;
+  bookTitle?: string;
+  language: UiLanguage;
+}
+
 export interface Book {
   schemaVersion?: number;
   id: string;

@@ -16,6 +16,7 @@ import type {
   DailyUsage,
   DiagnosticsExportResult,
   DiagnosticsReport,
+  FeedbackSubmitRequest,
   GenerateRequest,
   GenerationProgress,
   Limits,
@@ -166,17 +167,20 @@ export interface IpcMap {
   'cloud:compileSkill': { req: { rawText: string }; res: CloudSkillCompileResult };
   'cloud:enqueueEvent': { req: CloudEventPayload; res: void };
   'feedback:submit': {
-    req: {
-      type: 'suggestion' | 'issue';
-      message: string;
-      screen: string;
-      bookId?: string;
-      bookTitle?: string;
-      language: UiLanguage;
-    };
+    req: FeedbackSubmitRequest;
     res: { queued: boolean; message: string };
   };
 }
+
+export {
+  FEEDBACK_TYPES,
+  FEEDBACK_RATINGS,
+  FEEDBACK_TAGS,
+  type FeedbackType,
+  type FeedbackRating,
+  type FeedbackTag,
+  type FeedbackSubmitRequest,
+} from './types';
 
 export type IpcChannel = keyof IpcMap;
 export type IpcRequest<K extends IpcChannel> = IpcMap[K]['req'];
@@ -199,6 +203,8 @@ export interface BushiApi {
 }
 
 /** Local library asset URL served by the main process from app.getPath('userData'). */
-export function assetUrl(bookId: string, file: string): string {
-  return `${ASSET_SCHEME}://app/library/${encodeURIComponent(bookId)}/${file}`;
+export function assetUrl(bookId: string, file: string, version?: string | number | null): string {
+  const base = `${ASSET_SCHEME}://app/library/${encodeURIComponent(bookId)}/${file}`;
+  if (version === undefined || version === null || version === '') return base;
+  return `${base}?v=${encodeURIComponent(String(version))}`;
 }

@@ -4,8 +4,21 @@ import {
   ArrowRight,
   Bookmark,
   Download,
+  Frown,
+  Heart,
+  Send,
+  Smile,
+  X,
 } from 'lucide-react';
 import { DEFAULT_TTS_SPEED, DEFAULT_TTS_VOICE } from '../../shared/catalog';
+import {
+  extractSpreadTargets,
+  hasRatedBook,
+  markBookRated,
+  RATING_FEEDBACK_TAGS,
+  shouldShowRatingCard,
+  type StorageLike,
+} from '../../shared/readerFeedback';
 import {
   formatSpreadLocation,
   keyTurnDelta,
@@ -14,10 +27,17 @@ import {
   spreadSheetIndices,
   type SheetRef,
 } from '../../shared/readerNav';
-import type { Book, BookLanguage } from '../../shared/types';
+import {
+  FEEDBACK_RATINGS,
+  type Book,
+  type BookLanguage,
+  type FeedbackRating,
+  type FeedbackTag,
+} from '../../shared/types';
 import { BookSheet, buildSheets, type Sheet } from '../components/BookSheet';
+import { PageFeedbackMenu } from '../components/PageFeedbackMenu';
 import { ReadAloudControls } from '../components/ReadAloudControls';
-import { useI18n } from '../i18n';
+import { useI18n, type TranslationKey } from '../i18n';
 import { api, errorMessage, formatNumber } from '../lib/api';
 import { track, telemetryEvents } from '../lib/telemetry';
 import { useReadAloud } from '../lib/useReadAloud';
@@ -33,8 +53,22 @@ type FlipDir = 'next' | 'prev';
 
 const FLIP_MS = 680;
 
+function renderRatingIcon(rating: FeedbackRating) {
+  if (rating === 'loved') return <Heart className="h-3.5 w-3.5" aria-hidden="true" />;
+  if (rating === 'okay') return <Smile className="h-3.5 w-3.5" aria-hidden="true" />;
+  return <Frown className="h-3.5 w-3.5" aria-hidden="true" />;
+}
+
+function safeLocalStorage(): StorageLike | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 export function ReaderScreen({ bookId, onBack }: Props) {
-  const { config, notify, accessState, capabilities, requestAi } = useApp();
+  const { config, notify, accessState, capabilities, aiPrompt, requestAi } = useApp();
   const { t, lang } = useI18n();
   const [book, setBook] = useState<Book | null>(null);
   const [spread, setSpread] = useState(0);
@@ -43,6 +77,11 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   const [fontScale, setFontScale] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [hasRated, setHasRated] = useState(() => hasRatedBook(safeLocalStorage(), bookId));
+  const [ratingChoice, setRatingChoice] = useState<FeedbackRating | null>(null);
+  const [ratingTags, setRatingTags] = useState<FeedbackTag[]>([]);
+  const [ratingNote, setRatingNote] = useState('');
+  const [ratingBusy, setRatingBusy] = useState(false);
 
   const bookmarkKey = `bushi-books:bookmark:${bookId}`;
   const [bookmarkedSpread, setBookmarkedSpread] = useState<number | null>(() => {
@@ -88,6 +127,21 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     }
   }, [bookmarkKey]);
 
+  useEffect(() => {
+    timers.current.forEach((id) => window.clearTimeout(id));
+    timers.current = [];
+    setBook(null);
+    setSpread(0);
+    setFlip(null);
+    setTurned(false);
+    setFullscreen(false);
+    setHasRated(hasRatedBook(safeLocalStorage(), bookId));
+    setRatingChoice(null);
+    setRatingTags([]);
+    setRatingNote('');
+    setRatingBusy(false);
+  }, [bookId]);
+
   const toggleBookmark = useCallback(() => {
     setBookmarkedSpread((current) => {
       if (current === spread) {
@@ -109,6 +163,14 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   const sheets = useMemo<Sheet[]>(() => (book ? buildSheets(book) : []), [book]);
   const totalSpreads = Math.max(1, Math.ceil(sheets.length / 2));
   const rtl = book?.language === 'ar';
+  const spreadSheets = useMemo(
+    () => [sheets[2 * spread] ?? null, sheets[2 * spread + 1] ?? null].filter((s): s is Sheet => s !== null),
+    [sheets, spread],
+  );
+  const pageFeedbackTargets = useMemo(
+    () => extractSpreadTargets(spreadSheets, Boolean(book?.cover.file)),
+    [spreadSheets, book?.cover.file],
+  );
 
   useEffect(() => {
     if (!book) return;
@@ -200,7 +262,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (fullscreen) return;
+      if (fullscreen || aiPrompt) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       const delta = keyTurnDelta(event.key, rtl);
@@ -215,7 +277,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go, rtl, fullscreen, onBack, readAloud]);
+  }, [go, rtl, fullscreen, aiPrompt, onBack, readAloud]);
 
   const exportPdf = async () => {
     setExporting(true);
@@ -278,10 +340,45 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   } as CSSProperties;
 
   const sheetProps = { book, fontScale };
-  const spreadSheets = [sheetAt(2 * spread), sheetAt(2 * spread + 1)].filter((s): s is Sheet => s !== null);
   const spreadPages = spreadSheets
     .filter((sheet): sheet is Extract<Sheet, { kind: 'page' }> => sheet.kind === 'page')
     .map((sheet) => sheet.page);
+  const showRatingCard = shouldShowRatingCard({ book, spread, totalSpreads, hasRated }) && !flip;
+
+  const dismissRatingCard = () => {
+    markBookRated(safeLocalStorage(), book.id);
+    setHasRated(true);
+  };
+
+  const toggleRatingTag = (tag: FeedbackTag) => {
+    setRatingTags((current) =>
+      current.includes(tag) ? current.filter((item) => item !== tag) : [...current, tag],
+    );
+  };
+
+  const submitRating = async () => {
+    if (!ratingChoice || ratingBusy) return;
+    setRatingBusy(true);
+    try {
+      await api.invoke('feedback:submit', {
+        type: 'rating',
+        rating: ratingChoice,
+        tags: ratingTags.length > 0 ? ratingTags : undefined,
+        message: ratingNote.trim(),
+        screen: 'reader',
+        bookId: book.id,
+        bookTitle: book.title,
+        language: lang,
+      });
+      markBookRated(safeLocalStorage(), book.id);
+      setHasRated(true);
+      notify(t('reader.rateThanks'), 'good');
+    } catch (error) {
+      notify(errorMessage(error), 'bad');
+    } finally {
+      setRatingBusy(false);
+    }
+  };
   const toSheetRef = (s: Sheet): SheetRef =>
     s.kind === 'page' ? { kind: 'page', pageIndex: s.page.index } : { kind: s.kind };
   const pageRangeLabel = formatSpreadLocation(spreadSheets.map(toSheetRef), book.pageCount, {
@@ -340,6 +437,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
               }
             }}
           />
+          <PageFeedbackMenu book={book} targets={pageFeedbackTargets} onBookUpdated={setBook} />
           <button
             className={`btn flex items-center gap-1.5 px-3 py-1.5 text-sm ${bookmarkedSpread === spread ? 'btn-gold' : 'btn-ghost'}`}
             onClick={toggleBookmark}
@@ -411,6 +509,97 @@ export function ReaderScreen({ bookId, onBack }: Props) {
         </div>
       </div>
 
+      {showRatingCard ? (
+        <section
+          dir={lang === 'ar' ? 'rtl' : 'ltr'}
+          className="card pop-in mx-auto w-full max-w-2xl shrink-0 px-4 py-3 text-start"
+          aria-label={t('reader.rateTitle')}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-ink">{t('reader.rateTitle')}</h2>
+              <p className="text-xs font-semibold text-ink-muted">{t('reader.rateSubtitle')}</p>
+            </div>
+            <button
+              type="button"
+              onClick={dismissRatingCard}
+              disabled={ratingBusy}
+              className="btn btn-ghost p-1"
+              aria-label={t('reader.rateDismiss')}
+              title={t('reader.rateDismiss')}
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            {FEEDBACK_RATINGS.map((rating) => {
+              const active = ratingChoice === rating;
+              return (
+                <button
+                  key={rating}
+                  type="button"
+                  disabled={ratingBusy}
+                  aria-pressed={active}
+                  onClick={() => setRatingChoice(rating)}
+                  className={`flex items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                    active
+                      ? 'border-purple bg-purple/10 text-ink'
+                      : 'border-ink/25 bg-surface text-ink-muted hover:border-ink'
+                  }`}
+                >
+                  <span aria-hidden="true">{renderRatingIcon(rating)}</span>
+                  <span>{t(`reader.rating.${rating}` as TranslationKey)}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {RATING_FEEDBACK_TAGS.map((tag) => {
+              const active = ratingTags.includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  disabled={ratingBusy}
+                  aria-pressed={active}
+                  onClick={() => toggleRatingTag(tag)}
+                  className={`rounded-full border-2 px-2.5 py-0.5 text-[11px] font-bold transition-colors ${
+                    active
+                      ? 'border-purple bg-purple/10 text-ink'
+                      : 'border-ink/25 bg-surface text-ink-muted hover:border-ink'
+                  }`}
+                >
+                  {t(`feedback.tag.${tag}` as TranslationKey)}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={ratingNote}
+              onChange={(event) => setRatingNote(event.target.value.slice(0, 500))}
+              maxLength={500}
+              disabled={ratingBusy}
+              placeholder={t('reader.rateNotePlaceholder')}
+              className="field min-w-0 flex-1 py-1.5 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => void submitRating()}
+              disabled={!ratingChoice || ratingBusy}
+              className="btn btn-primary flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              {ratingBusy ? t('reader.rateSending') : t('reader.rateSubmit')}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       {/* Physical page-turn bar stays dir="ltr" so the left arrow is always on the physical left */}
       <div className="flex items-center justify-center gap-4" dir="ltr">
         <button
@@ -456,6 +645,7 @@ export function ReaderScreen({ bookId, onBack }: Props) {
           }
           fontScale={fontScale}
           onFontScale={setFontScale}
+          onBookUpdated={setBook}
           onReadAloudUsed={() => {
             usedReadAloudRef.current = true;
           }}

@@ -9,7 +9,14 @@ import {
 } from '../../shared/access';
 import { normalizeCompiledSkill } from '../../shared/customSkills';
 import { isValidEmail, normalizeEmail } from '../../shared/email';
-import type { CloudStatus, CompiledCustomSkill } from '../../shared/types';
+import type {
+  CloudStatus,
+  CompiledCustomSkill,
+  FeedbackRating,
+  FeedbackTag,
+  FeedbackType,
+  UiLanguage,
+} from '../../shared/types';
 import { decryptSecret, encryptSecret, type SecretStorageAdapter } from '../security/secrets';
 import {
   CloudConfigCache,
@@ -63,12 +70,15 @@ export interface CloudGenerateResult {
 }
 
 export interface CloudFeedbackPayload {
-  type: 'suggestion' | 'issue';
+  type: FeedbackType;
   message: string;
+  rating?: FeedbackRating;
+  tags?: FeedbackTag[];
+  pageIndex?: number;
   screen: string;
   bookId?: string;
   bookTitle?: string;
-  language: 'en' | 'ar';
+  language: UiLanguage;
   appVersion?: string;
   os?: string;
   theme?: string;
