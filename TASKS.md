@@ -140,6 +140,17 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
   - Targeted: `npm --prefix cloud test -- tests/admin-schemas.test.ts`
   - Gate: `npm --prefix cloud run build && npm --prefix cloud test`
 
+### [ ] Amplify Gen 3 Environment Setup & Cleanup (`Tier: Quick`)
+- **Before Pushing:**
+  - [x] **Remove legacy Gen 2 `cloud/amplify.yml`:** `cloud/amplify.yml` is still tracked in git (`npx ampx pipeline-deploy` / `baseDirectory: dist`). Amplify Gen 3 ignores it, so remove it (`git rm cloud/amplify.yml`) along with any leftover `cloud/dist/` folder to avoid confusion.
+  - [x] **Commit pending test update:** `cloud/tests/admin-schemas.test.ts` has uncommitted edits in the working tree.
+- **During Amplify Gen 3 Environment Setup (Before Deploying / Live Testing):**
+  - [ ] **Bedrock IAM on Gen 3 Deploy:** In `cloud/src/server/runtime.ts`, `BedrockProviderClient` supports both bearer tokens (`BEDROCK_API_KEY` / `AWS_BEARER_TOKEN_BEDROCK`) and SigV4 IAM credentials. If using IAM (SigV4) in Amplify Gen 3's default `scoped` session policy mode, connect the Bedrock integration before deploying so the runtime gets `bedrock:InvokeModel` permissions:
+    ```bash
+    aws amplifygen3 integration connect bedrock --name bushi_bedrock --app bushi-books-cloud --env preview --env production
+    ```
+  - [ ] **Environment Variables & Secrets:** Set `ADMIN_EMAIL_ALLOWLIST` and provider keys (`ALIBABA_API_KEY`, `GEMINI_API_KEY`, `BFL_API_KEY`, `RECRAFT_API_KEY`, `INWORLD_API_KEY`, etc.) via `aws amplifygen3 var set <KEY> --secret -e <env>` (never in `amplify.jsonc`). Note that when `ADMIN_EMAIL_ALLOWLIST` is empty, any authenticated user in `auth."user"` is accepted as admin.
+
 ---
 
 ## Track 2: Closed-Loop Telemetry, Cost Attribution & Voluntary Feedback
