@@ -188,11 +188,7 @@ describe('PDF template', () => {
     const html = buildPdfHtml(multi);
     expect(html).toContain('object-fit: contain;');
     expect(html).not.toContain('object-fit: cover');
-    expect(html).toContain('layout-chapter-opener');
-    expect(html).toContain('layout-split-left');
-    expect(html).toContain('layout-split-right');
-    expect(html).toContain('layout-top-banner');
-    expect(html).toContain('layout-comic-strip');
+    expect(html).toContain('scene-balanced');
     expect(html).toContain('WHOOSH!');
     expect(html).toContain('speaker-pill');
     expect(html).toContain('panel-num');

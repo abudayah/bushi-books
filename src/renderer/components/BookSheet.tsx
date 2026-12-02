@@ -188,8 +188,9 @@ function SceneBlueprint({ book, page, fontScale, pendingLabel }: { book: Book; p
     );
   }
 
+  const ambientMood = visual.kind === 'ambient' ? visual.mood : 'quiet';
   return (
-    <div className={`${base} scene-ambient scene-ambient-${visual.mood}`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={style}>
+    <div className={`${base} scene-ambient scene-ambient-${ambientMood}`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={style}>
       {themeMotif(theme)}
       <div className="scene-ambient-copy">{title}{text}</div>
     </div>

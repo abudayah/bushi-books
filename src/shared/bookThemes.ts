@@ -133,8 +133,9 @@ export function themeMotifSvg(
       return `<svg viewBox="0 0 120 120" width="${size}" height="${size}" aria-hidden="true" class="book-theme-motif"><path d="M14 30h92M14 60h92M14 90h92" stroke="${stroke}" stroke-width="3"/><circle cx="28" cy="18" r="3" fill="${stroke}"/><circle cx="92" cy="102" r="3" fill="${stroke}"/></svg>`;
     case 'waves':
       return `<svg viewBox="0 0 120 120" width="${size}" height="${size}" aria-hidden="true" class="book-theme-motif"><path d="M8 34c18-18 36 18 52 0s34 18 52 0M8 60c18-18 36 18 52 0s34 18 52 0M8 86c18-18 36 18 52 0s34 18 52 0" fill="none" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/></svg>`;
-    case 'stars':
     case 'leaves':
+      return `<svg viewBox="0 0 120 120" width="${size}" height="${size}" aria-hidden="true" class="book-theme-motif"><path d="M60 104V24M60 58C42 50 28 34 26 16c18 2 34 16 34 42M60 76c18-8 32-22 34-40-18 2-34 16-34 42" fill="none" stroke="${stroke}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    case 'stars':
     default:
       return `<svg viewBox="0 0 120 120" width="${size}" height="${size}" aria-hidden="true" class="book-theme-motif"><path d="M60 10 67 46l31-16-16 30 28 20-34-7-7 37-7-37-34 7 28-20-16-30 31 16Z" fill="none" stroke="${stroke}" stroke-width="3" stroke-linejoin="round"/></svg>`;
   }
