@@ -314,6 +314,7 @@ export const ar: Record<TranslationKey, string> = {
   'progress.retryHint':
     'فكرتك وشخصياتك وخطة القصة محفوظة. إعادة المحاولة تكمل من الملخّص الذي كُتب سابقاً.',
   'progress.readBook': 'اقرأ كتابي',
+  'progress.startReadingNow': 'ابدأ القراءة الآن',
   'progress.stopKeep': 'إيقاف (حفظ ما تم إنشاؤه)',
   'progress.debugOutput': 'مخرجات التصحيح',
   'progress.copyLog': 'نسخ السجل',

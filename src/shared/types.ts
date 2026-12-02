@@ -703,6 +703,7 @@ export interface GenerationProgress {
   activeModel: string | null;
   debugLog: DebugLogEntry[];
   usage?: TokenUsage & { imageCount: number };
+  firstSpreadReady?: boolean;
 }
 
 export interface RegenerateRequest {

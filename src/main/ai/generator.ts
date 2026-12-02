@@ -25,6 +25,8 @@ import {
 import { MCP_SERVERS, MODEL_CATALOG, SMART_ROUTING, STEERING_COMMANDS } from '../../shared/catalog';
 import { planRoutesForProvider, resolveStoryProvider, runWithFallback } from '../../shared/routing';
 import { scrubSecrets } from '../../shared/scrub';
+import { validateArabicPageText } from '../../shared/arabicValidator';
+import { partitionFirstSpreadIllustrations } from '../../shared/progressiveGeneration';
 import type {
   Book,
   BookImage,
@@ -133,6 +135,7 @@ interface Job {
   usage: JobUsage;
   /** Cloud quota/revocation errors survive runWithFallback wrapping so the child sees the real reason. */
   terminalError: Error | null;
+  firstSpreadReady?: boolean;
   last: {
     phase: GenerationPhase;
     message: string;
@@ -520,6 +523,7 @@ export class BookGenerator {
       activeModel: job.activeModel,
       debugLog: [...job.debug],
       usage: { ...job.usage },
+      ...(job.firstSpreadReady ? { firstSpreadReady: true } : {}),
     });
   }
 
@@ -768,40 +772,162 @@ export class BookGenerator {
         );
         this.guard(job);
         const plan = validateAndNormalizeSinglePassPlan(planResult.value, this.toRequest(book));
-        const normalizedPages = normalizeVisualBudget(plan.pages, book.age);
         const styleBible = normalizeBible(plan.styleBible, book.characters);
-        const pages: BookPage[] = normalizedPages.map((raw, i) => {
-          const pageIndex = i + 1;
-          const visual = raw.visual ?? { kind: 'ambient', mood: 'warm' };
-          const generated = visual.kind === 'generated-full' || visual.kind === 'generated-spot';
-          const normalizedPanels = book.format === 'graphic' ? normalizePanels([raw], book.comicPanelCount ?? 3) : [];
-          const layout = defaultPageLayout(book, { index: pageIndex, panels: normalizedPanels });
-          return {
-            index: pageIndex,
-            title: raw.title?.trim() || 'Page ' + pageIndex,
-            text: raw.text?.trim() || '',
-            panels: normalizedPanels,
-            layout,
-            visual: visual as BookPage['visual'],
-            visualIntensity: raw.visualIntensity ?? 'normal',
-            image: {
-              file: null,
-              thumbFile: null,
-              prompt: generated ? (visual.prompt?.trim() || raw.text?.trim() || '') : '',
-              source: 'none',
-              model: null,
-              ...(generated ? { aspect: visual.aspectRatio ?? aspectForLayout(layout) } : {}),
-            },
-          };
-        });
+        const title = job.generateTitle
+          ? (plan.title?.trim().slice(0, 90) || (book.language === 'ar' ? 'قصة جميلة' : 'A story for you'))
+          : book.title;
+        const buildPages = (sourcePages: NonNullable<SinglePassStoryPlan['pages']>): BookPage[] =>
+          normalizeVisualBudget(sourcePages, book.age).map((raw, i) => {
+            const pageIndex = i + 1;
+            const visual = raw.visual ?? { kind: 'ambient', mood: 'warm' };
+            const normalizedPanels = book.format === 'graphic' ? normalizePanels([raw], book.comicPanelCount ?? 3) : [];
+            const layout = defaultPageLayout(book, { index: pageIndex, panels: normalizedPanels });
+            let imagePrompt = '';
+            let imageAspect: string | undefined;
+            if (visual.kind === 'generated-full' || visual.kind === 'generated-spot') {
+              imagePrompt = visual.prompt?.trim() || raw.text?.trim() || '';
+              imageAspect = visual.aspectRatio ?? aspectForLayout(layout);
+            }
+            return {
+              index: pageIndex,
+              title: raw.title?.trim() || 'Page ' + pageIndex,
+              text: raw.text?.trim() || '',
+              panels: normalizedPanels,
+              layout,
+              visual: visual as BookPage['visual'],
+              visualIntensity: raw.visualIntensity ?? 'normal',
+              image: {
+                file: null,
+                thumbFile: null,
+                prompt: imagePrompt,
+                source: 'none',
+                model: null,
+                ...(imageAspect ? { aspect: imageAspect } : {}),
+              },
+            };
+          });
+        let plannedPages = plan.pages;
+
+        // A11: make the full text-and-scene plan durable before any optional Arabic repair work.
+        // The first visible Book remains generating; its non-generated scenes are already complete.
+        const initialPages = buildPages(plannedPages);
         book = this.persist({
           ...book,
-          title: job.generateTitle ? (plan.title?.trim().slice(0, 90) || (book.language === 'ar' ? 'قصة جميلة' : 'A story for you')) : book.title,
-          outline: pages.map((p) => p.title).join(' — ').slice(0, 4000),
-          bible: styleBible, bookTheme: plan.bookTheme, pages,
-          beats: pages.map((p) => ({ title: p.title, beat: p.text, layout: p.layout })),
+          title,
+          outline: initialPages.map((page) => page.title).join(' — ').slice(0, 4000),
+          bible: styleBible,
+          bookTheme: plan.bookTheme,
+          pages: initialPages,
+          beats: initialPages.map((page) => ({ title: page.title, beat: page.text, layout: page.layout })),
           modelsUsed: { ...book.modelsUsed, story: planResult.model },
         });
+
+        if (book.language === 'ar') {
+          const expectedReferences = this.deps.verifiedReferences?.() ?? [];
+          const validationTashkeelLevel =
+            book.tashkeelLevel === 'auto' && book.age <= 8
+              ? 'full'
+              : book.tashkeelLevel ?? (book.age <= 8 ? 'full' : 'auto');
+          const validatePage = (text: string) => validateArabicPageText(text, {
+            tashkeelLevel: validationTashkeelLevel,
+            expectedReferences,
+          });
+          const failures = initialPages.flatMap((page, index) => {
+            const result = validatePage(page.text);
+            return result.valid ? [] : [{ index: index + 1, text: page.text, issues: result.issues }];
+          });
+          if (failures.length > 0) {
+            let repairedOk = false;
+            try {
+              job.activeModel = planResult.model;
+              const failedIndexes = new Set(failures.map((failure) => failure.index));
+              const repair = await chatJson<{ pages: Array<{ index: number; text: string }> }>(
+                config.api,
+                planResult.model,
+                [
+                  {
+                    role: 'system',
+                    content: 'Repair only the supplied Arabic story pages. Preserve their meaning, titles, and child-friendly voice. Return only JSON shaped as {"pages":[{"index":1,"text":"..."}]}. Do not return pages that were not supplied.',
+                  },
+                  { role: 'user', content: JSON.stringify({ pages: failures }) },
+                ],
+                {
+                  signal,
+                  temperature: 0.2,
+                  maxTokens: Math.max(1200, failures.length * 900),
+                  thinkingTask: 'story',
+                  routeContext,
+                  repairRetry: false,
+                  validate: (candidate): candidate is { pages: Array<{ index: number; text: string }> } => {
+                    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return false;
+                    const pages = (candidate as { pages?: unknown }).pages;
+                    if (!Array.isArray(pages) || pages.length !== failures.length) return false;
+                    const seen = new Set<number>();
+                    return pages.every((page) => {
+                      if (!page || typeof page !== 'object' || Array.isArray(page)) return false;
+                      const item = page as { index?: unknown; text?: unknown };
+                      if (!Number.isInteger(item.index) || typeof item.text !== 'string' || !item.text.trim()) return false;
+                      const index = item.index as number;
+                      if (!failedIndexes.has(index) || seen.has(index)) return false;
+                      seen.add(index);
+                      return true;
+                    });
+                  },
+                  cloud,
+                  cloudTask: 'story',
+                  bookId: book.id,
+                  onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(planResult.model, storyProvider)),
+                },
+              );
+              const repairedByIndex = new Map(repair.pages.map((page) => [page.index, page.text]));
+              const candidatePages = plannedPages.map((page, index) => {
+                const repairedText = repairedByIndex.get(index + 1);
+                return repairedText === undefined ? page : { ...page, text: repairedText };
+              });
+              const repairedBookPages = buildPages(candidatePages);
+              repairedOk = failures.every((failure) => validatePage(repairedBookPages[failure.index - 1]?.text ?? '').valid);
+              if (repairedOk) plannedPages = candidatePages;
+              this.debug(job, {
+                phase: 'story',
+                model: planResult.model,
+                status: repairedOk ? 'ok' : 'fallback',
+                title: 'Arabic page validation repair',
+                detail: repairedOk
+                  ? `Repaired and verified ${failures.length} page(s).`
+                  : `One targeted repair did not resolve all ${failures.length} failing page(s).`,
+              });
+            } catch (error) {
+              if (isCloudTerminalError(error)) job.terminalError = error;
+              this.debug(job, {
+                phase: 'story',
+                model: planResult.model,
+                status: 'fallback',
+                title: 'Arabic page validation repair failed',
+                detail: error instanceof Error ? error.message : String(error),
+              });
+            }
+            this.deps.cloud?.enqueueEvent?.({
+              type: 'quality.arabic_repair',
+              payload: { bookId: book.id, failedPageCount: failures.length, repairedOk },
+            });
+            if (!repairedOk) {
+              book = this.persist({
+                ...book,
+                warnings: [...book.warnings, `Arabic text validation needs review on ${failures.length} page(s).`],
+              });
+            }
+          }
+        }
+
+        if (plannedPages !== plan.pages) {
+          const repairedPages = buildPages(plannedPages);
+          book = this.persist({
+            ...book,
+            pages: repairedPages,
+            outline: repairedPages.map((page) => page.title).join(' — ').slice(0, 4000),
+            beats: repairedPages.map((page) => ({ title: page.title, beat: page.text, layout: page.layout })),
+          });
+        }
         this.emit(job, 'story', 'Story plan ready — text and scene structure saved.', 50, null, book);
       }
 
@@ -868,29 +994,37 @@ export class BookGenerator {
         }
         pagesToPaint.push(i);
       }
-      let cursor = 0;
-      const paintNext = async (): Promise<void> => {
-        for (;;) {
-          this.guard(job);
-          const pos = cursor++;
-          if (pos >= pagesToPaint.length) return;
-          const idx = pagesToPaint[pos];
-          const page = book.pages[idx];
-          const layout = defaultPageLayout(book, page);
-          const aspect = page.visual?.kind === 'generated-full' && page.visual.aspectRatio ? page.visual.aspectRatio : aspectForLayout(layout);
-          const size = sizeForAspect(aspect, 'dashscope');
-          this.emit(job, 'page', 'Illustrating page ' + page.index + '…', 60 + (completedIllustrations / totalToPaint) * 38, page.index, book);
-          const image = await this.paint(job, book, page.image.prompt || page.text, (page.visual?.kind === 'generated-spot' ? 'spot-' : 'page-') + String(page.index).padStart(2, '0'), routes.page, size, aspect, routes.outline[0] ?? null, storyProvider);
-          this.guard(job);
-          const pages = [...book.pages];
-          pages[idx] = { ...page, layout, image };
-          book = this.persist({ ...book, pages, modelsUsed: { ...book.modelsUsed, page: image.model ?? book.modelsUsed.page } });
-          completedIllustrations += 1;
-          this.emit(job, 'page', 'Page ' + page.index + ' illustrated', 60 + (completedIllustrations / totalToPaint) * 38, page.index, book);
-        }
+      const { firstSpread, remaining } = partitionFirstSpreadIllustrations(book.pages, pagesToPaint);
+      const paintBatch = async (positions: number[]): Promise<void> => {
+        let cursor = 0;
+        const paintNext = async (): Promise<void> => {
+          for (;;) {
+            this.guard(job);
+            const pos = cursor++;
+            if (pos >= positions.length) return;
+            const idx = positions[pos];
+            const page = book.pages[idx];
+            const layout = defaultPageLayout(book, page);
+            const aspect = page.visual?.kind === 'generated-full' && page.visual.aspectRatio ? page.visual.aspectRatio : aspectForLayout(layout);
+            const size = sizeForAspect(aspect, 'dashscope');
+            this.emit(job, 'page', 'Illustrating page ' + page.index + '…', 60 + (completedIllustrations / totalToPaint) * 38, page.index, book);
+            const image = await this.paint(job, book, page.image.prompt || page.text, (page.visual?.kind === 'generated-spot' ? 'spot-' : 'page-') + String(page.index).padStart(2, '0'), routes.page, size, aspect, routes.outline[0] ?? null, storyProvider);
+            this.guard(job);
+            const pages = [...book.pages];
+            pages[idx] = { ...page, layout, image };
+            book = this.persist({ ...book, pages, modelsUsed: { ...book.modelsUsed, page: image.model ?? book.modelsUsed.page } });
+            completedIllustrations += 1;
+            this.emit(job, 'page', 'Page ' + page.index + ' illustrated', 60 + (completedIllustrations / totalToPaint) * 38, page.index, book);
+          }
+        };
+        const workers = Math.min(IMAGE_CONCURRENCY, Math.max(1, positions.length));
+        await Promise.all(Array.from({ length: workers }, () => paintNext()));
       };
-      const workers = Math.min(IMAGE_CONCURRENCY, Math.max(1, pagesToPaint.length));
-      await Promise.all(Array.from({ length: workers }, () => paintNext()));
+      await paintBatch(firstSpread);
+      this.guard(job);
+      job.firstSpreadReady = true;
+      this.emit(job, 'page', 'The first spread is ready — start reading now!', 60 + (completedIllustrations / totalToPaint) * 38, null, book);
+      await paintBatch(remaining);
       this.guard(job);
 
       book = this.persist({ ...book, status: 'complete' });

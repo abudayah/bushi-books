@@ -1652,6 +1652,36 @@ textarea:focus-visible {
   color: var(--book-accent);
   background: color-mix(in srgb, var(--book-bg-quiet) 72%, transparent);
 }
+.scene-loading-shimmer {
+  position: relative;
+  overflow: hidden;
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--book-accent) 24%, transparent);
+  background-image: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--book-bg-quiet) 88%, transparent) 20%,
+    color-mix(in srgb, var(--book-accent) 9%, var(--book-bg-quiet)) 45%,
+    color-mix(in srgb, var(--book-bg-quiet) 88%, transparent) 70%
+  );
+  background-size: 220% 100%;
+  animation: sceneShimmer 2.8s ease-in-out infinite;
+}
+.scene-full-bleed-placeholder {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: grid;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+@keyframes sceneShimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -120% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene-loading-shimmer { animation: none; }
+}
 .scene-camera-pan {
   grid-template-rows: minmax(0, 1fr) auto;
   gap: 0;

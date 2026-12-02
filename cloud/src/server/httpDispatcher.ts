@@ -105,6 +105,34 @@ const MAX_DISPLAY_NAME_LENGTH = 60;
 const MAX_EMAIL_LENGTH = 254;
 const BOOK_TASKS: AiTaskType[] = ['outline', 'story', 'safety'];
 const GENERATE_TASKS: AiTaskType[] = ['outline', 'story', 'cover', 'page_image', 'spot_image', 'tts', 'stt', 'explain', 'safety'];
+const TASK_ROUTE_SLOT: Record<AiTaskType, RouteSlot> = {
+  outline: 'outline',
+  story: 'story',
+  cover: 'cover',
+  page_image: 'pageImage',
+  spot_image: 'pageSpotImage',
+  tts: 'tts',
+  stt: 'stt',
+  skill_compile: 'skillCompile',
+  explain: 'skillCompile',
+  safety: 'outline',
+};
+
+function parseRequestedCandidate(
+  value: unknown,
+  routing: ServerConfig['routing'],
+  task: AiTaskType,
+): { provider: AiProvider; model: string } | null {
+  if (!isRecord(value) || !ALL_AI_PROVIDERS.includes(value.provider as AiProvider) || !isNonEmptyString(value.model)) {
+    return null;
+  }
+  const provider = value.provider as AiProvider;
+  const model = value.model.trim();
+  if (!routing.allowedModels.includes(model) || !isModelCompatibleForSlot(provider, model, TASK_ROUTE_SLOT[task])) {
+    return null;
+  }
+  return { provider, model };
+}
 const SKILL_EVENT_RE = /^(?:custom_)?skill\.(create|update|delete|select|compile)$/;
 
 /** Every provider task maps to an explicit entitlement; nothing is implicitly allowed. */
@@ -452,17 +480,22 @@ async function handleGenerate(
     return error(403, 'capability_disabled', 'This AI capability is not enabled for this activation.');
   }
 
+  let candidates = candidateChainForTask(aiTask, config.routing);
+  if (body.candidate !== undefined) {
+    const candidate = parseRequestedCandidate(body.candidate, config.routing, aiTask);
+    if (!candidate) return error(400, 'candidate_not_allowed', 'The requested provider/model is not allowlisted and compatible with this task.');
+    candidates = [candidate];
+  }
+  if (!candidates.some((candidate) => config.routing.allowedModels.includes(candidate.model))) {
+    return error(502, 'model_not_allowed', `No allowed model is configured for task "${aiTask}".`);
+  }
+
   const utcDate = utcDateKey(now());
   const reserve = isBookTask
     ? await store.reserveBookSlot(group.activationGroupId, (bookId as string).trim(), group.dailyBookLimit, utcDate)
     : await store.reserveSecondaryOp(group.activationGroupId, group.dailySecondaryLimit, utcDate);
   if (!reserve.allowed) {
     return quotaExceeded(isBookTask ? 'books' : 'secondary', await quotaInfo(store, group, now), reserve.used, reserve.limit);
-  }
-
-  const candidates = candidateChainForTask(aiTask, config.routing);
-  if (!candidates.some((candidate) => config.routing.allowedModels.includes(candidate.model))) {
-    return error(502, 'model_not_allowed', `No allowed model is configured for task "${aiTask}".`);
   }
 
   const request: ProviderGenerateRequest = {
@@ -588,6 +621,13 @@ async function handleSkillsCompile(
     return error(400, 'invalid_text', 'Please enter a short description of what you want the story to teach.');
   }
 
+  let candidates: ReturnType<typeof candidateChainForTask> | undefined;
+  if (body.candidate !== undefined) {
+    const candidate = parseRequestedCandidate(body.candidate, config.routing, 'skill_compile');
+    if (!candidate) return error(400, 'candidate_not_allowed', 'The requested provider/model is not allowlisted and compatible with skill compilation.');
+    candidates = [candidate];
+  }
+
   const utcDate = utcDateKey(now());
   const reserve = await store.reserveSecondaryOp(group.activationGroupId, group.dailySecondaryLimit, utcDate);
   if (!reserve.allowed) {
@@ -597,7 +637,7 @@ async function handleSkillsCompile(
   const startedAt = Date.now();
   const createdAt = now().toISOString();
   try {
-    const { compiled, model, inputTokens, outputTokens, routeAttempts } = await compileCustomSkill(rawText, provider, config.routing);
+    const { compiled, model, inputTokens, outputTokens, routeAttempts } = await compileCustomSkill(rawText, provider, config.routing, candidates);
     const durationMs = Date.now() - startedAt;
     const skillId = generateId('skill');
     await store.putTeacherSkillLog({

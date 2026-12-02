@@ -127,15 +127,24 @@ function SceneBlueprint({ book, page, fontScale, pendingLabel }: { book: Book; p
   const style = { ...themeStyle, '--page-scale': fontScale } as CSSProperties;
   const imageData = sceneImage(book, page, visual);
   const imageSrc = imageData ? imageUrl(book.id, imageData.image, book.updatedAt) : null;
+  const awaitingGeneratedArt =
+    book.status === 'generating' &&
+    imageSrc === null &&
+    (visual.kind === 'generated-full' || visual.kind === 'generated-spot');
+  const missingArt = (
+    <div className={`scene-missing ${awaitingGeneratedArt ? 'scene-loading-shimmer' : ''}`}>
+      {pendingLabel}
+    </div>
+  );
 
   if (visual.kind === 'generated-full') {
     const cinematic = page.visualIntensity === 'dramatic';
     return (
       <div className={`${base} ${cinematic ? 'scene-full-bleed' : 'scene-balanced'}`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={style}>
-        {cinematic && imageSrc ? <img className="scene-full-bleed-art" src={imageSrc} alt={visual.prompt || page.title} draggable={false} /> : null}
+        {cinematic && imageSrc ? <img className="scene-full-bleed-art" src={imageSrc} alt={visual.prompt || page.title} draggable={false} /> : cinematic && awaitingGeneratedArt ? <div className="scene-missing scene-loading-shimmer scene-full-bleed-placeholder">{pendingLabel}</div> : null}
         {!cinematic ? (
           <div className="scene-balanced-grid">
-            <div className="scene-art">{imageSrc ? <img src={imageSrc} alt={visual.prompt || page.title} draggable={false} /> : <div className="scene-missing">{pendingLabel}</div>}</div>
+            <div className="scene-art">{imageSrc ? <img src={imageSrc} alt={visual.prompt || page.title} draggable={false} /> : missingArt}</div>
             <div className="scene-copy">{title}{text}</div>
           </div>
         ) : (
@@ -153,7 +162,7 @@ function SceneBlueprint({ book, page, fontScale, pendingLabel }: { book: Book; p
       <div className={`${base} scene-editorial`} lang={book.language} dir={rtl ? 'rtl' : 'ltr'} style={style}>
         <div className="scene-editorial-copy">{title}{text}</div>
         <div className="scene-spot-art">
-          {imageSrc ? <img src={imageSrc} alt={visual.prompt || page.title} draggable={false} /> : <div className="scene-missing">{pendingLabel}</div>}
+          {imageSrc ? <img src={imageSrc} alt={visual.prompt || page.title} draggable={false} /> : missingArt}
         </div>
       </div>
     );
