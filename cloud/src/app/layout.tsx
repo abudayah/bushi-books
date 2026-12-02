@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import '@cloudscape-design/global-styles/index.css';
 
 export const metadata: Metadata = {
   title: 'Bushi Books Cloud Admin',
