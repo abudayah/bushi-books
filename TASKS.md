@@ -6,7 +6,7 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 
 ## Progress Summary
 
-**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `6 / 13` Done
+**Overall Phase 1 Engineering:** Baseline Foundation Complete (`v1.0.21`) · **Alpha Tasks:** `8 / 13` Done
 
 ### Done (Baseline Foundation — `v1.0.21`)
 - **Desktop App (Electron + React):** Local-first bookshelf, story wizard, reader & full-screen reader, PDF export, local child profiles, EN/AR translations & RTL support, and cross-platform packaging (macOS, Windows, ChromeOS).
@@ -18,8 +18,8 @@ This document breaks down the active **Phase 1 (Closed-Loop Alpha)** engineering
 | Track | Scope | Tasks | Status |
 | :--- | :--- | :---: | :---: |
 | **1. Amplify Gen 3 & Cloudscape Admin** | Serverless PostgreSQL, Better Auth, unified SSR/API routes, Cloudscape + RHF + Zod Admin UI | `A1`–`A4` | `Done` (`A1`–`A4` complete) |
-| **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `In Progress` (`A5`–`A6` Done; next: `A7`) |
-| **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `Planned` |
+| **2. Telemetry & Feedback** | Crash capture, funnel events, USD cost/book SQL analytics, end-of-book & per-page feedback | `A5`–`A7` | `Done` (`A5`–`A7` complete) |
+| **3. AI Routing & Scene Engine** | Bedrock/BFL/Recraft/Inworld adapters, `BookTheme` + 6 scene blueprints, 1-pass planner, fast first-spread | `A8`–`A11` | `In Progress` (`A8` Done; next: `A9`) |
 | **4. Arabic QA & Bake-Off** | Deterministic *tashkeel* & script validator + CLI model bake-off harness | `A12`–`A13` | `Planned` |
 
 ---
@@ -187,21 +187,21 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
   - Targeted: `npm --prefix cloud test -- tests/cost-attribution.test.ts`
   - Gate: `npm --prefix cloud run build && npm --prefix cloud test`
 
-### [ ] A7 — End-of-Book Quick Rating & Per-Page Report / Redraw Flow (`Tier: Fast`)
+### [x] A7 — End-of-Book Quick Rating & Per-Page Report / Redraw Flow (`Tier: Fast`)
 - **Files:** `src/shared/types.ts`, `src/shared/ipc.ts`, `src/main/store/feedbackQueue.ts`, `src/renderer/screens/ReaderScreen.tsx`, `src/renderer/screens/FullScreenReader.tsx`, `src/renderer/i18n/en.ts`, `src/renderer/i18n/ar.ts`, `cloud/src/` (Admin Feedback table), `tests/reader-feedback.test.ts` (new)
 - **Implementation Details:**
-  - [ ] Extend `feedback:submit` / `PendingFeedback` / `FeedbackRecord` with optional backwards-compatible fields:
+  - [x] Extend `feedback:submit` / `PendingFeedback` / `FeedbackRecord` with optional backwards-compatible fields:
     ```ts
     rating?: 'loved' | 'okay' | 'disliked';
     tags?: Array<'great_story' | 'weird_image' | 'arabic_tashkeel' | 'voice_issue' | 'too_long' | 'too_short' | 'other'>;
     pageIndex?: number;
     ```
     (Expand `/feedback` validation in `cloud/` to accept `type: 'suggestion' | 'issue' | 'rating'`).
-  - [ ] **End-of-Book Card:** When the user reaches the final spread (`spread === totalSpreads - 1`) of a non-starter book and `localStorage.getItem('bushi-books:rated:' + book.id)` is unset, show a dismissible inline banner with 3 reaction buttons (`loved` 😍, `okay` 🙂, `disliked` 😕), optional 1-tap tag pills, and optional note. Persist `'1'` to `localStorage` on submit or dismiss so it never nags twice.
-  - [ ] **Per-Page Flag & Redraw Popover:** In `ReaderScreen` and `FullScreenReader` top bar, add a compact flag/sparkles menu for the visible spread page(s):
+  - [x] **End-of-Book Card:** When the user reaches the final spread (`spread === totalSpreads - 1`) of a non-starter book and `localStorage.getItem('bushi-books:rated:' + book.id)` is unset, show a dismissible inline banner with 3 reaction buttons (`loved` 😍, `okay` 🙂, `disliked` 😕), optional 1-tap tag pills, and optional note. Persist `'1'` to `localStorage` on submit or dismiss so it never nags twice.
+  - [x] **Per-Page Flag & Redraw Popover:** In `ReaderScreen` and `FullScreenReader` top bar, add a compact flag/sparkles menu for the visible spread page(s):
     - **Report page issue:** submits `feedback:submit` with `type: 'issue'`, `bookId`, `pageIndex`, and selected issue tag.
     - **Redraw illustration:** calls existing `api.invoke('library:regenerate', { bookId: book.id, pageIndex, reason })` when `accessState === 'activated' && capabilities.canRegenerateImages` (or triggers `requestAi('regenerateImage')` prompt when read-only).
-  - [ ] Update the Cloudscape Feedback `Table` in `cloud/src/` (`StatusIndicator` / `Badge` for `rating` and `tags`, `PropertyFilter` or `Select` filter by rating/tag, and `SplitPanel` / `Modal` for screenshot preview).
+  - [x] Update the Cloudscape Feedback `Table` in `cloud/src/` (`StatusIndicator` / `Badge` for `rating` and `tags`, `PropertyFilter` or `Select` filter by rating/tag, and `SplitPanel` / `Modal` for screenshot preview).
 - **Validation:**
   - Targeted: `npx vitest run tests/reader-feedback.test.ts tests/i18n-and-themes.test.ts`
   - Gate: `npm run typecheck && npm test && npm --prefix cloud test`
@@ -210,18 +210,18 @@ Migrate `cloud/` from Amplify Gen 2 (DynamoDB + Cognito + CDK + custom Tailwind 
 
 ## Track 3: Multi-Provider AI Routing, Polymorphic Scene Engine & Cost Optimization
 
-### [ ] A8 — Expand Server Provider Adapters (Bedrock, BFL FLUX, Recraft, Inworld TTS) (`Tier: Strong`)
+### [x] A8 — Expand Server Provider Adapters (Bedrock, BFL FLUX, Recraft, Inworld TTS) (`Tier: Strong`)
 - **Files:** `cloud/src/server/core/types.ts`, `cloud/src/server/core/modelRegistry.ts`, `cloud/src/server/core/provider.ts`, `cloud/src/` (Admin Routing form + Zod schema), `cloud/tests/provider-adapters.test.ts` (new)
 - **Implementation Details:**
-  - [ ] Expand `AiProvider` in `cloud/src/server/core/types.ts`:
+  - [x] Expand `AiProvider` in `cloud/src/server/core/types.ts`:
     `export type AiProvider = 'alibaba' | 'gemini' | 'bedrock' | 'bfl' | 'recraft' | 'inworld';`
-  - [ ] Add `pageSpotImage` to `RouteSlot` (`'outline' | 'story' | 'cover' | 'pageImage' | 'pageSpotImage' | 'tts' | 'stt' | 'skillCompile'`) and `'spot_image'` to `AiTaskType` / `CloudTask` (defaulting to `pageImageProvider` / `pageImageModel` if unconfigured in legacy `ServerConfig`).
-  - [ ] Implement clean `fetch`-based (or AWS SigV4 for Bedrock) adapters in `provider.ts`, enabled dynamically based on configured credentials:
+  - [x] Add `pageSpotImage` to `RouteSlot` (`'outline' | 'story' | 'cover' | 'pageImage' | 'pageSpotImage' | 'tts' | 'stt' | 'skillCompile'`) and `'spot_image'` to `AiTaskType` / `CloudTask` (defaulting to `pageImageProvider` / `pageImageModel` if unconfigured in legacy `ServerConfig`).
+  - [x] Implement clean `fetch`-based (or AWS SigV4 for Bedrock) adapters in `provider.ts`, enabled dynamically based on configured credentials:
     - **`bedrock`:** AWS Bedrock Converse REST API (`BEDROCK_REGION` defaulting to `eu-central-1` with cross-region inference profile IDs like `global.anthropic.claude-*` and `global.amazon.ergo-1.0` — \$1/\$3 per 1M tokens, \$0.03 cached, 400+ tok/s).
     - **`bfl`:** Black Forest Labs API (`BFL_API_KEY`, default base `https://api.eu.bfl.ai/v1`) supporting synchronous/polled `flux-2-klein-*` generation + optional `input_image` character reference; **immediately fetch the signed result image and return `data:image/...;base64,...`** so BFL's 10-minute URL expiry never breaks client books.
     - **`recraft`:** Recraft image API (`RECRAFT_API_KEY`) for fast spot vignettes (`recraftv4` / flash).
     - **`inworld`:** Inworld TTS API (`INWORLD_API_KEY`) returning base64 audio (`mp3`/`wav`) + optional word timestamps.
-  - [ ] Update the Cloudscape AI Routing form & `zod` schema in `cloud/src/` (using `StatusIndicator` for each provider's credential status, `CSelect` for `pageSpotImage`, and Cloudscape `Button` route-test actions).
+  - [x] Update the Cloudscape AI Routing form & `zod` schema in `cloud/src/` (using `StatusIndicator` for each provider's credential status, `CSelect` for `pageSpotImage`, and Cloudscape `Button` route-test actions).
 - **Validation:**
   - Targeted: `npm --prefix cloud test -- tests/provider-adapters.test.ts tests/routing-fallback.test.ts`
   - Gate: `npm --prefix cloud run build && npm --prefix cloud test`

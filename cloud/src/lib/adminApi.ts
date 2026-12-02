@@ -79,6 +79,11 @@ export interface AdminSummary {
   funnelSummary?: FunnelSummary;
 }
 
+export interface AdminConfigResponse {
+  config: ServerConfig;
+  providerCredentials: ProviderCredentialStatus;
+}
+
 export interface SessionState {
   authenticated: boolean;
   email: string | null;
@@ -94,6 +99,7 @@ export interface IssuedCode {
 }
 
 export type RouteTestResult = ProviderTestResult;
+export type ProviderCredentialStatus = Record<AiProvider, boolean>;
 
 export class AdminApiError extends Error {
   readonly status: number;
@@ -170,7 +176,7 @@ export const adminApi = {
   signOut: () => post<{ ok: true }>('/api/auth/sign-out', {}),
 
   summary: () => request<AdminSummary>('/admin/summary'),
-  config: () => request<{ config: ServerConfig }>('/admin/config'),
+  config: () => request<AdminConfigResponse>('/admin/config'),
   usage: () => request<{ usage: UsageLogRecord[] }>('/admin/usage'),
   telemetry: () => request<{ events: StoredTelemetryEvent[] }>('/admin/telemetry'),
   feedback: () => request<{ feedback: FeedbackRecord[] }>('/admin/feedback'),
@@ -194,7 +200,7 @@ export const adminApi = {
       patch,
     ),
   saveConfig: (patch: ConfigPatch) => put<{ config: ServerConfig }>('/admin/config', patch),
-  testRoute: (payload: { provider: AiProvider; model?: string; baseUrl?: string }) =>
+  testRoute: (payload: { provider: AiProvider; model?: string; baseUrl?: string; region?: string }) =>
     post<RouteTestResult>('/admin/routing/test', payload),
 };
 

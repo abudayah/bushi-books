@@ -774,12 +774,29 @@ async function handleFeedback(
 ): Promise<ApiResult> {
   const body = parseBody(event);
   if (!body) return error(400, 'invalid_body', 'Request body must be a JSON object.');
-  if (body.type !== 'suggestion' && body.type !== 'issue') {
-    return error(400, 'invalid_type', 'Feedback type must be suggestion or issue.');
+  const type = body.type;
+  if (type !== 'suggestion' && type !== 'issue' && type !== 'rating') return error(400, 'invalid_type', 'Feedback type must be suggestion, issue, or rating.');
+  const message = typeof body.message === 'string' ? body.message.trim() : '';
+  if (type !== 'rating' && (!message || message.length > 2000)) return error(400, 'invalid_message', 'Feedback message must be between 1 and 2000 characters.');
+  if (type === 'rating' && message.length > 2000) return error(400, 'invalid_message', 'Feedback message must be 2000 characters or fewer.');
+  const validRatings = new Set(['loved', 'okay', 'disliked']);
+  const rating = body.rating === undefined ? undefined : body.rating;
+  if (rating !== undefined && (typeof rating !== 'string' || !validRatings.has(rating))) return error(400, 'invalid_rating', 'Feedback rating must be loved, okay, or disliked.');
+  if (type === 'rating' && rating === undefined) return error(400, 'rating_required', 'A rating is required for rating feedback.');
+  const validTags = new Set(['great_story', 'weird_image', 'arabic_tashkeel', 'voice_issue', 'too_long', 'too_short', 'other']);
+  let tags: FeedbackRecord['tags'] | undefined;
+  if (body.tags !== undefined) {
+    if (!Array.isArray(body.tags)) return error(400, 'invalid_tags', 'Feedback tags must be an array.');
+    if (body.tags.length > 7) return error(400, 'invalid_tags', 'Feedback can contain at most seven tags.');
+    const deduped: NonNullable<FeedbackRecord['tags']> = [];
+    for (const tag of body.tags) {
+      if (typeof tag !== 'string' || !validTags.has(tag)) return error(400, 'invalid_tags', 'Feedback contains an unknown tag.');
+      if (!deduped.includes(tag as NonNullable<FeedbackRecord['tags']>[number])) deduped.push(tag as NonNullable<FeedbackRecord['tags']>[number]);
+    }
+    tags = deduped;
   }
-  if (!isNonEmptyString(body.message) || body.message.trim().length > 2000) {
-    return error(400, 'invalid_message', 'Feedback message must be between 1 and 2000 characters.');
-  }
+  const pageIndex = body.pageIndex;
+  if (pageIndex !== undefined && (!isNonNegativeInt(pageIndex) || pageIndex > 1000)) return error(400, 'invalid_page_index', 'Feedback pageIndex must be an integer between 0 and 1000.');
   const screenshot = typeof body.screenshot === 'string' ? body.screenshot : undefined;
   if (screenshot) {
     if (screenshot.length > 300_000) return error(400, 'screenshot_too_large', 'Screenshot is too large.');
@@ -790,12 +807,14 @@ async function handleFeedback(
       return error(400, 'invalid_screenshot', 'Screenshot is invalid.');
     }
   }
-
   const record: FeedbackRecord = {
     feedbackId: generateId('fb'),
     installationId: installation.installationId,
-    type: body.type,
-    message: redactText(body.message.trim().slice(0, 2000)),
+    type,
+    message: redactText(message.slice(0, 2000)),
+    ...(rating !== undefined ? { rating: rating as FeedbackRecord['rating'] } : {}),
+    ...(tags !== undefined ? { tags } : {}),
+    ...(pageIndex !== undefined ? { pageIndex } : {}),
     screen: isNonEmptyString(body.screen) ? redactText(body.screen.trim().slice(0, 64)) : 'unknown',
     ...(isNonEmptyString(body.bookId) ? { bookId: body.bookId.trim().slice(0, 128) } : {}),
     ...(isNonEmptyString(body.bookTitle) ? { bookTitle: redactText(body.bookTitle.trim().slice(0, 200)) } : {}),
@@ -810,7 +829,6 @@ async function handleFeedback(
   await store.putFeedback(record);
   return json(201, { feedbackId: record.feedbackId });
 }
-
 async function handleAdminFeedback(store: BushiStore): Promise<ApiResult> {
   const feedback = await store.listFeedback(100);
   return json(200, { feedback });

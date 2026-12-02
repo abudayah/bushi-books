@@ -160,6 +160,9 @@ function mapFeedback(row: Record<string, unknown>): FeedbackRecord {
   if (row.theme != null) record.theme = String(row.theme);
   if (row.color_mode != null) record.colorMode = String(row.color_mode);
   if (row.screenshot != null) record.screenshot = String(row.screenshot);
+  if (row.rating != null) record.rating = row.rating as FeedbackRecord['rating'];
+  if (row.tags != null) record.tags = Array.isArray(row.tags) ? row.tags.map(String) as FeedbackRecord['tags'] : [];
+  if (row.page_index != null) record.pageIndex = Number(row.page_index);
   return record;
 }
 
@@ -735,8 +738,8 @@ export class PostgresBushiStore implements BushiStore {
       `INSERT INTO public.feedback_records (
         feedback_id, installation_id, type, message, screen,
         book_id, book_title, language, app_version, os,
-        theme, color_mode, screenshot, created_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+        theme, color_mode, screenshot, created_at, rating, tags, page_index
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
       ON CONFLICT (feedback_id) DO NOTHING`,
       [
         record.feedbackId,
@@ -753,6 +756,9 @@ export class PostgresBushiStore implements BushiStore {
         record.colorMode ?? null,
         record.screenshot ?? null,
         record.createdAt,
+        record.rating ?? null,
+        record.tags ?? null,
+        record.pageIndex ?? null,
       ],
     );
   }
