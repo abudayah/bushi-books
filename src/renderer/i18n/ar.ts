@@ -664,4 +664,9 @@ export const ar: Record<TranslationKey, string> = {
   'feedback.sending': 'جارٍ الإرسال…',
   'feedback.success': 'شكراً! تم إرسال ملاحظتك.',
   'feedback.close': 'إغلاق الملاحظة',
+
+  // Renderer crash screen
+  'errorBoundary.title': 'تعثّر بوشي قليلاً',
+  'errorBoundary.body': 'حدث خطأ أثناء عرض رفّ الكتب. عادةً ما يحلّ إعادة التحميل المشكلة.',
+  'errorBoundary.reload': 'إعادة تحميل رفّ الكتب',
 };

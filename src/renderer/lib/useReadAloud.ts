@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Book, BookLanguage, BookPage, TtsSpeed, TtsSynthesizeResult, TtsVoice } from '../../shared/types';
 import { buildReadAloudQueue, extractPageSpeechText, READ_ALOUD_PREFETCH_PAGES } from '../../shared/readAloud';
 import { api } from './api';
+import { track, telemetryEvents } from './telemetry';
 
 export type ReadAloudStatus = 'idle' | 'loading' | 'playing';
 
@@ -132,7 +133,17 @@ export function useReadAloud(book: Book | null, options: ReadAloudOptions) {
           language: book.language,
         })
         .then((result) => result)
-        .catch(() => null);
+        .catch(() => {
+          track(
+            telemetryEvents.ttsError({
+              bookId: book.id,
+              bookLanguage: book.language,
+              pageIndex: page.index,
+              errorCode: 'tts_synthesis_failed',
+            }),
+          );
+          return null;
+        });
 
       synthesisCacheRef.current.set(key, promise);
       return promise;
@@ -188,15 +199,43 @@ export function useReadAloud(book: Book | null, options: ReadAloudOptions) {
 
             if (result?.ok && result.audioUrl) {
               notifyPageStart();
+              const playStartedAt = Date.now();
               const played = await playAudioUrl(result.audioUrl, reqId);
               if (requestIdRef.current !== reqId) return;
-              if (played) continue;
+              if (played) {
+                track(
+                  telemetryEvents.ttsPlayed({
+                    bookId: book.id,
+                    bookLanguage: book.language,
+                    pageIndex: item.page.index,
+                    durationMs: Date.now() - playStartedAt,
+                  }),
+                );
+                continue;
+              }
+              track(
+                telemetryEvents.ttsError({
+                  bookId: book.id,
+                  bookLanguage: book.language,
+                  pageIndex: item.page.index,
+                  errorCode: 'audio_playback_failed',
+                }),
+              );
             }
           }
 
           notifyPageStart();
+          const systemStartedAt = Date.now();
           await speakWithSystem(item.text, book.language, speed, reqId);
           if (requestIdRef.current !== reqId) return;
+          track(
+            telemetryEvents.ttsPlayed({
+              bookId: book.id,
+              bookLanguage: book.language,
+              pageIndex: item.page.index,
+              durationMs: Date.now() - systemStartedAt,
+            }),
+          );
         }
 
         if (requestIdRef.current === reqId) setStatus('idle');

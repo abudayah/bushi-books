@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, HandHeart, Sparkles, Zap } from 'lucide-react';
 import { resolveBookFormat } from '../../shared/creative';
 import { HARD_MAX_PAGES } from '../../shared/limits';
@@ -25,6 +25,7 @@ import { WizardStepper, type WizardStepIndex } from '../components/wizard/Wizard
 import { WorldStep } from '../components/wizard/WorldStep';
 import { useI18n, type TranslationKey } from '../i18n';
 import { api, errorMessage } from '../lib/api';
+import { track, telemetryEvents, ageBandFor } from '../lib/telemetry';
 import { useApp } from '../state/AppContext';
 
 interface Props {
@@ -55,6 +56,28 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
   const [pageLayout, setPageLayout] = useState<PageLayoutChoice>('text-and-picture');
   const [comicPanelCount, setComicPanelCount] = useState<ComicPanelCount>(3);
   const [busy, setBusy] = useState(false);
+
+  const startedRef = useRef(false);
+  const funnelRef = useRef({ step, language, pageCount, age, pageLayout });
+  useEffect(() => {
+    funnelRef.current = { step, language, pageCount, age, pageLayout };
+  });
+  useEffect(
+    () => () => {
+      if (startedRef.current) return;
+      const ctx = funnelRef.current;
+      track(
+        telemetryEvents.wizardAbandoned({
+          stepIndex: ctx.step,
+          ageBand: ageBandFor(ctx.age),
+          bookLanguage: ctx.language,
+          pageCount: ctx.pageCount,
+          layoutChoice: ctx.pageLayout,
+        }),
+      );
+    },
+    [],
+  );
 
   // Classroom & Sunnah options (all optional, off by default)
   const [includeAdhkar, setIncludeAdhkar] = useState(false);
@@ -136,6 +159,16 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
         tashkeelLevel: language === 'ar' ? tashkeelLevel : undefined,
         customSkillIds: selectedSkillIds,
       });
+      startedRef.current = true;
+      track(
+        telemetryEvents.wizardCompleted({
+          stepIndex: step,
+          ageBand: ageBandFor(age),
+          bookLanguage: language,
+          pageCount,
+          layoutChoice: pageLayout,
+        }),
+      );
       await refreshUsage();
       onStarted(result.jobId, result.bookId);
     } catch (error) {

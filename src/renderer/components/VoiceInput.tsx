@@ -3,6 +3,7 @@ import { Mic, Square } from 'lucide-react';
 import type { BookLanguage } from '../../shared/types';
 import { useI18n } from '../i18n';
 import { api, errorMessage } from '../lib/api';
+import { track, telemetryEvents } from '../lib/telemetry';
 import { useApp } from '../state/AppContext';
 
 interface Props {
@@ -80,6 +81,7 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
 
     setStatus('transcribing');
     setMessage(t('voice.listeningWords'));
+    const startedAt = Date.now();
     try {
       const audioData = await toDataUrl(blob);
       if (disposedRef.current) return;
@@ -87,8 +89,10 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
       if (disposedRef.current) return;
       if (!result.text.trim()) throw new Error(t('voice.noWords'));
       onTranscript(result.text.trim());
+      track(telemetryEvents.sttUsed({ bookLanguage: language, durationMs: Date.now() - startedAt }));
       setMessage(t('voice.ready'));
     } catch (error) {
+      track(telemetryEvents.sttError({ bookLanguage: language, errorCode: 'transcription_failed' }));
       if (!disposedRef.current && !reportAiError('transcribeVoice', error)) setMessage(errorMessage(error));
     } finally {
       if (!disposedRef.current) setStatus('idle');

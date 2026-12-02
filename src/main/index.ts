@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { ASSET_SCHEME } from '../shared/ipc';
+import { telemetryEvents } from '../shared/telemetry';
+import { redactString } from './cloud/eventQueue';
 import { buildPdfHtml } from './pdf/template';
 import { builtInSkillsPath, createServices, registerIpc, startCloudAutoSync, starterBooksPath, type Services } from './ipc';
 
@@ -16,6 +18,27 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow: BrowserWindow | null = null;
 let services: Services | null = null;
 let stopCloudAutoSync: (() => void) | null = null;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Crash reporting must never itself crash: record redacted diagnostics and enqueue best-effort. */
+function recordMainCrash(error: unknown): void {
+  const err = error instanceof Error ? error : new Error(typeof error === 'string' ? error : 'Unhandled rejection');
+  const errorName = err.name || 'Error';
+  const summary = (err.stack ?? err.message ?? '').split('\n').slice(0, 3).join(' | ');
+  try {
+    services?.diagnostics.recordError('process:main', err);
+  } catch {
+    /* ignore */
+  }
+  try {
+    services?.cloud.enqueueEvent(
+      telemetryEvents.crash({ process: 'main', errorName, errorSummary: redactString(summary) }),
+    );
+  } catch {
+    /* ignore */
+  }
+}
 
 function iconPath(): string {
   return app.isPackaged
@@ -127,6 +150,8 @@ if (!gotLock) {
     app.setName('Bushi Books');
     const root = app.getPath('userData');
     services = createServices(root, builtInSkillsPath(), () => mainWindow);
+    process.on('uncaughtException', recordMainCrash);
+    process.on('unhandledRejection', recordMainCrash);
     services.library.seedStarterBooks(starterBooksPath());
     registerAssetProtocol(services);
     registerIpc(services);
@@ -161,6 +186,19 @@ if (!gotLock) {
   app.on('will-quit', () => {
     stopCloudAutoSync?.();
     stopCloudAutoSync = null;
+  });
+
+  // Flush queued telemetry on exit without hanging: wait up to 1.5s, then quit anyway.
+  let quitFlushed = false;
+  app.on('before-quit', (event) => {
+    if (quitFlushed) return;
+    const cloud = services?.cloud;
+    if (!cloud) return;
+    event.preventDefault();
+    void Promise.race([cloud.flushEvents().catch(() => undefined), sleep(1500)]).finally(() => {
+      quitFlushed = true;
+      app.quit();
+    });
   });
 
   app.on('window-all-closed', () => {

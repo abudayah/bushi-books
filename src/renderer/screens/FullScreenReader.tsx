@@ -23,6 +23,7 @@ interface Props {
   startIndex: number;
   fontScale: number;
   onFontScale: (scale: number) => void;
+  onReadAloudUsed?: () => void;
   onClose: () => void;
 }
 
@@ -32,6 +33,7 @@ export function FullScreenReader({
   startIndex,
   fontScale,
   onFontScale,
+  onReadAloudUsed,
   onClose,
 }: Props) {
   const { config, accessState, capabilities, requestAi, reportAiError } = useApp();
@@ -124,8 +126,9 @@ export function FullScreenReader({
     }
     if (!page) return;
     if (!requestAi('readAloud')) return;
+    onReadAloudUsed?.();
     readAloud.togglePages(book.pages, page.index);
-  }, [index, readAloud, sheets, book.pages, requestAi]);
+  }, [index, readAloud, sheets, book.pages, requestAi, onReadAloudUsed]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

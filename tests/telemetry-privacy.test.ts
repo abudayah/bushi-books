@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CloudEventQueue, redactPayload } from '../src/main/cloud/eventQueue';
+import { ageBandFor, telemetryEvents } from '../src/shared/telemetry';
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'bushi-telemetry-'));
@@ -116,6 +117,41 @@ describe('telemetry identifiers and privacy', () => {
       expect(persisted).toContain('[REDACTED_PATH]');
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('closed-loop funnel events survive the payload denylist', () => {
+  it('maps a raw age to a coarse band', () => {
+    expect(ageBandFor(2)).toBe('toddler');
+    expect(ageBandFor(5)).toBe('early');
+    expect(ageBandFor(8)).toBe('middle');
+    expect(ageBandFor(12)).toBe('older');
+    expect(ageBandFor(undefined)).toBe('middle');
+  });
+
+  it('never drops a key from any emitted funnel payload', () => {
+    const events = [
+      telemetryEvents.sessionStart({ uiLanguage: 'ar', appTheme: 'ink', colorMode: 'dark', online: true, bookCount: 3 }),
+      telemetryEvents.wizardCompleted({ stepIndex: 2, ageBand: 'middle', bookLanguage: 'en', pageCount: 8, layoutChoice: 'text-and-picture' }),
+      telemetryEvents.wizardAbandoned({ stepIndex: 1, ageBand: 'early', bookLanguage: 'ar', pageCount: 10, layoutChoice: 'comic-book' }),
+      telemetryEvents.generationStarted({ bookId: 'b1', bookLanguage: 'ar', ageBand: 'middle', pageCount: 8 }),
+      telemetryEvents.generationCompleted({ bookId: 'b1', bookLanguage: 'ar', ageBand: 'middle', pageCount: 8, durationMs: 30000, imageCount: 5 }),
+      telemetryEvents.generationFailed({ bookId: 'b1', bookLanguage: 'ar', ageBand: 'middle', pageCount: 8, durationMs: 12000, errorCode: 'quota_exceeded' }),
+      telemetryEvents.generationCancelled({ bookId: 'b1', bookLanguage: 'ar', ageBand: 'middle', pageCount: 8, durationMs: 4000 }),
+      telemetryEvents.readerOpened({ bookId: 'b1', bookLanguage: 'ar', totalSpreads: 6 }),
+      telemetryEvents.readerCompleted({ bookId: 'b1', bookLanguage: 'ar', maxSpreadIndex: 5, totalSpreads: 6, dwellMs: 240000, usedFullscreen: true, usedReadAloud: true }),
+      telemetryEvents.ttsPlayed({ bookId: 'b1', bookLanguage: 'ar', pageIndex: 3, durationMs: 9500 }),
+      telemetryEvents.ttsError({ bookId: 'b1', bookLanguage: 'ar', pageIndex: 3, errorCode: 'audio_playback_failed' }),
+      telemetryEvents.sttUsed({ bookLanguage: 'ar', durationMs: 4200 }),
+      telemetryEvents.sttError({ bookLanguage: 'ar', errorCode: 'transcription_failed' }),
+      telemetryEvents.pdfExported({ bookId: 'b1', bookLanguage: 'ar', durationMs: 1500 }),
+      telemetryEvents.crash({ process: 'renderer', errorName: 'TypeError', errorSummary: 'at App.tsx:10 | at render', screen: 'reader' }),
+    ];
+
+    for (const event of events) {
+      const redacted = redactPayload(event.payload);
+      expect(Object.keys(redacted ?? {}).sort(), event.type).toEqual(Object.keys(event.payload ?? {}).sort());
     }
   });
 });

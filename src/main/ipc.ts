@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { GEMINI_FLASH_MODEL, MODEL_CATALOG } from '../shared/catalog';
 import { resolveStoryProvider } from '../shared/routing';
 import { buildRuntimeInfo } from '../shared/runtime';
+import { ageBandFor, telemetryEvents } from '../shared/telemetry';
 import {
   PROGRESS_EVENT,
   UPDATE_EVENT,
@@ -58,6 +59,47 @@ export interface Services {
   window: () => BrowserWindow | null;
 }
 
+/** Emits closed-loop generation funnel events off the generator's progress stream. */
+function trackGenerationFunnel(cloud: CloudClient, progress: GenerationProgress, startTimes: Map<string, number>): void {
+  if (!progress.bookId) return;
+  if (progress.phase === 'queued') {
+    startTimes.set(progress.jobId, Date.now());
+    cloud.enqueueEvent(
+      telemetryEvents.generationStarted({
+        bookId: progress.bookId,
+        bookLanguage: progress.book?.language ?? 'en',
+        ageBand: ageBandFor(progress.book?.age),
+        pageCount: progress.book?.pageCount ?? progress.totalPages ?? 0,
+      }),
+    );
+    return;
+  }
+  const startedAt = startTimes.get(progress.jobId);
+  if (startedAt !== undefined) startTimes.delete(progress.jobId);
+  const durationMs = startedAt !== undefined ? Date.now() - startedAt : 0;
+  const base = {
+    bookId: progress.bookId,
+    bookLanguage: progress.book?.language ?? 'en',
+    ageBand: ageBandFor(progress.book?.age),
+    pageCount: progress.book?.pageCount ?? progress.totalPages ?? 0,
+  };
+  if (progress.phase === 'done') {
+    cloud.enqueueEvent(
+      telemetryEvents.generationCompleted({ ...base, durationMs, imageCount: progress.usage?.imageCount ?? 0 }),
+    );
+  } else if (progress.phase === 'error') {
+    cloud.enqueueEvent(
+      telemetryEvents.generationFailed({
+        ...base,
+        durationMs,
+        errorCode: progress.error ? progress.error : 'generation_failed',
+      }),
+    );
+  } else if (progress.phase === 'cancelled') {
+    cloud.enqueueEvent(telemetryEvents.generationCancelled({ ...base, durationMs }));
+  }
+}
+
 export function createServices(
   root: string,
   skillsDir: string,
@@ -96,6 +138,7 @@ export function createServices(
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
   };
   kickCloudBackgroundSync(cloud, () => send(CLOUD_STATUS_EVENT, cloud.getStatus()));
+  const generationStartTimes = new Map<string, number>();
   const generator = new BookGenerator({
     config,
     skills: (): Skill[] => loadSkills(skillsDir),
@@ -105,7 +148,10 @@ export function createServices(
     profiles,
     state,
     diagnostics,
-    emit: (progress: GenerationProgress) => send(PROGRESS_EVENT, progress),
+    emit: (progress: GenerationProgress) => {
+      trackGenerationFunnel(cloud, progress, generationStartTimes);
+      send(PROGRESS_EVENT, progress);
+    },
     cloud,
   });
   const updater = new Updater(

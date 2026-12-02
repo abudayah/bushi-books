@@ -8,6 +8,7 @@ import { Toasts } from './components/Toasts';
 import { FeedbackButton } from './components/FeedbackButton';
 import { useI18n } from './i18n';
 import { api, errorMessage } from './lib/api';
+import { track, telemetryEvents } from './lib/telemetry';
 import { ActivationScreen } from './screens/ActivationScreen';
 import { DadSettings } from './screens/DadSettings';
 import { LibraryScreen } from './screens/LibraryScreen';
@@ -19,7 +20,7 @@ import { useApp } from './state/AppContext';
 type View = 'library' | 'wizard' | 'progress' | 'reader' | 'settings' | 'activation';
 
 export function App() {
-  const { ready, capabilities, colorMode, resolvedColorMode, setPreferences, aiPrompt, requestAi, reportAiError, dismissAiPrompt, notify } = useApp();
+  const { ready, capabilities, colorMode, resolvedColorMode, setPreferences, aiPrompt, requestAi, reportAiError, dismissAiPrompt, notify, config, online } = useApp();
   const { t } = useI18n();
   const [view, setView] = useState<View>('library');
   const [bookId, setBookId] = useState<string | null>(null);
@@ -27,12 +28,32 @@ export function App() {
   const [progress, setProgress] = useState<GenerationProgress | null>(null);
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
   const pendingOperation = useRef<AiOperation | null>(null);
+  const sessionTracked = useRef(false);
 
   useEffect(() => api.onProgress(setProgress), []);
   useEffect(() => {
     void api.invoke('updates:status').then(setUpdate);
     return api.onUpdate(setUpdate);
   }, []);
+
+  useEffect(() => {
+    if (!ready || sessionTracked.current) return;
+    sessionTracked.current = true;
+    void api
+      .invoke('library:list')
+      .then((books) => {
+        track(
+          telemetryEvents.sessionStart({
+            uiLanguage: config?.uiLanguage === 'ar' ? 'ar' : 'en',
+            appTheme: config?.theme ?? 'system',
+            colorMode: config?.colorMode ?? 'system',
+            online,
+            bookCount: books.length,
+          }),
+        );
+      })
+      .catch(() => undefined);
+  }, [ready, config, online]);
 
   const openBook = useCallback(
     (id: string) => {

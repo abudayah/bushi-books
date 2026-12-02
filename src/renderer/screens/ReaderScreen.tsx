@@ -14,11 +14,12 @@ import {
   spreadSheetIndices,
   type SheetRef,
 } from '../../shared/readerNav';
-import type { Book } from '../../shared/types';
+import type { Book, BookLanguage } from '../../shared/types';
 import { BookSheet, buildSheets, type Sheet } from '../components/BookSheet';
 import { ReadAloudControls } from '../components/ReadAloudControls';
 import { useI18n } from '../i18n';
 import { api, errorMessage, formatNumber } from '../lib/api';
+import { track, telemetryEvents } from '../lib/telemetry';
 import { useReadAloud } from '../lib/useReadAloud';
 import { useApp } from '../state/AppContext';
 import { FullScreenReader } from './FullScreenReader';
@@ -53,6 +54,12 @@ export function ReaderScreen({ bookId, onBack }: Props) {
     }
   });
   const timers = useRef<number[]>([]);
+  const openedAtRef = useRef<number>(Date.now());
+  const openedTrackedRef = useRef(false);
+  const maxSpreadRef = useRef(0);
+  const usedFullscreenRef = useRef(false);
+  const usedReadAloudRef = useRef(false);
+  const completedMetaRef = useRef<{ bookId: string; bookLanguage: BookLanguage; totalSpreads: number } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -103,6 +110,47 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   const totalSpreads = Math.max(1, Math.ceil(sheets.length / 2));
   const rtl = book?.language === 'ar';
 
+  useEffect(() => {
+    if (!book) return;
+    completedMetaRef.current = {
+      bookId: book.id,
+      bookLanguage: book.language,
+      totalSpreads: Math.max(1, Math.ceil(sheets.length / 2)),
+    };
+    if (openedTrackedRef.current) return;
+    openedTrackedRef.current = true;
+    track(
+      telemetryEvents.readerOpened({ bookId: book.id, bookLanguage: book.language, totalSpreads: Math.max(1, Math.ceil(sheets.length / 2)) }),
+    );
+  }, [book, sheets.length]);
+
+  useEffect(() => {
+    if (spread > maxSpreadRef.current) maxSpreadRef.current = spread;
+  }, [spread]);
+
+  useEffect(() => {
+    if (fullscreen) usedFullscreenRef.current = true;
+  }, [fullscreen]);
+
+  useEffect(
+    () => () => {
+      const meta = completedMetaRef.current;
+      if (!meta) return;
+      track(
+        telemetryEvents.readerCompleted({
+          bookId: meta.bookId,
+          bookLanguage: meta.bookLanguage,
+          maxSpreadIndex: maxSpreadRef.current,
+          totalSpreads: meta.totalSpreads,
+          dwellMs: Date.now() - openedAtRef.current,
+          usedFullscreen: usedFullscreenRef.current,
+          usedReadAloud: usedReadAloudRef.current,
+        }),
+      );
+    },
+    [],
+  );
+
   const sheetAt = useCallback((index: number): Sheet | null => sheets[index] ?? null, [sheets]);
   const leftIndex = useCallback((s: number) => spreadSheetIndices(s, rtl).left, [rtl]);
   const rightIndex = useCallback((s: number) => spreadSheetIndices(s, rtl).right, [rtl]);
@@ -147,6 +195,10 @@ export function ReaderScreen({ bookId, onBack }: Props) {
   });
 
   useEffect(() => {
+    if (readAloud.status === 'playing' || readAloud.status === 'loading') usedReadAloudRef.current = true;
+  }, [readAloud.status]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (fullscreen) return;
       const target = event.target as HTMLElement | null;
@@ -167,8 +219,12 @@ export function ReaderScreen({ bookId, onBack }: Props) {
 
   const exportPdf = async () => {
     setExporting(true);
+    const startedAt = Date.now();
     try {
       const result = await api.invoke('pdf:export', { bookId });
+      if (book) {
+        track(telemetryEvents.pdfExported({ bookId, bookLanguage: book.language, durationMs: Date.now() - startedAt }));
+      }
       if (result.ok) notify(t('library.toastSavedPdf', { path: result.filePath ?? '' }), 'good');
       else if (!result.cancelled) notify(result.message, 'bad');
     } catch (error) {
@@ -400,6 +456,9 @@ export function ReaderScreen({ bookId, onBack }: Props) {
           }
           fontScale={fontScale}
           onFontScale={setFontScale}
+          onReadAloudUsed={() => {
+            usedReadAloudRef.current = true;
+          }}
           onClose={() => setFullscreen(false)}
         />
       ) : null}
