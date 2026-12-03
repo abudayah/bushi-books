@@ -17,7 +17,7 @@ interface Props {
 
 export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, onRetry }: Props) {
   const { capabilities } = useApp();
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const finished = progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error';
   const book = progress.book;
   const cover = book ? imageUrl(book.id, book.cover) : null;
@@ -25,7 +25,7 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, 
   const preview = book && lastPage ? imageUrl(book.id, lastPage.image) : cover;
   const displayMessage =
     progress.phase === 'error'
-      ? formatErrorForUser(progress.message, { developerMode: capabilities.developerModeEnabled, lang })
+      ? formatErrorForUser(progress.message, { developerMode: capabilities.developerModeEnabled, translate: t })
       : progress.message;
 
   return (
