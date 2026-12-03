@@ -809,7 +809,7 @@ export function buildGeminiThinkingConfig(
   const lower = model.toLowerCase();
   // Gemini 3.8+ and Gemini 4+ models use thinkingLevel ('LOW' | 'MEDIUM' | 'HIGH').
   // Never send 'MINIMAL' (unsupported on 3.8) and never mix it with thinkingBudget.
-  if (/^gemini-(3\\.[89]|4)/.test(lower) || lower.includes('gemini-3-pro')) {
+  if (/^gemini-(3\.[89]|4)/.test(lower) || lower.includes('gemini-3-pro')) {
     const level: GeminiThinkingLevel =
       routing.geminiThinkingLevel ??
       ((routing.geminiThinkingBudget ?? 0) === 0 ? 'LOW' : 'MEDIUM');

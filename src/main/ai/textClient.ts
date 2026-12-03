@@ -165,7 +165,7 @@ function buildGeminiRequestBody(
     maxOutputTokens,
     ...(supportsThinkingBudget
       ? {
-          thinkingConfig: /^gemini-(3\\.[89]|4)/i.test(model)
+          thinkingConfig: /^gemini-(3\.[89]|4)/i.test(model)
             ? { thinkingLevel: 'LOW' }
             : { thinkingBudget },
         }
