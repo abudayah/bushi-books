@@ -34,8 +34,17 @@ npm run build
 ```bash
 npm run package:mac   # .dmg + .zip (Apple Silicon arm64 only)
 npm run package:win   # NSIS .exe (x64)
+npm run package:chromeos  # .deb + .AppImage (x64 + arm64) for ChromeOS (Crostini) / Linux
 npm run icons         # regenerate icon.icns / icon.ico from build/icon.png (macOS)
 ```
+
+### Installing on a Chromebook
+
+1. Settings → About ChromeOS → enable **Linux development environment** (Crostini).
+2. Pick the architecture that matches `uname -m` in the Linux terminal (`x86_64` → `x64`, `aarch64` → `arm64`), copy the `.deb` into Linux files, and run `sudo apt install ./BushiBooks-<version>-<arch>.deb`.
+3. Launch **Bushi Books** from the launcher (Linux apps). The AppImage is a portable fallback (`chmod +x`, needs `libfuse2`, or run with `--appimage-extract-and-run`).
+
+Voice input needs ChromeOS microphone permission for Linux (Settings → Linux). If a hardened container blocks the Electron sandbox, restore the helper with `sudo chmod 4755 "/opt/Bushi Books/chrome-sandbox"` instead of running with `--no-sandbox` permanently.
 
 ## Where things live
 
@@ -45,7 +54,8 @@ npm run icons         # regenerate icon.icns / icon.ico from build/icon.png (mac
 | Child profiles | `userData/profiles.json` |
 | Books and illustrations | `userData/library/<bookId>/book.json` + `assets/` |
 | Skills, steering commands, MCP servers, model catalog & routing | in code (`skills/`, `src/shared/catalog.ts`) |
-| Architecture & AI terminology | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| Architecture, high-level design diagrams & AI terminology | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| Desktop design system (themes, tokens, components) | [`docs/DESIGN.md`](docs/DESIGN.md) |
 
 Nothing is uploaded anywhere except the Alibaba API calls needed to transcribe an optional voice idea and to write and illustrate a book. Voice recordings are processed for transcription and are not stored by Bushi.
 
