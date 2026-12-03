@@ -1,4 +1,4 @@
-import { parseAdminEmailAllowlist, resolveAdminEmailFromRequest } from '../../../server/auth';
+import { parseAdminEmailAllowlist, resolveAdminEmailFromRequest } from '../../server/auth';
 
 export const dynamic = 'force-dynamic';
 
