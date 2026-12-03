@@ -99,18 +99,26 @@ describe('bookshelf, settings and reader UI contract', () => {
     expect(library).toContain('md:grid-cols-4');
   });
 
-  it('pins title, favorite and age on the cover and reveals details on hover/focus', () => {
+  it('shows title and age on the artwork and reveals genre, details and actions on hover/focus', () => {
     const library = read('screens/LibraryScreen.tsx');
-    expect(library).toContain('book-card-top');
-    expect(library).toContain('book-card-title');
+    const cover = read('components/BookCover.tsx');
+    expect(cover).toContain('book-cover-title');
+    expect(cover).toContain('book-cover-age');
+    expect(cover).toContain('object-cover');
+    expect(cover).toContain('book-card-more');
+    expect(cover).toContain('aria-expanded={detailsOpen}');
+    expect(library).toContain('book-card-genre');
     expect(library).toContain('book-card-fav');
-    expect(library).toContain('book-card-age');
+    expect(library).toContain('book-card-delete');
     expect(library).toContain('book-card-details');
     expect(library).toContain('event.stopPropagation()');
+    expect(library).not.toContain("t('library.read')");
+    expect(library).not.toContain("t('library.pdf')");
     const css = read('styles.css');
     expect(css).toContain('.book-card:hover .book-card-details');
     expect(css).toContain('.book-card:focus-within .book-card-details');
-    expect(css).toContain('-webkit-line-clamp: 2');
+    expect(css).toContain('.book-cover-title');
+    expect(css).toContain('-webkit-line-clamp: 3');
     // No permanent metadata stack below the cover anymore.
     expect(library).not.toContain('mt-4 px-1 text-center');
   });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, FileText, Lock, Search, Star, Trash2 } from 'lucide-react';
+import { BookOpen, Lock, Search, Star, Trash2 } from 'lucide-react';
 import { formatShort } from '../../shared/limits';
 import type { BookSummary } from '../../shared/types';
 import { BookCover } from '../components/BookCover';
@@ -35,7 +35,6 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
   const [pendingDelete, setPendingDelete] = useState<BookSummary | null>(null);
   const [deletePinError, setDeletePinError] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
-  const [exporting, setExporting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -63,19 +62,6 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
       await load();
     } catch (error) {
       notify(errorMessage(error), 'bad');
-    }
-  };
-
-  const exportPdf = async (book: BookSummary) => {
-    setExporting(book.id);
-    try {
-      const result = await api.invoke('pdf:export', { bookId: book.id });
-      if (result.ok) notify(t('library.toastSavedPdf', { path: result.filePath ?? '' }), 'good');
-      else if (!result.cancelled) notify(result.message, 'bad');
-    } catch (error) {
-      notify(errorMessage(error), 'bad');
-    } finally {
-      setExporting(null);
     }
   };
 
@@ -238,69 +224,61 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
             {filteredBooks.map((book) => {
               const isOwner = !book.profileId || book.profileId === activeProfileId;
               const pageLabel = t('library.pagesShort', { count: formatNumber(book.pageCount, lang) });
+              const ageLabel = t('library.ageBadge', { age: formatNumber(book.age, lang) });
               const langLabel = book.language === 'ar' ? t('library.languageArabic') : t('library.languageEnglish');
               const unfinished = book.status !== 'complete';
+              const canRetry = book.status === 'failed' || book.status === 'cancelled';
+
               return (
                 <div key={book.id} className="book-card">
                   <BookCover
                     src={summaryCoverUrl(book)}
                     thumbSrc={summaryCoverThumbUrl(book)}
                     title={book.title}
+                    ageLabel={ageLabel}
+                    language={book.language}
                     onOpen={() => onOpen(book.id)}
                   >
-                    <div className="book-card-top">
-                      <p className={`book-card-title ${book.language === 'ar' ? 'arabic' : ''}`} dir="auto">
-                        {book.title}
-                      </p>
-                      <button
-                        type="button"
-                        className="book-card-fav"
-                        aria-pressed={book.favorite}
-                        title={t('library.favourite')}
-                        aria-label={t('library.favourite')}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void toggleFavorite(book);
-                        }}
-                      >
-                        <Star className={`h-3.5 w-3.5 ${book.favorite ? 'fill-current' : ''}`} aria-hidden="true" />
-                      </button>
-                    </div>
-
-                    <span className="book-card-age" aria-label={t('library.ageShort', { age: formatNumber(book.age, lang) })}>
-                      {t('library.ageBadge', { age: formatNumber(book.age, lang) })}
-                    </span>
-
-                    <div
-                      className="book-card-details"
-                      aria-label={t('library.cardDetailsAria')}
-                      onClick={() => onOpen(book.id)}
-                    >
-                      <div className="flex flex-wrap items-center gap-1">
-                        {book.bundled ? (
-                          <span className="chip inline-flex items-center gap-1 bg-purple/15 text-[10px] font-extrabold text-purple-dark">
-                            <BookOpen className="h-3 w-3" aria-hidden="true" />
-                            {t('library.starter')}
-                          </span>
-                        ) : null}
-                        {unfinished ? (
-                          <span className="chip chip-gold text-[10px]">
-                            {book.status === 'generating' ? t('library.statusWriting') : t('library.unfinishedBadge')}
-                          </span>
-                        ) : null}
+                    <div className="book-card-details" aria-label={t('library.cardDetailsAria')}>
+                      <div className="book-card-detail-heading">
+                        <p className="book-card-genre">{t(`genre.${book.genre}` as TranslationKey)}</p>
+                        <div className="book-card-tags">
+                          {book.bundled ? (
+                            <span className="book-card-tag book-card-tag-starter">
+                              <BookOpen className="h-3 w-3" aria-hidden="true" />
+                              {t('library.starter')}
+                            </span>
+                          ) : null}
+                          {unfinished ? (
+                            <span className="book-card-tag book-card-tag-status">
+                              {book.status === 'generating' ? t('library.statusWriting') : t('library.unfinishedBadge')}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
-                      <p className="text-[11px] font-semibold text-ink-muted">
-                        {t('library.byAuthor', { author: book.author })} ·{' '}
-                        {t('library.ageShort', { age: formatNumber(book.age, lang) })} ·{' '}
-                        <FileText className="inline h-3 w-3" aria-hidden="true" /> {pageLabel} · {formatShort(book.format, lang)} · {langLabel}
+                      <p className="book-card-meta">
+                        {t('library.byAuthor', { author: book.author })} · {pageLabel} · {formatShort(book.format, lang)} · {langLabel}
                       </p>
-                      <p className="text-[10px] font-medium text-ink-muted/80">
-                        {t(`genre.${book.genre}` as TranslationKey)} · {formatDate(book.createdAt, lang)}
-                      </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-1">
-                        {book.status === 'failed' || book.status === 'cancelled' ? (
+                      <p className="book-card-date">{formatDate(book.createdAt, lang)}</p>
+
+                      <div className="book-card-actions" role="group" aria-label={t('library.cardDetailsAria')}>
+                        <button
+                          type="button"
+                          className="book-card-action book-card-fav"
+                          aria-pressed={book.favorite}
+                          title={t('library.favourite')}
+                          aria-label={t('library.favourite')}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void toggleFavorite(book);
+                          }}
+                        >
+                          <Star className={`h-4 w-4 ${book.favorite ? 'fill-current' : ''}`} aria-hidden="true" />
+                        </button>
+                        {canRetry ? (
                           <button
-                            className="btn btn-primary px-2.5 py-1 text-[11px]"
+                            type="button"
+                            className="book-card-retry"
                             title={t('library.retryBook')}
                             onClick={(event) => {
                               event.stopPropagation();
@@ -310,30 +288,10 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
                             {t('library.resume')}
                           </button>
                         ) : null}
-                        <button
-                          className="btn btn-primary px-2.5 py-1 text-[11px]"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onOpen(book.id);
-                          }}
-                        >
-                          {t('library.read')}
-                        </button>
-                        <button
-                          className="btn btn-gold px-2 py-1 text-[11px]"
-                          title={t('library.downloadPdf')}
-                          aria-label={t('library.downloadPdf')}
-                          disabled={exporting === book.id}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void exportPdf(book);
-                          }}
-                        >
-                          {exporting === book.id ? '…' : t('library.pdf')}
-                        </button>
                         {!book.bundled ? (
                           <button
-                            className="btn btn-danger flex items-center gap-1 px-2 py-1 text-[11px]"
+                            type="button"
+                            className="book-card-action book-card-delete"
                             title={isOwner ? t('common.delete') : t('library.deleteOwnerOnlyAria')}
                             aria-label={isOwner ? t('common.delete') : t('library.deleteOwnerOnlyAria')}
                             onClick={(event) => {
@@ -343,7 +301,7 @@ export function LibraryScreen({ onOpen, onCreate, onRetry }: Props) {
                             }}
                           >
                             {!isOwner ? <Lock className="h-3 w-3" aria-hidden="true" /> : null}
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </button>
                         ) : null}
                       </div>

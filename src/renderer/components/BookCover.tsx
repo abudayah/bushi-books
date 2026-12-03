@@ -1,22 +1,25 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, MoreHorizontal } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 interface Props {
   src: string | null;
   thumbSrc?: string | null;
   title: string;
+  ageLabel: string;
+  language: 'en' | 'ar';
   className?: string;
   onOpen: () => void;
   children?: ReactNode;
 }
 
 /** A clean physical hardcover: uncropped pure cover artwork with spine, crease, and stacked page edges — no text or buttons over the art. */
-export function BookCover({ src, thumbSrc, title, className, onOpen, children }: Props) {
+export function BookCover({ src, thumbSrc, title, ageLabel, language, className, onOpen, children }: Props) {
   const { t } = useI18n();
   const preferred = thumbSrc ?? src;
   const [activeSrc, setActiveSrc] = useState<string | null>(preferred);
   const [loaded, setLoaded] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
@@ -49,7 +52,7 @@ export function BookCover({ src, thumbSrc, title, className, onOpen, children }:
   }, [activeSrc, handleError]);
 
   return (
-    <div className={`hardcover group aspect-[3/4] ${className ?? ''}`}>
+    <div className={`hardcover group aspect-[3/4] ${detailsOpen ? 'details-open' : ''} ${className ?? ''}`}>
       <button className="hardcover-board bg-cream" onClick={onOpen} aria-label={t('library.readBookAria', { title })}>
         {activeSrc ? (
           <>
@@ -66,7 +69,7 @@ export function BookCover({ src, thumbSrc, title, className, onOpen, children }:
               fetchPriority="high"
               onLoad={() => setLoaded(true)}
               onError={handleError}
-              className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-200 ${
+              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ${
                 loaded ? 'opacity-100' : 'opacity-0'
               }`}
               draggable={false}
@@ -77,10 +80,23 @@ export function BookCover({ src, thumbSrc, title, className, onOpen, children }:
             <BookOpen className="h-14 w-14 text-ink-muted" aria-hidden="true" />
           </span>
         )}
+        <span className={`book-cover-title-wrap ${language === 'ar' ? 'arabic' : ''}`}>
+          <span className="book-cover-title" dir="auto">{title}</span>
+        </span>
+        <span className="book-cover-age">{ageLabel}</span>
         <span className="hardcover-spine" aria-hidden="true" />
         <span className="hardcover-crease" aria-hidden="true" />
       </button>
       {children}
+      <button
+        type="button"
+        className="book-card-more"
+        aria-label={t('library.cardDetailsAria')}
+        aria-expanded={detailsOpen}
+        onClick={() => setDetailsOpen((open) => !open)}
+      >
+        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+      </button>
     </div>
   );
 }
