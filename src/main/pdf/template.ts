@@ -198,7 +198,9 @@ function renderLegacyStorySheet(
 
 function sceneSource(book: Book, page: BookPage, visual: SceneVisual): BookPage['image'] | null {
   if (visual.kind !== 'reuse-scene') return page.image;
-  const source = book.pages[visual.sourcePageIndex] ?? book.pages[visual.sourcePageIndex - 1];
+  const source =
+    book.pages.find((p) => p.index === visual.sourcePageIndex) ??
+    (visual.sourcePageIndex > 0 ? book.pages[visual.sourcePageIndex - 1] : book.pages[0]);
   return source?.image.file ? source.image : null;
 }
 
@@ -827,11 +829,11 @@ export function buildPdfHtml(
     max-width: 100%;
   }
   .scene-highlight {
-    margin: 8mm 0;
+    margin: 6mm 0;
     font-family: 'Fredoka', 'Noto Naskh Arabic', sans-serif;
-    font-size: 48pt;
+    font-size: 30pt;
     font-weight: 800;
-    line-height: .95;
+    line-height: 1.35;
     color: var(--book-accent);
     overflow-wrap: anywhere;
   }

@@ -13,12 +13,16 @@ import {
   GENRES,
   MAX_ACTIVE_CUSTOM_SKILLS,
   TASHKEEL_LEVELS,
+  type AgeTier,
   type Book,
   type BookImage,
   type BookPage,
   type BookSummary,
+  type BookThemeConfig,
+  type BookThemePresetId,
   type Genre,
   type PlannedBeat,
+  type SceneVisual,
   type TashkeelLevel,
 } from '../../shared/types';
 import { ensureDir, friendlyDiskError, readJson, safeSegment, writeJson } from './json';
@@ -44,6 +48,87 @@ function normalizeImage(input: unknown): BookImage {
   };
 }
 
+const BOOK_THEME_PRESET_IDS: readonly BookThemePresetId[] = [
+  'sunlit-meadow',
+  'midnight-lantern',
+  'pop-art',
+  'paper-and-ink',
+  'oceanic',
+];
+const AGE_TIERS: readonly AgeTier[] = ['1-4', '5-8', '9+'];
+const VISUAL_INTENSITIES = ['quiet', 'normal', 'dramatic'] as const;
+const REUSE_FOCUSES = ['left', 'center', 'right', 'zoom-in'] as const;
+const TYPOGRAPHIC_EMPHASES = ['sound-effect', 'whisper', 'pull-quote', 'chapter-break'] as const;
+const AMBIENT_MOODS = ['quiet', 'dramatic', 'warm'] as const;
+const AMBIENT_MOTIFS = ['stars', 'leaves', 'waves', 'clouds', 'dots'] as const;
+
+function normalizeBookTheme(input: unknown): BookThemeConfig | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const raw = input as Partial<BookThemeConfig>;
+  if (!BOOK_THEME_PRESET_IDS.includes(raw.presetId as BookThemePresetId)) return undefined;
+  const ageTier: AgeTier = AGE_TIERS.includes(raw.ageTier as AgeTier) ? (raw.ageTier as AgeTier) : '5-8';
+  const artStylePrompt = typeof raw.artStylePrompt === 'string' ? raw.artStylePrompt.trim() : '';
+  return {
+    presetId: raw.presetId as BookThemePresetId,
+    ageTier,
+    artStylePrompt,
+  };
+}
+
+function normalizeVisual(input: unknown): SceneVisual | undefined {
+  if (!input || typeof input !== 'object') return undefined;
+  const raw = input as Record<string, unknown>;
+  switch (raw.kind) {
+    case 'generated-full':
+      return {
+        kind: 'generated-full',
+        prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
+        ...(isImageAspect(raw.aspectRatio) ? { aspectRatio: raw.aspectRatio } : {}),
+      };
+    case 'generated-spot':
+      return {
+        kind: 'generated-spot',
+        prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
+      };
+    case 'reuse-scene': {
+      const sourcePageIndex = Number(raw.sourcePageIndex);
+      if (!Number.isInteger(sourcePageIndex) || sourcePageIndex < 0) return undefined;
+      const focus = REUSE_FOCUSES.includes(raw.focus as (typeof REUSE_FOCUSES)[number])
+        ? (raw.focus as (typeof REUSE_FOCUSES)[number])
+        : 'center';
+      return { kind: 'reuse-scene', sourcePageIndex, focus };
+    }
+    case 'typographic': {
+      const emphasis = TYPOGRAPHIC_EMPHASES.includes(raw.emphasis as (typeof TYPOGRAPHIC_EMPHASES)[number])
+        ? (raw.emphasis as (typeof TYPOGRAPHIC_EMPHASES)[number])
+        : 'pull-quote';
+      const highlightText = typeof raw.highlightText === 'string' && raw.highlightText.trim()
+        ? raw.highlightText.trim()
+        : undefined;
+      return {
+        kind: 'typographic',
+        emphasis,
+        ...(highlightText ? { highlightText } : {}),
+      };
+    }
+    case 'ambient': {
+      const mood = AMBIENT_MOODS.includes(raw.mood as (typeof AMBIENT_MOODS)[number])
+        ? (raw.mood as (typeof AMBIENT_MOODS)[number])
+        : 'quiet';
+      const motif = AMBIENT_MOTIFS.includes(raw.motif as (typeof AMBIENT_MOTIFS)[number])
+        ? (raw.motif as (typeof AMBIENT_MOTIFS)[number])
+        : undefined;
+      return {
+        kind: 'ambient',
+        mood,
+        ...(motif ? { motif } : {}),
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
 function normalizePage(input: unknown, index: number): BookPage {
   const raw = (input && typeof input === 'object' ? input : {}) as Partial<BookPage>;
   const panels = Array.isArray(raw.panels)
@@ -57,6 +142,10 @@ function normalizePage(input: unknown, index: number): BookPage {
         };
       })
     : [];
+  const visual = normalizeVisual(raw.visual);
+  const visualIntensity = VISUAL_INTENSITIES.includes(raw.visualIntensity as (typeof VISUAL_INTENSITIES)[number])
+    ? (raw.visualIntensity as (typeof VISUAL_INTENSITIES)[number])
+    : undefined;
   return {
     index,
     title: typeof raw.title === 'string' ? raw.title : '',
@@ -64,6 +153,8 @@ function normalizePage(input: unknown, index: number): BookPage {
     panels,
     image: normalizeImage(raw.image),
     layout: isPageLayout(raw.layout) ? raw.layout : undefined,
+    ...(visual ? { visual } : {}),
+    ...(visualIntensity ? { visualIntensity } : {}),
   };
 }
 
@@ -92,6 +183,7 @@ export function normalizeBook(input: unknown): Book | null {
   const pages = Array.isArray(raw.pages) ? raw.pages.map((p, i) => normalizePage(p, i + 1)) : [];
   const genre: Genre = GENRES.includes(raw.genre as Genre) ? (raw.genre as Genre) : 'adventure';
   const bible = raw.bible;
+  const bookTheme = normalizeBookTheme(raw.bookTheme);
   const characters = normalizeCharacters(raw.characters);
   const setting = normalizeSetting(raw.setting);
   const customSetting = typeof raw.customSetting === 'string' && raw.customSetting.trim() ? raw.customSetting.trim().slice(0, 200) : undefined;
@@ -149,6 +241,7 @@ export function normalizeBook(input: unknown): Book | null {
     pages,
     modelsUsed: raw.modelsUsed && typeof raw.modelsUsed === 'object' ? raw.modelsUsed : {},
     warnings: Array.isArray(raw.warnings) ? raw.warnings.filter((w): w is string => typeof w === 'string') : [],
+    ...(bookTheme ? { bookTheme } : {}),
     ...(characters.length > 0 ? { characters } : {}),
     ...(setting ? { setting } : {}),
     ...(customSetting ? { customSetting } : {}),

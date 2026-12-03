@@ -406,12 +406,6 @@ export class BookGenerator {
       : undefined;
     const format = resolveBookFormat(requestedLayout, request.format, age, request.genre);
     const requestedFrequency = normalizeIllustrationFrequency(request.illustrationFrequency);
-    const resolvedFrequency = requestedFrequency
-      ? resolveIllustrationFrequency(
-          requestedFrequency,
-          resolvedLayout ?? (format === 'graphic' ? 'comic-book' : 'text-and-picture'),
-        )
-      : undefined;
     const comicPanelCount =
       format === 'graphic'
         ? resolveComicPanelCount(normalizeComicPanelCount(request.comicPanelCount), age)
@@ -448,7 +442,7 @@ export class BookGenerator {
       ...(setting ? { setting } : {}),
       ...(customSetting ? { customSetting } : {}),
       ...(plot ? { plot } : {}),
-      ...(resolvedFrequency ? { illustrationFrequency: resolvedFrequency } : {}),
+      ...(requestedFrequency ? { illustrationFrequency: requestedFrequency } : {}),
       ...(resolvedLayout ? { pageLayout: resolvedLayout } : {}),
       ...(comicPanelCount ? { comicPanelCount } : {}),
       ...(request.isClassroom === true ? { isClassroom: true } : {}),
@@ -1042,10 +1036,25 @@ export class BookGenerator {
             const idx = positions[pos];
             const page = book.pages[idx];
             const layout = defaultPageLayout(book, page);
-            const aspect = page.visual?.kind === 'generated-full' && page.visual.aspectRatio ? page.visual.aspectRatio : aspectForLayout(layout);
+            const isSpot = page.visual?.kind === 'generated-spot';
+            const aspect: ImageAspect = isSpot
+              ? '1:1'
+              : page.visual?.kind === 'generated-full' && page.visual.aspectRatio
+                ? page.visual.aspectRatio
+                : aspectForLayout(layout);
             const size = sizeForAspect(aspect, 'dashscope');
             this.emit(job, 'page', 'Illustrating page ' + page.index + '…', 60 + (completedIllustrations / totalToPaint) * 38, page.index, book);
-            const image = await this.paint(job, book, page.image.prompt || page.text, (page.visual?.kind === 'generated-spot' ? 'spot-' : 'page-') + String(page.index).padStart(2, '0'), routes.page, size, aspect, safetyModel, storyProvider);
+            const image = await this.paint(
+              job,
+              book,
+              pagePrompt(book, page),
+              (isSpot ? 'spot-' : 'page-') + String(page.index).padStart(2, '0'),
+              routes.page,
+              size,
+              aspect,
+              safetyModel,
+              storyProvider,
+            );
             this.guard(job);
             const pages = [...book.pages];
             pages[idx] = { ...page, layout, image };
@@ -1516,13 +1525,18 @@ export class BookGenerator {
       if (index < 0) throw new Error('That page does not exist.');
       const page = book.pages[index];
       const layout = defaultPageLayout(book, page);
-      const aspect = aspectForLayout(layout);
+      const isSpot = page.visual?.kind === 'generated-spot';
+      const aspect: ImageAspect = isSpot
+        ? '1:1'
+        : page.visual?.kind === 'generated-full' && page.visual.aspectRatio
+          ? page.visual.aspectRatio
+          : aspectForLayout(layout);
       const size = sizeForAspect(aspect, 'dashscope');
       const image = await this.paint(
         job,
         book,
         pagePrompt(book, page),
-        `page-${String(page.index).padStart(2, '0')}`,
+        `${isSpot ? 'spot' : 'page'}-${String(page.index).padStart(2, '0')}`,
         routes.page,
         size,
         aspect,

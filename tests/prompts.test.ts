@@ -243,4 +243,32 @@ describe('outline and story prompt craft', () => {
     expect(compacted).toContain('detail1');
     expect(compacted).not.toContain('detail80');
   });
+
+  it('enforces 2D cartoon-only illustration style and forbids photorealism on cover, page, and spot prompts', () => {
+    const b: Book = {
+      ...book(),
+      bookTheme: {
+        presetId: 'sunlit-meadow',
+        ageTier: '1-4',
+        artStylePrompt: 'playful hand-drawn 2D cartoon picture-book art with warm pastel tones',
+      },
+    };
+    const cover = coverPrompt(b);
+    expect(cover).toMatch(/2D cartoon/i);
+    expect(cover).toMatch(/NO photorealism/i);
+    expect(cover).toContain('playful hand-drawn 2D cartoon picture-book art');
+
+    const fullPage = pagePrompt(b, b.pages[0]);
+    expect(fullPage).toMatch(/2D cartoon/i);
+    expect(fullPage).toMatch(/NO photorealism/i);
+    expect(fullPage).toContain('playful hand-drawn 2D cartoon picture-book art');
+
+    const spotPage = pagePrompt(b, {
+      ...b.pages[0],
+      visual: { kind: 'generated-spot', prompt: 'A little brass compass' },
+    });
+    expect(spotPage).toContain('spot illustration vignette');
+    expect(spotPage).toMatch(/2D cartoon/i);
+    expect(spotPage).toMatch(/NO photorealism/i);
+  });
 });

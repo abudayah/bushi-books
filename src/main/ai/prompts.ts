@@ -395,10 +395,13 @@ export function singlePassStoryMessages(request: GenerateRequest, author: string
     'Return exactly ' + request.pageCount + ' pages in story order and nothing outside the JSON object.',
     'Age tier: ' + tier + '. ' + singlePassBudgetInstruction(request.age, request.pageCount),
     'This is ONE planning pass: fully write title, theme, style bible, page prose/dialogue, and visual plan now. Do not output an outline or ask for a second story pass.',
-    'Every page has exactly one visual kind. generated-* prompts are detailed English art direction; other kinds must not request an image.',
-    'reuse-scene sourcePageIndex must point to an earlier generated-full page, never the current or a future page.',
+    'Pick bookTheme.presetId to match the story mood, genre, and age: sunlit-meadow (bright nature/toddlers), midnight-lantern (bedtime/night/cozy), pop-art (playful/comic/energetic), paper-and-ink (ages 9+/history/mystery), oceanic (sea/science/discovery).',
+    'Vary visualIntensity deliberately across pages: use "dramatic" on 1-2 climactic or turning-point generated-full pages for full-bleed cinematic spreads, "normal" for balanced illustrated spreads, and "quiet" for gentle breathing moments.',
+    'Every page has exactly one visual kind. generated-* prompts are detailed English 2D cartoon art direction; other kinds must not request an image.',
+    'Cartoon-only illustration lock: bookTheme.artStylePrompt, styleBible.style, and every visual.prompt MUST describe playful 2D children’s cartoon / storybook illustration only — NEVER photorealistic, NEVER photographs, NEVER live-action, NEVER 3D CGI render.',
+    'reuse-scene sourcePageIndex must point to an earlier generated-full page (1-based page number), never the current or a future page.',
     'All styleBible.characters[].visualAnchor and every visual.prompt MUST be English, even for Arabic books. Reader-facing fields follow the story language.',
-    'Use typographic for sound-effect, whisper, pull-quote or chapter-break moments; use ambient for breathing space.',
+    'Use typographic for sound-effect, whisper, pull-quote or chapter-break moments (keep highlightText to 1-3 short punchy words max); use ambient for breathing space.',
   ];
   const user = 'Create a complete single-pass structured story plan.\nFormat: ' + (request.format === 'graphic' ? 'graphic novel' : 'chapter book') + '\nTitle: ' + titleInstruction + '\nAuthor: ' + author + '\nGenre: ' + GENRE_LABELS[request.genre] + ' — ' + genreSeed(request.genre) + '\nStory idea: ' + (request.idea || '(invent a delightful story that fits the request)') + '\nLanguage: ' + language + '\nExact page count: ' + request.pageCount + '\nAge: ' + request.age + '\nAge style: ' + style.vocabulary + '\n' + (settingDesc ? 'Setting: ' + settingDesc + '\n' : '') + (plotDesc ? 'Plot: ' + plotDesc + '\n' : '') + (customCast ? 'Child-defined characters:\n' + customCast + '\n' : '') + (references ? '\n' + references + '\n' : '') + '\nReturn exactly this JSON shape:\n' + schema + '\n\nRules:\n- ' + rules.join('\n- ') + '\n- Page 1 hooks immediately; middle pages end on a page-turn hook; final page resolves warmly.\n- Protagonist agency and existing Bushi safety guardrails apply. No markdown fences, commentary, or extra keys.';
   return [{ role: 'system', content: systemPrompt(context) }, { role: 'user', content: user }];
@@ -628,6 +631,9 @@ ${previousTail ? `\nThe previous page ended with:\n"${previousTail}"\nContinue s
   ];
 }
 
+const CARTOON_ONLY_STYLE_RULE =
+  '2D children’s cartoon storybook illustration only — playful bold friendly cartoon shapes, expressive stylized characters, crisp outlines or soft 2D gouache shading; strictly NO photorealism, NO photographs, NO real-life humans or real animals, NO live-action, NO 3D CGI render';
+
 const NO_TEXT_RULE =
   'no text, letters, signs, labels or writing anywhere in the image — the artwork must contain absolutely no text of any kind: no title, no letters, no Arabic script, no English words, no calligraphy, no numbers, no captions, no speech bubbles, no comic sound-effect lettering, no lettering on signs, books or clothing, no logos, no watermark, no signature, in any language or script, and absolutely no decorative border, no picture frame, no colored matting, and no letterboxing';
 
@@ -670,8 +676,15 @@ function styleSuffix(book: Book, characters: CharacterNote[], maxActorsLabel = '
   const cast = formatCharacterAnchors(characters);
   const settingDesc = settingPromptDescription(book.setting, book.customSetting);
   const settingLine = book.bible.setting || settingDesc || '';
+  const themeArtStyle = book.bookTheme?.artStylePrompt?.trim() ?? '';
+  const bibleStyle = book.bible.style.trim();
+  const artDirection =
+    themeArtStyle && bibleStyle && themeArtStyle.toLowerCase() !== bibleStyle.toLowerCase()
+      ? `${bibleStyle}; ${themeArtStyle}`
+      : bibleStyle || themeArtStyle || 'simple, clean 2D children cartoon storybook illustration, bold friendly shapes, soft flat shading, uncluttered background';
   return [
-    book.bible.style || 'simple, clean 2D children storybook illustration, bold friendly shapes, soft flat shading, uncluttered background',
+    CARTOON_ONLY_STYLE_RULE,
+    artDirection,
     `colour palette: ${palette}`,
     cast ? `locked character appearance (keep exact clothing and headscarf/hair colours identical): ${cast}` : '',
     settingLine ? `setting: ${settingLine}` : '',
@@ -710,7 +723,7 @@ export function coverPrompt(book: Book, customSkillBlock = ''): string {
     coverCast.length > 0
       ? `\nFeatured characters (MUST match these exact locked designs — identical age, hair or headscarf colour, modest outfit, footwear, and signature prop as the interior story pages): ${formatCharacterAnchors(coverCast)}.`
       : '';
-  return `Pure wordless 2D children's book cover illustration — artwork ONLY, absolutely ZERO text, ZERO typography, ZERO borders or matting.
+  return `Pure wordless 2D cartoon children's book cover illustration — artwork ONLY, absolutely ZERO text, ZERO typography, ZERO borders or matting.
 Depict the main hero of "${book.title}" in one iconic, atmospheric, story-true moment: ${book.outline}${castBlock}
 Composition: exact vertical 3:4 portrait, edge-to-edge full-bleed artwork with the environment continuing naturally to all four edges. Make the 1 to 2 featured characters large, expressive, and immediately recognizable at thumbnail size; together they should occupy approximately 55–70% of the canvas height. Keep faces, hands, and signature props at least 12-15% inside the canvas edges without making the characters tiny or distant; extend the environment behind this inset so there is no blank margin. Use the upper area as a calm but fully illustrated part of the scene so the application can overlay the title; never leave a blank header or footer. Keep one lower corner visually calm for a small age badge. One iconic story moment, one clear focal point, no collage, no mockup, no frame, no borders, no matting.
 ${styleSuffix(book, coverCast, '1 to 2 characters')}.
@@ -759,16 +772,21 @@ export function pagePrompt(book: Book, page: BookPage): string {
   const composition = layoutCompositionDirective(layout, effectivePanelCount);
 
   if (layout === 'comic-strip') {
-    return `Clean 2D graphic novel illustration. ${base}
+    return `Clean 2D cartoon graphic novel illustration. ${base}
 ${composition}. Bold clean cartoon shapes, expressive faces, one clear action per panel with natural hand placement, uncluttered backgrounds, 12-15% safe margin inside each panel so heads and hats are never cut off, ZERO speech bubbles, ZERO captions, ZERO sound-effect letters anywhere in the artwork. ${styleSuffix(book, sceneCast, 'at most 1 to 3 characters')}.`;
   }
 
+  if (page.visual?.kind === 'generated-spot') {
+    return `Clean 2D cartoon children's storybook spot illustration vignette. ${base}
+Square 1:1 centered single focal motif or character moment on a soft uncluttered pastel background, zero borders or frames, natural hand placement. ${styleSuffix(book, sceneCast, '1 to 2 main characters')}.`;
+  }
+
   if (bookLayout === 'picture-book') {
-    return `Expansive, heartwarming 2D children's picture-book illustration. ${base}
+    return `Expansive, heartwarming 2D cartoon children's picture-book illustration. ${base}
 ${composition}. Rich visual storytelling with 1 to 2 focal characters, natural hand placement, and a charming, open storybook background. ${styleSuffix(book, sceneCast, '1 to 2 main characters')}.`;
   }
 
-  return `Clean, uncluttered 2D children's storybook illustration. ${base}
+  return `Clean, uncluttered 2D cartoon children's storybook illustration. ${base}
 ${composition}. One clear focal moment with natural hand placement and a calm, atmospheric background. ${styleSuffix(book, sceneCast, 'at most 1 to 3 characters')}.`;
 }
 

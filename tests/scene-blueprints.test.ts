@@ -113,4 +113,33 @@ describe('BookTheme and scene blueprints', () => {
     expect(html).toContain('scene-ambient scene-ambient-quiet');
     expect(html).not.toContain('class="sheet scene-sheet scene-camera-pan');
   });
+
+  it('resolves 1-based reuse-scene sourcePageIndex to the matching page image', () => {
+    const book = bookWithVisual({ kind: 'generated-full', prompt: 'hero' });
+    book.pageCount = 2;
+    book.pages = [
+      {
+        index: 1,
+        title: 'First Page',
+        text: 'Start.',
+        panels: [],
+        image: { file: 'assets/page-01.png', prompt: 'hero', source: 'ai', model: 'gemini' },
+        visual: { kind: 'generated-full', prompt: 'hero' },
+        visualIntensity: 'dramatic',
+      },
+      {
+        index: 2,
+        title: 'Second Page',
+        text: 'Zoom in.',
+        panels: [],
+        image: { file: null, prompt: '', source: 'none', model: null },
+        visual: { kind: 'reuse-scene', sourcePageIndex: 1, focus: 'zoom-in' },
+        visualIntensity: 'normal',
+      },
+    ];
+    const html = buildPdfHtml(book);
+    expect(html).toContain('scene-sheet scene-full-bleed');
+    expect(html).toContain('scene-sheet scene-camera-pan');
+    expect(html).toContain('assets/page-01.png');
+  });
 });

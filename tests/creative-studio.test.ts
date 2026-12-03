@@ -404,4 +404,85 @@ describe('illustration frequency skipping during BookGenerator execution', () =>
     expect(saved.bible.characters.some((c) => c.name === 'Zizo')).toBe(true);
     expect(saved.bible.characters.some((c) => c.name === 'Bolt-7')).toBe(true);
   });
+
+  it('honors the single-pass visual plan on bushi-decides and sends full cartoon pagePrompt on initial generation', async () => {
+    chatJsonMock.mockImplementation(async () => ({
+      title: 'The Quiet Garden',
+      bookTheme: {
+        presetId: 'midnight-lantern',
+        ageTier: '5-8',
+        artStylePrompt: '2D cartoon storybook with warm lantern glow',
+      },
+      styleBible: {
+        setting: 'a cozy moonlit garden',
+        style: '2D cartoon storybook illustration',
+        palette: ['#172554', '#FBBF24'],
+        characters: [{ name: 'Zizo', description: 'wearing bright teal tunic', visualAnchor: 'cheerful 7-year-old in bright teal long-sleeved tunic' }],
+      },
+      pages: [
+        {
+          title: 'Page 1',
+          text: 'Zizo stepped into the garden.',
+          panels: [],
+          visualIntensity: 'dramatic',
+          visual: { kind: 'generated-full', prompt: 'Zizo holding a lantern in the moonlit garden', aspectRatio: '3:4' },
+        },
+        {
+          title: 'Page 2',
+          text: 'Whoosh went the wind!',
+          panels: [],
+          visualIntensity: 'dramatic',
+          visual: { kind: 'typographic', emphasis: 'sound-effect', highlightText: 'WHOOSH!' },
+        },
+        {
+          title: 'Page 3',
+          text: 'Zizo spotted a glowing firefly.',
+          panels: [],
+          visualIntensity: 'normal',
+          visual: { kind: 'generated-spot', prompt: 'A glowing cartoon firefly on a leaf' },
+        },
+        {
+          title: 'Page 4',
+          text: 'All was calm.',
+          panels: [],
+          visualIntensity: 'quiet',
+          visual: { kind: 'ambient', mood: 'quiet', motif: 'stars' },
+        },
+      ],
+    }));
+
+    const { bookId } = generator.start(
+      makeRequest({
+        pageCount: 4,
+        illustrationFrequency: 'bushi-decides',
+        pageLayout: 'picture-book',
+      }),
+    );
+    const final = await settle();
+    expect(final.phase).toBe('done');
+
+    // Cover (1) + Page 1 (generated-full) + Page 3 (generated-spot) = 3 image calls (Pages 2 & 4 skipped!)
+    expect(generateImageMock).toHaveBeenCalledTimes(3);
+
+    // Page image prompt uses full pagePrompt() with 2D cartoon-only guard & NO_TEXT_RULE, not bare raw prompt
+    const pageImageCallPrompts = generateImageMock.mock.calls.slice(1).map((call) => String(call[2]));
+    for (const p of pageImageCallPrompts) {
+      expect(p).toMatch(/2D cartoon/i);
+      expect(p).toMatch(/NO photorealism/i);
+      expect(p).toMatch(/no text, letters/i);
+    }
+
+    // Reloaded book preserves bookTheme, visual, and visualIntensity
+    const saved = library.get(bookId)!;
+    expect(saved.illustrationFrequency).toBe('bushi-decides');
+    expect(saved.bookTheme?.presetId).toBe('midnight-lantern');
+    expect(saved.pages[0].visual?.kind).toBe('generated-full');
+    expect(saved.pages[0].visualIntensity).toBe('dramatic');
+    expect(saved.pages[1].visual?.kind).toBe('typographic');
+    expect(saved.pages[1].image.file).toBeNull();
+    expect(saved.pages[2].visual?.kind).toBe('generated-spot');
+    expect(saved.pages[2].image.file).toBeTruthy();
+    expect(saved.pages[3].visual?.kind).toBe('ambient');
+    expect(saved.pages[3].image.file).toBeNull();
+  });
 });

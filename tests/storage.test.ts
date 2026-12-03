@@ -344,4 +344,70 @@ describe('Security, durability, migrations, trash, and backup', () => {
     expect(imported.imported).toBe(1);
     expect(destLib.get('b-backup-1')?.title).toBe('The Moon That Forgot to Sleep');
   });
+
+  it('preserves bookTheme, page.visual variants, and visualIntensity across save and reload', () => {
+    const lib = new LibraryStore(root);
+    const rich: Book = {
+      ...sampleBook('b-scenes', 'kid_1'),
+      pageCount: 5,
+      bookTheme: {
+        presetId: 'midnight-lantern',
+        ageTier: '5-8',
+        artStylePrompt: 'warm 2D cartoon gouache illustration',
+      },
+      pages: [
+        {
+          index: 1,
+          title: 'Opening',
+          text: 'The lantern glowed.',
+          panels: [],
+          image: { file: 'assets/page-01.png', prompt: 'lantern', source: 'ai', model: 'gemini', aspect: '3:4' },
+          visual: { kind: 'generated-full', prompt: 'lantern scene', aspectRatio: '3:4' },
+          visualIntensity: 'dramatic',
+        },
+        {
+          index: 2,
+          title: 'Close Up',
+          text: 'She smiled.',
+          panels: [],
+          image: { file: null, prompt: '', source: 'none', model: null },
+          visual: { kind: 'reuse-scene', sourcePageIndex: 1, focus: 'zoom-in' },
+          visualIntensity: 'normal',
+        },
+        {
+          index: 3,
+          title: 'Sound',
+          text: 'A soft knock.',
+          panels: [],
+          image: { file: null, prompt: '', source: 'none', model: null },
+          visual: { kind: 'typographic', emphasis: 'sound-effect', highlightText: 'KNOCK!' },
+          visualIntensity: 'dramatic',
+        },
+        {
+          index: 4,
+          title: 'Detail',
+          text: 'A tiny brass key.',
+          panels: [],
+          image: { file: 'assets/spot-04.png', prompt: 'brass key', source: 'ai', model: 'gemini', aspect: '1:1' },
+          visual: { kind: 'generated-spot', prompt: 'cartoon brass key' },
+          visualIntensity: 'normal',
+        },
+        {
+          index: 5,
+          title: 'Rest',
+          text: 'Good night.',
+          panels: [],
+          image: { file: null, prompt: '', source: 'none', model: null },
+          visual: { kind: 'ambient', mood: 'warm', motif: 'stars' },
+          visualIntensity: 'quiet',
+        },
+      ],
+    };
+
+    lib.save(rich);
+    const reloaded = lib.get('b-scenes')!;
+    expect(reloaded.bookTheme).toEqual(rich.bookTheme);
+    expect(reloaded.pages.map((p) => p.visual)).toEqual(rich.pages.map((p) => p.visual));
+    expect(reloaded.pages.map((p) => p.visualIntensity)).toEqual(['dramatic', 'normal', 'dramatic', 'normal', 'quiet']);
+  });
 });
