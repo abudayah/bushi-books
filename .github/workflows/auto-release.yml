@@ -1,0 +1,105 @@
+name: Auto Release Desktop
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'assets/**'
+      - 'build/**'
+      - 'skills/**'
+      - 'starter-books/**'
+      - 'electron-builder.yml'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - 'tsconfig.node.json'
+      - 'tsconfig.web.json'
+      - 'scripts/build-main.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+
+# Serialize bumps so concurrent pushes to main never race on version tags.
+concurrency:
+  group: auto-release-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  bump-and-release:
+    name: Auto-bump desktop version and trigger release
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      !contains(github.event.head_commit.message, '[skip release]') &&
+      !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Verify package and lockfile versions agree
+        run: node scripts/release/verify-version.mjs
+
+      - name: Bump patch version, tag, and push if needed
+        id: bump
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git fetch --tags origin
+
+          # If HEAD already has a v* tag (for example pushed alongside main), do nothing.
+          existing_head_tag="$(git tag --points-at HEAD 'v*' | head -n 1 || true)"
+          if [[ -n "$existing_head_tag" ]]; then
+            echo "HEAD is already tagged with $existing_head_tag; skipping auto-bump."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          current_version="$(node -p "require('./package.json').version")"
+          current_tag="v${current_version}"
+
+          if git rev-parse -q --verify "refs/tags/${current_tag}" >/dev/null; then
+            # Normal path: current version is already tagged, so bump patch in both
+            # package.json and package-lock.json, commit on main, and tag the new commit.
+            new_tag="$(npm version patch -m 'chore(release): bump version to v%s [skip release]')"
+            node scripts/release/verify-version.mjs --tag "$new_tag"
+            git push origin main "$new_tag"
+            release_tag="$new_tag"
+          else
+            # Manual version bump was already committed without a tag; tag HEAD directly.
+            node scripts/release/verify-version.mjs --tag "$current_tag"
+            git tag "$current_tag"
+            git push origin "$current_tag"
+            release_tag="$current_tag"
+          fi
+
+          echo "Prepared release tag $release_tag."
+          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+
+      - name: Trigger Release workflow
+        if: steps.bump.outputs.should_release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml --ref main -f tag="$RELEASE_TAG"
+          echo "Dispatched release.yml for $RELEASE_TAG."

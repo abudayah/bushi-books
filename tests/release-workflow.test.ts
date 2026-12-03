@@ -125,6 +125,18 @@ describe('release workflow', () => {
     expect(workflow).toContain('--draft=false');
     expect(workflow).not.toMatch(/gh api[^\n]*\/releases\/tags\//);
   });
+
+  it('auto-bumps and dispatches release.yml on desktop path changes while ignoring cloud and docs', () => {
+    const workflow = readFileSync(path.join(repoRoot, '.github', 'workflows', 'auto-release.yml'), 'utf8');
+
+    expect(workflow).toContain("- 'src/**'");
+    expect(workflow).toContain("- 'electron-builder.yml'");
+    expect(workflow).not.toContain("'cloud/**'");
+    expect(workflow).not.toContain("'docs/**'");
+    expect(workflow).toContain('[skip release]');
+    expect(workflow).toContain('npm version patch');
+    expect(workflow).toContain('gh workflow run release.yml --ref main -f tag="$RELEASE_TAG"');
+  });
 });
 
 describe('release checksum generation', () => {
