@@ -733,10 +733,11 @@ describe('cloud quota and revocation errors surface friendly messages', () => {
     });
     const last = await waitForDone(events);
     expect(last.phase).toBe('error');
-    expect(last.error).toMatch(/Bushi Cloud.*504/i);
-    expect(last.error).not.toContain('qwen4-max');
+    expect(last.error).toMatch(/too long/i);
+    expect(last.error).not.toMatch(/504|bushi-cloud|qwen4-max/i);
     const serializedLog = JSON.stringify(last.debugLog);
     expect(serializedLog).toContain('bushi-cloud');
+    expect(serializedLog).toContain('504');
     expect(serializedLog).not.toContain('qwen4-max');
     expect(serializedLog).not.toContain('qwen3.8-max');
   });

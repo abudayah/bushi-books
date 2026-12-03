@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ArrowLeft, BookOpen, Sparkles } from 'lucide-react';
+import { formatErrorForUser } from '../../shared/errors';
 import type { DebugLogEntry, GenerationPhase, GenerationProgress, RouteTask } from '../../shared/types';
 import { useI18n, type TranslationKey } from '../i18n';
 import { imageUrl } from '../lib/api';
@@ -16,12 +17,16 @@ interface Props {
 
 export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, onRetry }: Props) {
   const { capabilities } = useApp();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const finished = progress.phase === 'done' || progress.phase === 'cancelled' || progress.phase === 'error';
   const book = progress.book;
   const cover = book ? imageUrl(book.id, book.cover) : null;
   const lastPage = book?.pages.filter((page) => page.image.file).slice(-1)[0];
   const preview = book && lastPage ? imageUrl(book.id, lastPage.image) : cover;
+  const displayMessage =
+    progress.phase === 'error'
+      ? formatErrorForUser(progress.message, { developerMode: capabilities.developerModeEnabled, lang })
+      : progress.message;
 
   return (
     <div className="fade-in mx-auto flex max-w-3xl flex-col items-center gap-6 py-6 text-center">
@@ -42,7 +47,7 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, 
         <h1 className="text-2xl font-extrabold text-ink">
           {t(`progress.phase.${progress.phase}` as TranslationKey)}
         </h1>
-        <p className="mt-2 min-h-6 max-w-xl text-sm font-semibold text-ink-muted">{progress.message}</p>
+        <p className="mt-2 min-h-6 max-w-xl text-sm font-semibold text-ink-muted">{displayMessage}</p>
       </div>
 
       <div className="w-full max-w-xl">
@@ -71,7 +76,7 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, 
         </div>
       ) : null}
 
-      {book && book.warnings.length > 0 ? (
+      {capabilities.developerModeEnabled && book && book.warnings.length > 0 ? (
         <details className="w-full max-w-xl rounded-2xl border-2 border-ink bg-cream px-4 py-3 text-start">
           <summary className="cursor-pointer text-sm font-bold text-ink">
             {t('progress.notesFromBushi', { count: book.warnings.length })}

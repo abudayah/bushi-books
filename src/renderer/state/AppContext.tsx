@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -16,6 +17,7 @@ import {
   type AiCapabilities,
   type AiOperation,
 } from '../../shared/access';
+import { formatErrorForUser } from '../../shared/errors';
 import { DEFAULT_THEME, resolveColorMode } from '../../shared/themes';
 import type {
   AppInfo,
@@ -134,9 +136,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const errorDisplayRef = useRef<{ developerMode: boolean; lang: UiLanguage }>({
+    developerMode: false,
+    lang: 'en',
+  });
+  errorDisplayRef.current = {
+    developerMode: cloudStatus?.capabilities.developerModeEnabled === true,
+    lang: config?.uiLanguage === 'ar' ? 'ar' : 'en',
+  };
+
   const notify = useCallback((text: string, tone: Toast['tone'] = 'info') => {
     const id = Date.now() + Math.random();
-    setToasts((current) => [...current, { id, text, tone }]);
+    const displayText = tone === 'bad' ? formatErrorForUser(text, errorDisplayRef.current) : text;
+    setToasts((current) => [...current, { id, text: displayText, tone }]);
     setTimeout(() => setToasts((current) => current.filter((t) => t.id !== id)), 5200);
   }, []);
 

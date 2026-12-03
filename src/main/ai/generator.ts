@@ -242,9 +242,9 @@ function friendlyGenerationError(detail: string, storyProvider: StoryProvider, c
   }
   if (cloudActive) {
     if (/\(504\)|timed out|timeout/i.test(detail)) {
-      return 'Bushi Cloud took too long to respond (504). Please try again in a moment.';
+      return 'Bushi took a little too long this time. Please try again in a moment.';
     }
-    return 'Bushi Cloud couldn’t finish the story right now. Please try again in a moment.';
+    return 'Bushi couldn’t finish the story right now. Please try again in a moment.';
   }
   if (storyProvider === 'gemini') {
     if (/api key was rejected/i.test(detail)) {

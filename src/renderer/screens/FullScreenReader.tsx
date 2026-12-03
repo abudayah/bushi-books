@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_TTS_SPEED, DEFAULT_TTS_VOICE } from '../../shared/catalog';
+import { formatErrorForUser } from '../../shared/errors';
 import { extractSheetTargets } from '../../shared/readerFeedback';
 import { formatSheetLocation, keyTurnDelta, navDelta, readerNav, type SheetRef } from '../../shared/readerNav';
 import type { Book } from '../../shared/types';
@@ -15,7 +16,7 @@ import { BookSheet, type Sheet } from '../components/BookSheet';
 import { PageFeedbackMenu } from '../components/PageFeedbackMenu';
 import { ReadAloudControls } from '../components/ReadAloudControls';
 import { useI18n } from '../i18n';
-import { api, errorMessage, formatNumber } from '../lib/api';
+import { api, formatNumber } from '../lib/api';
 import { useReadAloud } from '../lib/useReadAloud';
 import { useApp } from '../state/AppContext';
 
@@ -108,11 +109,13 @@ export function FullScreenReader({
       });
       setWordExplanation(result.explanation);
     } catch (error) {
-      if (!reportAiError('explainWord', error)) setWordExplanation(errorMessage(error));
+      if (!reportAiError('explainWord', error)) {
+        setWordExplanation(formatErrorForUser(error, { developerMode: capabilities.developerModeEnabled, lang }));
+      }
     } finally {
       setExplainingWord(false);
     }
-  }, [index, rtl, selectedWord, sheets, requestAi, reportAiError]);
+  }, [index, rtl, selectedWord, sheets, requestAi, reportAiError, capabilities.developerModeEnabled, lang]);
 
   const captureSelection = useCallback(() => {
     const value = window.getSelection()?.toString().trim() ?? '';
