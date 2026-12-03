@@ -1,0 +1,198 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1120" viewBox="0 0 1800 1120" role="img" aria-labelledby="title desc">
+<title id="title">Bushi Books AI model workflow</title>
+<desc id="desc">AI-centric workflow from the story wizard through single-pass story planning, deterministic normalization, safety and Arabic checks, model-routed illustration, and local progressive reading. An Amplify Gen 3 backend routes text, image and voice tasks to configured AI model providers.</desc>
+<defs>
+ <marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8290a4"/></marker>
+ <filter id="shadow" x="-15%" y="-15%" width="130%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#1c2a44" flood-opacity=".08"/></filter>
+ <linearGradient id="gem" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4285f4"/><stop offset=".5" stop-color="#a142f4"/><stop offset="1" stop-color="#fbbc04"/></linearGradient>
+</defs>
+<rect width="1800" height="1120" fill="#ffffff"/>
+<text x="45" y="48" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" font-weight="800" fill="#7c55d9" text-anchor="start" >BUSHI BOOKS</text>
+<text x="45" y="88" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="29" font-weight="850" fill="#17253d" text-anchor="start" >AI BOOK-CREATION WORKFLOW</text>
+<text x="47" y="114" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" font-weight="500" fill="#68778e" text-anchor="start" >One orchestrated pipeline. Task-specific model routing. Books stay local.</text>
+<rect x="1505" y="64" width="245" height="24" rx="12" fill="#edf3fb" stroke="none" stroke-width="0" />
+<text x="1627.5" y="80" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="700" fill="#52637c" text-anchor="middle" >CURRENT IMPLEMENTATION · MAIN</text>
+<rect x="35" y="145" width="1730" height="410" rx="24" fill="#f8faff" stroke="#dce5f1" stroke-width="1.4" />
+<text x="62" y="180" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="800" fill="#6b7a91" text-anchor="start" >FROM IDEA TO ILLUSTRATED BOOK</text>
+<path d="M275 317H330" fill="none" stroke="#8290a4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr)"/>
+<path d="M560 317H615" fill="none" stroke="#8290a4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr)"/>
+<path d="M845 317H900" fill="none" stroke="#8290a4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr)"/>
+<path d="M1130 317H1185" fill="none" stroke="#8290a4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr)"/>
+<path d="M1415 317H1470" fill="none" stroke="#8290a4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr)"/>
+<rect x="55" y="205" width="220" height="225" rx="18" fill="#ffffff" stroke="#6b59d3" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="55" y="205" width="220" height="6" rx="3" fill="#6b59d3" stroke="#6b59d3" stroke-width="0" />
+<rect x="69" y="220" width="67" height="24" rx="12" fill="#6b59d3" stroke="none" stroke-width="0" />
+<text x="102.5" y="236" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" >01  DEVICE</text>
+<g transform="translate(133 250) scale(1)" fill="none" stroke="#6b59d3" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 48 43 20l9 9-28 28-12 3z"/><path d="m39 24 9 9M13 60h40"/></g>
+<text x="165" y="342" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="800" fill="#1d2b41" text-anchor="middle" >STORY WIZARD</text>
+<text x="165" y="368" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#59677b" text-anchor="middle" >Idea · age · format</text>
+<text x="165" y="387" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#59677b" text-anchor="middle" >Optional voice dictation</text>
+<rect x="340" y="205" width="220" height="225" rx="18" fill="#ffffff" stroke="#4876d2" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="340" y="205" width="220" height="6" rx="3" fill="#4876d2" stroke="#4876d2" stroke-width="0" />
+<rect x="354" y="220" width="67" height="24" rx="12" fill="#4876d2" stroke="none" stroke-width="0" />
+<text x="387.5" y="236" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" >02  TEXT MODEL</text>
+<g transform="translate(418 250) scale(1)" fill="none" stroke="#4876d2" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M32 13c-8-11-23-4-21 7-10 5-8 20 1 23-5 12 7 20 18 15M32 13c8-11 23-4 21 7 10 5 8 20-1 23 5 12-7 20-18 15M32 13v45M18 28c8-2 12 4 14 10M46 28c-8-2-12 4-14 10M19 47c5-3 10-1 13 4M45 47c-5-3-10-1-13 4"/></g>
+<text x="450" y="342" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="800" fill="#1d2b41" text-anchor="middle" >SINGLE-PASS PLAN</text>
+<text x="450" y="368" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#59677b" text-anchor="middle" >Story + scene JSON</text>
+<text x="450" y="387" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#59677b" text-anchor="middle" >Style bible · page beats</text>
+<rect x="625" y="205" width="220" height="225" rx="18" fill="#ffffff" stroke="#278a9a" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="625" y="205" width="220" height="6" rx="3" fill="#278a9a" stroke="#278a9a" stroke-width="0" />
+<rect x="639" y="220" width="67" height="24" rx="12" fill="#278a9a" stroke="none" stroke-width="0" />
+<text x="672.5" y="236" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" >03  DEVICE</text>
+<g transform="translate(703 250) scale(1)" fill="none" stroke="#278a9a" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 19h38M13 32h38M13 45h38M13 58h38"/><circle cx="25" cy="19" r="5" fill="#fff"/><circle cx="42" cy="32" r="5" fill="#fff"/><circle cx="21" cy="45" r="5" fill="#fff"/><circle cx="35" cy="58" r="5" fill="#fff"/></g>
+<text x="735" y="342" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="800" fill="#1d2b41" text-anchor="middle" >NORMALIZE</text>
+<text x="735" y="368" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#59677b" text-anchor="middle" >Age-based visual budget</text>
+<text x="735" y="387" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#59677b" text-anchor="middle" >Deterministic page layouts</text>
+<rect x="910" y="205" width="220" height="225" rx="18" fill="#ffffff" stroke="#d28a32" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="910" y="205" width="220" height="6" rx="3" fill="#d28a32" stroke="#d28a32" stroke-width="0" />
+<rect x="924" y="220" width="67" height="24" rx="12" fill="#d28a32" stroke="none" stroke-width="0" />
+<text x="957.5" y="236" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" >04  GUARDRAILS</text>
+<g transform="translate(988 250) scale(1)" fill="none" stroke="#d28a32" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M32 9 53 17v16c0 15-10 23-21 29C21 56 11 48 11 33V17z"/><path d="m21 33 8 8 16-18"/></g>
+<text x="1020" y="342" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="800" fill="#1d2b41" text-anchor="middle" >VALIDATE</text>
+<text x="1020" y="368" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#59677b" text-anchor="middle" >Safety + Arabic checks</text>
+<text x="1020" y="387" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#59677b" text-anchor="middle" >Arabic repair: one pass max</text>
+<rect x="1195" y="205" width="220" height="225" rx="18" fill="#ffffff" stroke="#e06c50" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1195" y="205" width="220" height="6" rx="3" fill="#e06c50" stroke="#e06c50" stroke-width="0" />
+<rect x="1209" y="220" width="67" height="24" rx="12" fill="#e06c50" stroke="none" stroke-width="0" />
+<text x="1242.5" y="236" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" >05  IMAGE MODEL</text>
+<g transform="translate(1273 250) scale(1)" fill="none" stroke="#e06c50" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="10" y="13" width="44" height="36" rx="5"/><circle cx="42" cy="24" r="4"/><path d="m13 43 13-13 9 9 7-7 10 11"/></g>
+<text x="1305" y="342" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="800" fill="#1d2b41" text-anchor="middle" >GENERATE ART</text>
+<text x="1305" y="368" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#59677b" text-anchor="middle" >Cover → first spread</text>
+<text x="1305" y="387" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#59677b" text-anchor="middle" >Remaining pages · 2 workers</text>
+<rect x="1480" y="205" width="220" height="225" rx="18" fill="#ffffff" stroke="#2f937d" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1480" y="205" width="220" height="6" rx="3" fill="#2f937d" stroke="#2f937d" stroke-width="0" />
+<rect x="1494" y="220" width="67" height="24" rx="12" fill="#2f937d" stroke="none" stroke-width="0" />
+<text x="1527.5" y="236" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle" >06  DEVICE</text>
+<g transform="translate(1558 250) scale(1)" fill="none" stroke="#2f937d" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 16c10-4 19-2 23 3 4-5 13-7 23-3v35c-10-4-19-2-23 3-4-5-13-7-23-3z"/><path d="M32 19v35M15 24c5-2 9-1 12 0M15 33c5-2 9-1 12 0M49 24c-5-2-9-1-12 0M49 33c-5-2-9-1-12 0"/></g>
+<text x="1590" y="342" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="800" fill="#1d2b41" text-anchor="middle" >SAVE &amp; READ</text>
+<text x="1590" y="368" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#59677b" text-anchor="middle" >Local book library</text>
+<text x="1590" y="387" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#59677b" text-anchor="middle" >First spread opens early</text>
+<rect x="55" y="455" width="250" height="56" rx="14" fill="#ffffff" stroke="#dbe3ec" stroke-width="1" />
+<g transform="translate(65 463) scale(0.578125)" fill="none" stroke="#4776d2" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="23" y="8" width="18" height="34" rx="9"/><path d="M15 32v3c0 12 8 19 17 19s17-7 17-19v-3M32 54v9M23 63h18"/></g>
+<text x="113" y="478" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#25324a" text-anchor="start" >DICTATE IDEA</text>
+<text x="113" y="496" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#64748b" text-anchor="start" >Speech-to-text · optional</text>
+<rect x="1480" y="455" width="250" height="56" rx="14" fill="#ffffff" stroke="#dbe3ec" stroke-width="1" />
+<g transform="translate(1490 463) scale(0.578125)" fill="none" stroke="#2c927c" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 27h12l16-13v36L22 37H10z"/><path d="M46 25c7 5 7 15 0 20M51 17c13 9 13 27 0 36"/></g>
+<text x="1538" y="478" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#25324a" text-anchor="start" >READ ALOUD</text>
+<text x="1538" y="496" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#64748b" text-anchor="start" >Text-to-speech · on demand</text>
+<text x="900" y="490" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="600" fill="#7c8aa0" text-anchor="middle" >Model calls travel through the cloud gateway</text>
+<rect x="35" y="590" width="900" height="485" rx="24" fill="#fffaf4" stroke="#ead8bf" stroke-width="1.4" />
+<text x="62" y="627" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="800" fill="#9b7047" text-anchor="start" >CLOUD RUNTIME</text>
+<text x="62" y="658" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="17" font-weight="850" fill="#27354c" text-anchor="start" >AWS AMPLIFY GEN 3</text>
+<text x="62" y="679" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#6c7a8e" text-anchor="start" >Hosted Next.js API + server-side model gateway</text>
+<rect x="68" y="704" width="94" height="83" rx="17" fill="#6f3fc6"/>
+<path d="M88 767 112 719 137 767M100 746h24" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="115" y="808" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="800" fill="#6948a5" text-anchor="middle" >AMPLIFY</text>
+<text x="115" y="824" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="800" fill="#6948a5" text-anchor="middle" >GEN 3</text>
+<rect x="195" y="704" width="205" height="124" rx="15" fill="#ffffff" stroke="#d9e1eb" stroke-width="1.2" />
+<g transform="translate(212 720) scale(0.65625)" fill="none" stroke="#5578b4" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="18" r="5"/><circle cx="51" cy="46" r="5"/><path d="M18 18h12c8 0 8 14 16 14h5M13 23v24c0 6 5 9 11 9h22"/></g>
+<text x="265" y="744" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="800" fill="#25334a" text-anchor="start" >NEXT.JS API</text>
+<text x="265" y="766" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="600" fill="#61718a" text-anchor="start" >/generate · SSE</text>
+<text x="265" y="785" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="600" fill="#61718a" text-anchor="start" >/activate · /config</text>
+<text x="265" y="804" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="600" fill="#61718a" text-anchor="start" >/events · /feedback</text>
+<rect x="195" y="850" width="205" height="92" rx="15" fill="#ffffff" stroke="#d9e1eb" stroke-width="1.2" />
+<g transform="translate(210 869) scale(0.65625)" fill="none" stroke="#b17b42" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><rect x="13" y="28" width="38" height="29" rx="5"/><path d="M21 28v-8a11 11 0 0 1 22 0v8M32 39v8"/></g>
+<text x="265" y="880" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="800" fill="#25334a" text-anchor="start" >ACTIVATION + AUTH</text>
+<text x="265" y="901" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9" font-weight="500" fill="#61718a" text-anchor="start" >Install token · admin sign-in</text>
+<text x="265" y="919" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9" font-weight="500" fill="#61718a" text-anchor="start" >Amplify Gen 3 Auth</text>
+<rect x="435" y="685" width="290" height="285" rx="20" fill="#edf6ff" stroke="#8fb0dc" stroke-width="1.7" filter="url(#shadow)"/>
+<circle cx="580" cy="743" r="33" fill="#dceaff"/>
+<g transform="translate(548 711) scale(1)" fill="none" stroke="#3e6eaa" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="32" r="8"/><circle cx="13" cy="14" r="5"/><circle cx="52" cy="14" r="5"/><circle cx="13" cy="51" r="5"/><circle cx="52" cy="51" r="5"/><path d="m26 26-9-8m17 8 9-8M26 38l-9 9m17-9 9 9"/></g>
+<text x="580" y="797" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="850" fill="#1e3555" text-anchor="middle" >AI GATEWAY</text>
+<circle cx="470" cy="824" r="4" fill="#5388c8"/>
+<text x="485" y="828" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="600" fill="#4e617a" text-anchor="start" >Task-based routing</text>
+<circle cx="470" cy="854" r="4" fill="#5388c8"/>
+<text x="485" y="858" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="600" fill="#4e617a" text-anchor="start" >Model allowlist + fallbacks</text>
+<circle cx="470" cy="884" r="4" fill="#5388c8"/>
+<text x="485" y="888" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="600" fill="#4e617a" text-anchor="start" >Capabilities + quotas</text>
+<circle cx="470" cy="914" r="4" fill="#5388c8"/>
+<text x="485" y="918" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="600" fill="#4e617a" text-anchor="start" >Idempotency + cost tracking</text>
+<text x="580" y="953" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="600" fill="#57749a" text-anchor="middle" >Provider keys stay server-side</text>
+<path d="M760 719c0-11 29-19 66-19s66 8 66 19v105c0 11-29 19-66 19s-66-8-66-19z" fill="#f3f2fb" stroke="#a8a2ce" stroke-width="1.5"/>
+<ellipse cx="826" cy="719" rx="66" ry="19" fill="#e4e1f6" stroke="#a8a2ce" stroke-width="1.5"/>
+<path d="M760 755c0 11 29 19 66 19s66-8 66-19" fill="none" stroke="#a8a2ce" stroke-width="1.5"/>
+<text x="826" y="784" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="850" fill="#313454" text-anchor="middle" >POSTGRESQL</text>
+<text x="826" y="804" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9" font-weight="500" fill="#68708a" text-anchor="middle" >Activation · quotas</text>
+<text x="826" y="819" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9" font-weight="500" fill="#68708a" text-anchor="middle" >Usage · idempotency</text>
+<rect x="70" y="860" width="92" height="72" rx="15" fill="#ede7fa" stroke="#d9c9f1"/>
+<g transform="translate(90 866) scale(0.8125)" fill="none" stroke="#7045b7" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 49h31a12 12 0 0 0 1-24 18 18 0 0 0-34-2 13 13 0 0 0 2 26z"/></g>
+<text x="116" y="952" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9" font-weight="750" fill="#7857aa" text-anchor="middle" >MANAGED EDGE</text>
+<path d="M400 765H435" fill="none" stroke="#7b8ca3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr)"/>
+<path d="M725 820H760" fill="none" stroke="#7b8ca3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr)"/>
+<path d="M400 895H420V940H435" fill="none" stroke="#b17b42" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5" />
+<path d="M162 745H180V765H195" fill="none" stroke="#7b8ca3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr)"/>
+<rect x="965" y="590" width="800" height="485" rx="24" fill="#f7f5fc" stroke="#ded5ed" stroke-width="1.4" />
+<text x="992" y="627" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="800" fill="#77609d" text-anchor="start" >TASK-ROUTED MODEL PROVIDERS</text>
+<text x="992" y="655" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="500" fill="#718097" text-anchor="start" >Configured primary route + fallbacks</text>
+<rect x="990" y="675" width="750" height="100" rx="15" fill="#f9fbfe" stroke="#e0e7f0" stroke-width="1" />
+<g transform="translate(1005 698) scale(0.75)" fill="none" stroke="#5179ca" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 16h36M32 16v40M21 56h22M23 16l-10 40M41 16l10 40"/></g>
+<text x="1058" y="718" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="800" fill="#263650" text-anchor="start" >TEXT</text>
+<rect x="1110" y="687" width="190" height="76" rx="13" fill="#ffffff" stroke="#d7dfeb" stroke-width="1.1" />
+<circle cx="1144" cy="725" r="22" fill="#d34b42" opacity=".12"/>
+<text x="1144" y="731" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="22" font-weight="800" fill="#d34b42" text-anchor="middle" >Q</text>
+<text x="1175" y="718" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#233047" text-anchor="start" >ALIBABA</text>
+<text x="1175" y="738" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#65748b" text-anchor="start" >Qwen</text>
+<rect x="1315" y="687" width="190" height="76" rx="13" fill="#ffffff" stroke="#d7dfeb" stroke-width="1.1" />
+<circle cx="1349" cy="725" r="22" fill="#4285f4" opacity=".12"/>
+<path d="M1349 707l5 12 13 5-13 5-5 12-5-12-13-5 13-5z" fill="#4285f4"/>
+<text x="1380" y="718" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#233047" text-anchor="start" >GOOGLE</text>
+<text x="1380" y="738" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#65748b" text-anchor="start" >Gemini</text>
+<rect x="1520" y="687" width="190" height="76" rx="13" fill="#ffffff" stroke="#d7dfeb" stroke-width="1.1" />
+<circle cx="1554" cy="725" r="22" fill="#e18c33" opacity=".12"/>
+<text x="1554" y="730" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" font-weight="800" fill="#e18c33" text-anchor="middle" >aws</text>
+<path d="M1538 736q16 8 31-1" fill="none" stroke="#e18c33" stroke-width="1.8"/>
+<text x="1585" y="718" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#233047" text-anchor="start" >AWS</text>
+<text x="1585" y="738" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#65748b" text-anchor="start" >Bedrock</text>
+<rect x="990" y="790" width="750" height="100" rx="15" fill="#f9fbfe" stroke="#e0e7f0" stroke-width="1" />
+<g transform="translate(1005 813) scale(0.75)" fill="none" stroke="#d16a50" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 50 23 34l9 9 9-15 14 22H9z"/><circle cx="43" cy="20" r="5"/></g>
+<text x="1058" y="833" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="800" fill="#263650" text-anchor="start" >IMAGE</text>
+<rect x="1110" y="802" width="145" height="76" rx="13" fill="#ffffff" stroke="#d7dfeb" stroke-width="1.1" />
+<circle cx="1144" cy="840" r="22" fill="#d34b42" opacity=".12"/>
+<text x="1144" y="845" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="20" font-weight="800" fill="#d34b42" text-anchor="middle" >W</text>
+<text x="1175" y="833" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#233047" text-anchor="start" >ALIBABA</text>
+<text x="1175" y="853" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#65748b" text-anchor="start" >Wan · Qwen Image</text>
+<rect x="1267" y="802" width="145" height="76" rx="13" fill="#ffffff" stroke="#d7dfeb" stroke-width="1.1" />
+<circle cx="1301" cy="840" r="22" fill="#4285f4" opacity=".12"/>
+<path d="M1301 822l5 12 13 5-13 5-5 12-5-12-13-5 13-5z" fill="#4285f4"/>
+<text x="1332" y="833" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#233047" text-anchor="start" >GOOGLE</text>
+<text x="1332" y="853" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#65748b" text-anchor="start" >Gemini Image</text>
+<rect x="1424" y="802" width="145" height="76" rx="13" fill="#ffffff" stroke="#d7dfeb" stroke-width="1.1" />
+<circle cx="1458" cy="840" r="22" fill="#262f40" opacity=".12"/>
+<path d="M1443 844q8-26 16 0t16 0" fill="none" stroke="#262f40" stroke-width="4" stroke-linecap="round"/>
+<text x="1489" y="833" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#233047" text-anchor="start" >BFL</text>
+<text x="1489" y="853" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#65748b" text-anchor="start" >FLUX</text>
+<rect x="1581" y="802" width="145" height="76" rx="13" fill="#ffffff" stroke="#d7dfeb" stroke-width="1.1" />
+<circle cx="1615" cy="840" r="22" fill="#8368c7" opacity=".12"/>
+<text x="1615" y="846" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="21" font-weight="800" fill="#8368c7" text-anchor="middle" >R</text>
+<text x="1646" y="833" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#233047" text-anchor="start" >RECRAFT</text>
+<text x="1646" y="853" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#65748b" text-anchor="start" >Image models</text>
+<rect x="990" y="905" width="750" height="100" rx="15" fill="#f9fbfe" stroke="#e0e7f0" stroke-width="1" />
+<g transform="translate(1005 928) scale(0.75)" fill="none" stroke="#32917c" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 32h6m4-13v26m8-34v42m8-30v18m8-28v38m8-22v8m4-13v18"/></g>
+<text x="1058" y="948" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="800" fill="#263650" text-anchor="start" >VOICE</text>
+<rect x="1110" y="917" width="190" height="76" rx="13" fill="#ffffff" stroke="#d7dfeb" stroke-width="1.1" />
+<circle cx="1144" cy="955" r="22" fill="#d34b42" opacity=".12"/>
+<text x="1144" y="961" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="22" font-weight="800" fill="#d34b42" text-anchor="middle" >Q</text>
+<text x="1175" y="948" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#233047" text-anchor="start" >ALIBABA</text>
+<text x="1175" y="968" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#65748b" text-anchor="start" >Qwen Audio · STT/TTS</text>
+<rect x="1315" y="917" width="190" height="76" rx="13" fill="#ffffff" stroke="#d7dfeb" stroke-width="1.1" />
+<circle cx="1349" cy="955" r="22" fill="#4285f4" opacity=".12"/>
+<path d="M1349 937l5 12 13 5-13 5-5 12-5-12-13-5 13-5z" fill="#4285f4"/>
+<text x="1380" y="948" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#233047" text-anchor="start" >GOOGLE</text>
+<text x="1380" y="968" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#65748b" text-anchor="start" >Gemini · STT/TTS</text>
+<rect x="1520" y="917" width="190" height="76" rx="13" fill="#ffffff" stroke="#d7dfeb" stroke-width="1.1" />
+<circle cx="1554" cy="955" r="22" fill="#319b86" opacity=".12"/>
+<circle cx="1554" cy="955" r="11" fill="none" stroke="#319b86" stroke-width="3"/><path d="M1554 944v22" stroke="#319b86" stroke-width="3"/>
+<text x="1585" y="948" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#233047" text-anchor="start" >INWORLD</text>
+<text x="1585" y="968" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#65748b" text-anchor="start" >TTS</text>
+<path d="M725 744H945V735H990" fill="none" stroke="#8c78bb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr)"/>
+<path d="M725 805H930V850H990" fill="none" stroke="#c17c67" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr)"/>
+<path d="M725 870H915V965H990" fill="none" stroke="#4c9b88" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr)"/>
+<path d="M450 430V550H580V685" fill="none" stroke="#6689bf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6" marker-end="url(#arr)"/>
+<path d="M1020 430V560H620V685" fill="none" stroke="#c38b4b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 6" marker-end="url(#arr)"/>
+<path d="M1305 430V550H665V685" fill="none" stroke="#ce775e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 6" marker-end="url(#arr)"/>
+<path d="M180 511V570H580V685" fill="none" stroke="#6689bf" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6" marker-end="url(#arr)"/>
+<path d="M1605 511V570H700V685" fill="none" stroke="#4c9b88" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 6" marker-end="url(#arr)"/>
+<text x="45" y="1105" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9" font-weight="800" fill="#4676bb" text-anchor="start" >LOCAL ORCHESTRATION</text>
+<text x="220" y="1105" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="500" fill="#65748a" text-anchor="start" >Planner / image / speech calls → gateway → configured model route</text>
+<text x="1752" y="1105" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9" font-weight="800" fill="#9b8bb9" text-anchor="end" >BUSHI BOOKS</text>
+</svg>
