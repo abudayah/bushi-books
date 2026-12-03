@@ -1,9 +1,10 @@
 import { utcDateKey } from '../core/crypto';
 import { defaultServerConfig, normalizeServerConfig } from '../core/defaults';
-import type { BushiStore, ReserveQuotaResult } from '../core/store';
+import type { BushiStore, ClaimGenerationOutcome, ReserveQuotaResult } from '../core/store';
 import type {
   ActivationCodeRecord,
   ActivationGroupRecord,
+  AiGenerationRecord,
   DailyQuotaRecord,
   FeedbackRecord,
   InstallationRecord,
@@ -100,6 +101,22 @@ function mapInstallation(row: Record<string, unknown>): InstallationRecord {
   return record;
 }
 
+function mapAiGeneration(row: Record<string, unknown>): AiGenerationRecord {
+  const record: AiGenerationRecord = {
+    installationId: String(row.installation_id), idempotencyKey: String(row.idempotency_key),
+    activationGroupId: String(row.activation_group_id), task: row.task as AiGenerationRecord['task'],
+    requestHash: String(row.request_hash), status: row.status as AiGenerationRecord['status'],
+    leaseExpiresAt: toIso(row.lease_expires_at), expiresAt: toIso(row.expires_at),
+    createdAt: toIso(row.created_at), updatedAt: toIso(row.updated_at),
+  };
+  if (row.book_id != null) record.bookId = String(row.book_id);
+  if (row.result_json != null) record.resultJson = (typeof row.result_json === 'string' ? JSON.parse(row.result_json) : row.result_json) as Record<string, unknown>;
+  if (row.error_code != null) record.errorCode = String(row.error_code);
+  if (row.error_message != null) record.errorMessage = String(row.error_message);
+  if (row.error_status != null) record.errorStatus = Number(row.error_status);
+  return record;
+}
+
 function mapUsageLog(row: Record<string, unknown>): UsageLogRecord {
   const record: UsageLogRecord = {
     usageId: String(row.usage_id),
@@ -122,6 +139,8 @@ function mapUsageLog(row: Record<string, unknown>): UsageLogRecord {
   if (row.char_count != null) record.charCount = Number(row.char_count);
   if (row.estimated_cost_usd != null) record.estimatedCostUsd = Number(row.estimated_cost_usd);
   if (row.provider_request_id != null) record.providerRequestId = String(row.provider_request_id);
+  if (row.thoughts_tokens != null) record.thoughtsTokens = Number(row.thoughts_tokens);
+  if (row.finish_reason != null) record.finishReason = String(row.finish_reason);
   if (row.route_attempts != null) record.routeAttempts = row.route_attempts as UsageLogRecord['routeAttempts'];
   if (row.error_code != null) record.errorCode = String(row.error_code);
   if (row.error_message != null) record.errorMessage = String(row.error_message);
@@ -648,13 +667,66 @@ export class PostgresBushiStore implements BushiStore {
     return next;
   }
 
+  async claimGeneration(params: {
+    installationId: string; idempotencyKey: string; activationGroupId: string;
+    task: AiGenerationRecord['task']; bookId?: string; requestHash: string;
+    nowIso: string; leaseExpiresAtIso: string; expiresAtIso: string;
+  }): Promise<ClaimGenerationOutcome> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Transaction-scoped advisory lock closes the missing-row race.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))", [params.installationId, params.idempotencyKey]);
+      const selected = await client.query('SELECT * FROM public.ai_generations WHERE installation_id = $1 AND idempotency_key = $2 FOR UPDATE', [params.installationId, params.idempotencyKey]);
+      const row = selected.rows[0];
+      const expired = row && Date.parse(toIso(row.expires_at)) <= Date.parse(params.nowIso);
+      if (!row || expired) {
+        const inserted = await client.query(
+          "INSERT INTO public.ai_generations (installation_id,idempotency_key,activation_group_id,task,book_id,request_hash,status,lease_expires_at,expires_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,'running',$7,$8,$9,$9) ON CONFLICT (installation_id,idempotency_key) DO UPDATE SET activation_group_id=EXCLUDED.activation_group_id,task=EXCLUDED.task,book_id=EXCLUDED.book_id,request_hash=EXCLUDED.request_hash,status='running',result_json=NULL,error_code=NULL,error_message=NULL,error_status=NULL,lease_expires_at=EXCLUDED.lease_expires_at,expires_at=EXCLUDED.expires_at,created_at=EXCLUDED.created_at,updated_at=EXCLUDED.updated_at RETURNING *",
+          [params.installationId, params.idempotencyKey, params.activationGroupId, params.task, params.bookId ?? null, params.requestHash, params.leaseExpiresAtIso, params.expiresAtIso, params.nowIso],
+        );
+        await client.query('COMMIT');
+        return { action: 'execute', record: mapAiGeneration(inserted.rows[0]) };
+      }
+      const record = mapAiGeneration(row);
+      if (record.requestHash !== params.requestHash) { await client.query('COMMIT'); return { action: 'conflict', record }; }
+      if (record.status === 'completed') { await client.query('COMMIT'); return { action: 'return_completed', record }; }
+      if (record.status === 'running' && Date.parse(record.leaseExpiresAt) > Date.parse(params.nowIso)) { await client.query('COMMIT'); return { action: 'wait_in_flight', record }; }
+      const reclaimed = await client.query("UPDATE public.ai_generations SET status='running',lease_expires_at=$3,expires_at=$4,error_code=NULL,error_message=NULL,error_status=NULL,result_json=NULL,updated_at=$5 WHERE installation_id=$1 AND idempotency_key=$2 RETURNING *", [params.installationId, params.idempotencyKey, params.leaseExpiresAtIso, params.expiresAtIso, params.nowIso]);
+      await client.query('COMMIT');
+      return { action: 'execute', record: mapAiGeneration(reclaimed.rows[0]) };
+    } catch (error) { await client.query('ROLLBACK').catch(() => undefined); throw error; }
+    finally { client.release(); } // Never hold a database connection during the model HTTP call.
+  }
+
+  async getGeneration(installationId: string, idempotencyKey: string): Promise<AiGenerationRecord | null> {
+    const res = await this.pool.query('SELECT * FROM public.ai_generations WHERE installation_id=$1 AND idempotency_key=$2', [installationId, idempotencyKey]);
+    return res.rows[0] ? mapAiGeneration(res.rows[0]) : null;
+  }
+
+  async completeGeneration(params: { installationId: string; idempotencyKey: string; resultJson: Record<string, unknown>; updatedAtIso: string }): Promise<void> {
+    await this.pool.query("UPDATE public.ai_generations SET status='completed',result_json=$3::jsonb,error_code=NULL,error_message=NULL,error_status=NULL,updated_at=$4 WHERE installation_id=$1 AND idempotency_key=$2", [params.installationId, params.idempotencyKey, JSON.stringify(params.resultJson), params.updatedAtIso]);
+  }
+
+  async failGeneration(params: { installationId: string; idempotencyKey: string; errorStatus: number; errorCode: string; errorMessage: string; updatedAtIso: string }): Promise<void> {
+    await this.pool.query("UPDATE public.ai_generations SET status='failed',result_json=NULL,error_status=$3,error_code=$4,error_message=$5,updated_at=$6 WHERE installation_id=$1 AND idempotency_key=$2", [params.installationId, params.idempotencyKey, params.errorStatus, params.errorCode, params.errorMessage, params.updatedAtIso]);
+  }
+
+  async deleteGeneration(installationId: string, idempotencyKey: string): Promise<void> {
+    await this.pool.query('DELETE FROM public.ai_generations WHERE installation_id=$1 AND idempotency_key=$2', [installationId, idempotencyKey]);
+  }
+
+  async pruneExpiredGenerations(nowIso: string): Promise<number> {
+    const res = await this.pool.query('DELETE FROM public.ai_generations WHERE expires_at <= $1', [nowIso]);
+    return res.rowCount ?? 0;
+  }
   async putUsageLog(record: UsageLogRecord): Promise<void> {
     await this.pool.query(
       `INSERT INTO public.usage_logs (
         usage_id, installation_id, activation_group_id, utc_date, task, book_id, provider, model, status,
         duration_ms, input_tokens, output_tokens, cached_tokens, image_count, audio_seconds, char_count,
-        estimated_cost_usd, provider_request_id, route_attempts, error_code, error_message, created_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+        estimated_cost_usd, provider_request_id, route_attempts, thoughts_tokens, finish_reason, error_code, error_message, created_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
       ON CONFLICT (usage_id) DO NOTHING`,
       [
         record.usageId,
@@ -676,6 +748,8 @@ export class PostgresBushiStore implements BushiStore {
         record.estimatedCostUsd ?? 0,
         record.providerRequestId ?? null,
         record.routeAttempts ? JSON.stringify(record.routeAttempts) : null,
+        record.thoughtsTokens ?? 0,
+        record.finishReason ?? null,
         record.errorCode ?? null,
         record.errorMessage ?? null,
         record.createdAt,
