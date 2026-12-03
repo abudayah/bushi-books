@@ -100,6 +100,7 @@ export interface TextCallOptions {
   cloud?: CloudGenerateBridge | null;
   cloudTask?: 'outline' | 'story' | 'explain' | 'safety';
   bookId?: string;
+  idempotencyKey?: string;
 }
 
 export function chatEndpoint(baseUrl: string): string {
@@ -285,6 +286,7 @@ async function chatViaCloud(
     temperature: options.temperature ?? 0.8,
     maxTokens: options.maxTokens ?? 4096,
     ...(options.jsonMode ? { jsonMode: true } : {}),
+    ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
   });
   const usage =
     parseOpenAiUsage(result.usage as OpenAiUsage | undefined) ??
