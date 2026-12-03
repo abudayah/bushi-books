@@ -3,6 +3,7 @@ import { Moon, Settings, Sparkles, Sun, MonitorCog, TriangleAlert } from 'lucide
 import type { AiOperation } from '../shared/access';
 import type { GenerationProgress, UpdateStatus } from '../shared/types';
 import { AccessPrompt } from './components/AccessPrompt';
+import { ProfileSetupModal } from './components/ProfileSetupModal';
 import { ProfileSwitcher } from './components/ProfileSwitcher';
 import { Toasts } from './components/Toasts';
 import { FeedbackButton } from './components/FeedbackButton';
@@ -20,7 +21,7 @@ import { useApp } from './state/AppContext';
 type View = 'library' | 'wizard' | 'progress' | 'reader' | 'settings' | 'activation';
 
 export function App() {
-  const { ready, capabilities, colorMode, resolvedColorMode, setPreferences, aiPrompt, requestAi, reportAiError, dismissAiPrompt, notify, config, online } = useApp();
+  const { ready, profiles, capabilities, colorMode, resolvedColorMode, setPreferences, aiPrompt, requestAi, reportAiError, dismissAiPrompt, notify, config, online } = useApp();
   const { t } = useI18n();
   const [view, setView] = useState<View>('library');
   const [bookId, setBookId] = useState<string | null>(null);
@@ -276,6 +277,8 @@ export function App() {
         onActivate={() => openActivation(aiPrompt?.operation ?? null)}
         onClose={dismissAiPrompt}
       />
+
+      <ProfileSetupModal open={profiles.length === 0} />
 
       <Toasts />
       <FeedbackButton

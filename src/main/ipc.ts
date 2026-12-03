@@ -390,7 +390,8 @@ export function registerIpc(services: Services): void {
   handle('profiles:list', () => profiles.list());
   handle('profiles:create', (req) => {
     const profile = profiles.create(req);
-    if (!state.activeProfileId()) state.setActiveProfile(profile.id);
+    const currentActiveId = state.activeProfileId();
+    if (!currentActiveId || !profiles.get(currentActiveId)) state.setActiveProfile(profile.id);
     return profile;
   });
   handle('profiles:update', (req) => profiles.update(req));
