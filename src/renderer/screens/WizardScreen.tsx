@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, HandHeart, Sparkles, Zap } from 'lucide-react';
+import { hasStoryCredentials } from '../../shared/access';
 import { resolveBookFormat } from '../../shared/creative';
 import { HARD_MAX_PAGES } from '../../shared/limits';
 import {
@@ -34,7 +35,7 @@ interface Props {
 }
 
 export function WizardScreen({ onStarted, onCancel }: Props) {
-  const { activeProfile, config, usage, notify, refreshUsage } = useApp();
+  const { activeProfile, config, usage, notify, refreshUsage, accessState } = useApp();
   const { t } = useI18n();
   const maxPages = Math.min(HARD_MAX_PAGES, config?.limits.maxPages ?? HARD_MAX_PAGES);
 
@@ -128,7 +129,12 @@ export function WizardScreen({ onStarted, onCancel }: Props) {
 
   const limitReached = usage?.remaining !== null && usage?.remaining !== undefined && usage.remaining <= 0;
   const usingGemini = config?.api.storyProvider === 'gemini';
-  const hasStoryKey = usingGemini ? Boolean(config?.api.hasGeminiApiKey) : Boolean(config?.api.hasApiKey);
+  const hasStoryKey = hasStoryCredentials({
+    accessState,
+    storyProvider: config?.api.storyProvider,
+    hasApiKey: config?.api.hasApiKey,
+    hasGeminiApiKey: config?.api.hasGeminiApiKey,
+  });
 
   const start = async () => {
     if (!activeProfile) {

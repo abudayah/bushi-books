@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   accessDeniedMessage,
   canPerform,
+  hasStoryCredentials,
   normalizeCapabilities,
   normalizeDisplayName,
   NO_AI_CAPABILITIES,
@@ -116,6 +117,41 @@ describe('generic access and capability contract', () => {
     const resolved = resolveAccess({ hasCredential: true, revoked: true, serverCapabilities: ALL_CAPABILITIES });
     expect(resolved.accessState).toBe('read-only');
     expect(resolved.capabilities).toEqual(NO_AI_CAPABILITIES);
+  });
+
+  it('treats activated cloud installations as having story credentials without a local API key', () => {
+    expect(
+      hasStoryCredentials({
+        accessState: 'activated',
+        storyProvider: 'alibaba',
+        hasApiKey: false,
+        hasGeminiApiKey: false,
+      }),
+    ).toBe(true);
+    expect(
+      hasStoryCredentials({
+        accessState: 'activated',
+        storyProvider: 'gemini',
+        hasApiKey: false,
+        hasGeminiApiKey: false,
+      }),
+    ).toBe(true);
+    expect(
+      hasStoryCredentials({
+        accessState: 'read-only',
+        storyProvider: 'alibaba',
+        hasApiKey: false,
+        hasGeminiApiKey: false,
+      }),
+    ).toBe(false);
+    expect(
+      hasStoryCredentials({
+        accessState: 'read-only',
+        storyProvider: 'alibaba',
+        hasApiKey: true,
+        hasGeminiApiKey: false,
+      }),
+    ).toBe(true);
   });
 
   it('maps every AI operation, including voice transcription, to a capability', () => {
@@ -364,5 +400,11 @@ describe('unified renderer contract', () => {
     expect(context).toContain("? 'offline'");
     expect(context).toContain('removeItem(LEGACY_MODE_STORAGE_KEY)');
     expect(context).not.toContain('setWorkspaceMode');
+  });
+
+  it('does not require a local API key in the wizard when activated via Bushi Cloud', () => {
+    const wizard = read('screens/WizardScreen.tsx');
+    expect(wizard).toContain('accessState');
+    expect(wizard).toContain('hasStoryCredentials');
   });
 });
