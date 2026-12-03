@@ -49,3 +49,18 @@ jobs:
         env:
           BUSHI_CLOUD_URL: https://bushi-books.amplify.app
         run: npm run build
+
+      - name: Install cloud workspace dependencies
+        run: npm ci --prefix cloud
+
+      - name: Cloud deploy type check
+        run: npm --prefix cloud run deploy:check
+
+      - name: Cloud lint
+        run: npm --prefix cloud run lint
+
+      - name: Cloud unit tests
+        run: npm --prefix cloud test
+
+      - name: Cloud Next.js build
+        run: npm --prefix cloud run build
