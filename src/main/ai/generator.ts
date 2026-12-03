@@ -228,8 +228,9 @@ export interface GeneratorDeps {
 
 const DEFAULT_PALETTE = ['#A855F7', '#F5C451', '#F472B6', '#34D399', '#60A5FA'];
 const IMAGE_CONCURRENCY = 2;
+const CLOUD_MODEL_LABEL = 'bushi-cloud';
 
-function friendlyGenerationError(detail: string, storyProvider: StoryProvider): string {
+function friendlyGenerationError(detail: string, storyProvider: StoryProvider, cloudActive = false): string {
   if (isModerationError(new Error(detail))) {
     return 'Bushi wants to keep every story warm and child-friendly. Please try adjusting your idea and generating again.';
   }
@@ -238,6 +239,12 @@ function friendlyGenerationError(detail: string, storyProvider: StoryProvider): 
     && !/HTTP [45]\d\d|api key|quota|rate limit/i.test(detail);
   if (networkOnly) {
     return 'The internet connection dropped while Bushi was writing. Bushi needs the internet to make new books — your old books still open. Press Retry when you are back online.';
+  }
+  if (cloudActive) {
+    if (/\(504\)|timed out|timeout/i.test(detail)) {
+      return 'Bushi Cloud took too long to respond (504). Please try again in a moment.';
+    }
+    return 'Bushi Cloud couldn’t finish the story right now. Please try again in a moment.';
   }
   if (storyProvider === 'gemini') {
     if (/api key was rejected/i.test(detail)) {
@@ -607,6 +614,8 @@ export class BookGenerator {
       SMART_ROUTING,
       config.api.geminiStoryModel,
     );
+    const storyModels = cloudActive ? [CLOUD_MODEL_LABEL] : routes.story;
+    const safetyModel = cloudActive ? CLOUD_MODEL_LABEL : (routes.outline[0] ?? null);
     const signal = job.controller.signal;
 
     try {
@@ -678,7 +687,7 @@ export class BookGenerator {
       // 0. M4 Safety check on the child's idea/title before outline generation
       const ideaInput = [job.generateTitle ? '' : book.title, book.idea, book.customSetting ?? ''].filter(Boolean).join('\n');
       if (ideaInput.trim()) {
-        const ideaSafety = await this.runSafetyGate(job, 'idea', ideaInput, routes.outline[0] ?? null, storyProvider, config);
+        const ideaSafety = await this.runSafetyGate(job, 'idea', ideaInput, safetyModel, storyProvider, config);
         if (!ideaSafety.safe) {
           throw new Error(FRIENDLY_SAFETY_IDEA_ERROR);
         }
@@ -708,13 +717,13 @@ export class BookGenerator {
           const prevPage = sortedExisting.filter((p) => p.index <= start).pop();
           const previousTail = prevPage ? prevPage.text.slice(-240) : '';
           const story = await runWithFallback(
-            cloud?.isActivated() ? routes.story.slice(0, 1) : routes.story,
+            storyModels,
             async (model) => chatJson<StoryResponse>(
               config.api, model, storyMessages(book, slice, start + 1, storyContext, previousTail),
               { signal, temperature: 0.85, maxTokens: 6000, thinkingTask: 'story', routeContext, validate: isValidStoryResponse, cloud, cloudTask: 'story', bookId: book.id,
                 onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(model, storyProvider)) },
             ),
-            (model, error) => this.fallbackEntry(job, 'story', routes.story, model, error),
+            (model, error) => this.fallbackEntry(job, 'story', storyModels, model, error),
           );
           this.guard(job);
           const returned = story.value.pages ?? [];
@@ -736,7 +745,7 @@ export class BookGenerator {
       } else {
         this.emit(job, 'story', 'Writing the complete story plan in one pass…', 5, null, book);
         const planResult = await runWithFallback(
-          cloud?.isActivated() ? routes.story.slice(0, 1) : routes.story,
+          storyModels,
           async (model) => {
             job.activeModel = model;
             const started = Date.now();
@@ -768,7 +777,7 @@ export class BookGenerator {
               throw error;
             }
           },
-          (model, error) => this.fallbackEntry(job, 'story', routes.story, model, error),
+          (model, error) => this.fallbackEntry(job, 'story', storyModels, model, error),
         );
         this.guard(job);
         const plan = validateAndNormalizeSinglePassPlan(planResult.value, this.toRequest(book));
@@ -941,7 +950,7 @@ export class BookGenerator {
         book.title,
         ...book.pages.map((p) => `${p.title}\n${p.text}\n${p.panels.map((pn) => `${pn.caption} ${pn.text}`).join(' ')}`),
       ].join('\n\n');
-      const storySafety = await this.runSafetyGate(job, 'story', storyCorpus, routes.outline[0] ?? null, storyProvider, config);
+      const storySafety = await this.runSafetyGate(job, 'story', storyCorpus, safetyModel, storyProvider, config);
       if (!storySafety.safe) {
         throw new Error(FRIENDLY_SAFETY_STORY_ERROR);
       }
@@ -958,7 +967,7 @@ export class BookGenerator {
         this.emit(job, 'cover', 'Cover ready!', 60, null, book);
       } else {
         this.emit(job, 'cover', 'Painting the cover…', 52, null, book);
-        book = await this.paintCover(job, book, routes.cover, routes.outline[0] ?? null, storyProvider);
+        book = await this.paintCover(job, book, routes.cover, safetyModel, storyProvider);
         this.emit(job, 'cover', 'Cover ready!', 60, null, book);
       }
 
@@ -1012,7 +1021,7 @@ export class BookGenerator {
             const aspect = page.visual?.kind === 'generated-full' && page.visual.aspectRatio ? page.visual.aspectRatio : aspectForLayout(layout);
             const size = sizeForAspect(aspect, 'dashscope');
             this.emit(job, 'page', 'Illustrating page ' + page.index + '…', 60 + (completedIllustrations / totalToPaint) * 38, page.index, book);
-            const image = await this.paint(job, book, page.image.prompt || page.text, (page.visual?.kind === 'generated-spot' ? 'spot-' : 'page-') + String(page.index).padStart(2, '0'), routes.page, size, aspect, routes.outline[0] ?? null, storyProvider);
+            const image = await this.paint(job, book, page.image.prompt || page.text, (page.visual?.kind === 'generated-spot' ? 'spot-' : 'page-') + String(page.index).padStart(2, '0'), routes.page, size, aspect, safetyModel, storyProvider);
             this.guard(job);
             const pages = [...book.pages];
             pages[idx] = { ...page, layout, image };
@@ -1065,7 +1074,7 @@ export class BookGenerator {
       }
       const detail = this.scrub(error instanceof Error ? error.message : String(error));
       const terminal = job.terminalError ?? (isCloudTerminalError(error) ? error : null);
-      const friendly = terminal ? formatCloudError(terminal).message : friendlyGenerationError(detail, storyProvider);
+      const friendly = terminal ? formatCloudError(terminal).message : friendlyGenerationError(detail, storyProvider, cloudActive);
       book = this.persist({ ...book, status: 'failed', warnings: [...book.warnings, detail] });
       if (job.usage.inputTokens > 0 || job.usage.outputTokens > 0 || job.usage.imageCount > 0) {
         this.recordUsage(job, book, storyProvider);
@@ -1277,9 +1286,10 @@ export class BookGenerator {
         );
       }
 
+      const imageModels = this.deps.cloud?.isActivated() ? [CLOUD_MODEL_LABEL] : models;
       const attemptPaint = async (promptToDraw: string) =>
         runWithFallback(
-          this.deps.cloud?.isActivated() ? models.slice(0, 1) : models,
+          imageModels,
           async (model) => {
             job.activeModel = model;
             const started = Date.now();
@@ -1324,7 +1334,7 @@ export class BookGenerator {
               throw error;
             }
           },
-          (model, error) => this.fallbackEntry(job, phase, models, model, error),
+          (model, error) => this.fallbackEntry(job, phase, imageModels, model, error),
         );
 
       let result;
@@ -1424,7 +1434,7 @@ export class BookGenerator {
         SMART_ROUTING,
         config.api.geminiStoryModel,
       );
-      const safetyModel = routes.outline[0] ?? null;
+      const safetyModel = this.deps.cloud?.isActivated() ? CLOUD_MODEL_LABEL : (routes.outline[0] ?? null);
 
       if (reason && reason.trim()) {
         this.deps.diagnostics.recordWarning('library:regenerate', `Flagged illustration (${pageIndex === null ? 'cover' : `page ${pageIndex}`})`, reason.trim().slice(0, 300));
