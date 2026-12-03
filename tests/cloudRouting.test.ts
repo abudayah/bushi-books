@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  CloudApiError,
   CloudClient,
   CloudQuotaError,
   CloudRevokedError,
@@ -693,6 +694,51 @@ describe('cloud quota and revocation errors surface friendly messages', () => {
       expect(request.bookId).toBe(bookId);
       expect(['safety', 'outline']).toContain(request.task);
     }
+  });
+
+  it('uses bushi-cloud (not local qwen4-max) in errors and debug logs when cloud story generation times out with 504', async () => {
+    forbidLocalFetch();
+    const cloud = {
+      isActivated: () => true,
+      generate: async () => {
+        throw new CloudApiError('Cloud request failed (504)', 504);
+      },
+    };
+    const config = new ConfigStore(root);
+    const profiles = new ProfileStore(root);
+    const library = new LibraryStore(root);
+    const profileId = profiles.create({ name: 'Layla', age: 7, avatar: '🦊' }).id;
+    const events: GenerationProgress[] = [];
+    const generator = new BookGenerator({
+      config,
+      skills: () => loadSkills(fileURLToPath(new URL('../skills', import.meta.url))),
+      library,
+      profiles,
+      state: new StateStore(root),
+      diagnostics: new DiagnosticsStore(root, config),
+      emit: (progress) => events.push(progress),
+      cloud,
+      safetyCheck: false,
+    });
+
+    generator.start({
+      profileId,
+      title: 'The Starlight Fox',
+      idea: 'A fox finds a glowing lantern',
+      format: 'chapter',
+      genre: 'adventure',
+      language: 'en',
+      pageCount: 4,
+      age: 7,
+    });
+    const last = await waitForDone(events);
+    expect(last.phase).toBe('error');
+    expect(last.error).toMatch(/Bushi Cloud.*504/i);
+    expect(last.error).not.toContain('qwen4-max');
+    const serializedLog = JSON.stringify(last.debugLog);
+    expect(serializedLog).toContain('bushi-cloud');
+    expect(serializedLog).not.toContain('qwen4-max');
+    expect(serializedLog).not.toContain('qwen3.8-max');
   });
 
   it('the generator surfaces revocation cleanly', async () => {
