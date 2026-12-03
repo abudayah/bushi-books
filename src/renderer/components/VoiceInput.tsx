@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
+import { formatErrorForUser } from '../../shared/errors';
 import type { BookLanguage } from '../../shared/types';
 import { useI18n } from '../i18n';
-import { api, errorMessage } from '../lib/api';
+import { api } from '../lib/api';
 import { track, telemetryEvents } from '../lib/telemetry';
 import { useApp } from '../state/AppContext';
 
@@ -43,8 +44,8 @@ function toDataUrl(blob: Blob): Promise<string> {
 }
 
 export function VoiceInput({ language, onTranscript, disabled = false, compact = false }: Props) {
-  const { t } = useI18n();
-  const { requestAi, reportAiError } = useApp();
+  const { t, lang } = useI18n();
+  const { capabilities, requestAi, reportAiError } = useApp();
   const isMac = api.platform === 'darwin';
   const [status, setStatus] = useState<VoiceStatus>('idle');
   const [message, setMessage] = useState('');
@@ -93,7 +94,9 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
       setMessage(t('voice.ready'));
     } catch (error) {
       track(telemetryEvents.sttError({ bookLanguage: language, errorCode: 'transcription_failed' }));
-      if (!disposedRef.current && !reportAiError('transcribeVoice', error)) setMessage(errorMessage(error));
+      if (!disposedRef.current && !reportAiError('transcribeVoice', error)) {
+        setMessage(formatErrorForUser(error, { developerMode: capabilities.developerModeEnabled, lang }));
+      }
     } finally {
       if (!disposedRef.current) setStatus('idle');
     }
@@ -170,7 +173,7 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
         setMicBlocked(true);
         setMessage(isMac ? t('voice.micSettingsHint') : t('voice.permissionBlocked'));
       } else {
-        setMessage(errorMessage(error));
+        setMessage(formatErrorForUser(error, { developerMode: capabilities.developerModeEnabled, lang }));
       }
     }
   };
@@ -179,7 +182,7 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
     try {
       await api.invoke('voice:openMicSettings');
     } catch (error) {
-      setMessage(errorMessage(error));
+      setMessage(formatErrorForUser(error, { developerMode: capabilities.developerModeEnabled, lang }));
     }
   };
 
