@@ -123,6 +123,15 @@ describe('selective skill injection for token efficiency & prefix caching', () =
     expect(coverIds).not.toContain('arabic-tashkeel');
   });
 
+  it('includes the book-cover-designer skill in cover-only prompt blocks', () => {
+    const coverBlock = skillsPromptBlock(
+      skills.filter((skill) => skill.id === 'book-cover-designer'),
+      { task: 'cover', language: 'en', format: 'chapter', age: 8 },
+    );
+    expect(coverBlock).toContain('Main Characters & Visual Hierarchy');
+    expect(coverBlock).toContain('55–70% of the canvas height');
+  });
+
   it('filters format-pacer to comic rules for graphic novels and chapter rules for prose books', () => {
     const chapterBlock = skillsPromptBlock(skills, { task: 'story', language: 'en', format: 'chapter', age: 9 });
     expect(chapterBlock).toContain('## Chapter Book Pacing');
