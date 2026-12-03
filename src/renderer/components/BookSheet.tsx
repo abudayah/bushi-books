@@ -103,7 +103,9 @@ function ComicDeck({ panels, rtl }: { panels: Panel[]; rtl: boolean }) {
 
 function sceneImage(book: Book, page: BookPage, visual: SceneVisual): { image: BookPage['image']; objectPosition?: string; scale?: number } | null {
   if (visual.kind === 'reuse-scene') {
-    const source = book.pages[visual.sourcePageIndex] ?? book.pages[visual.sourcePageIndex - 1];
+    const source =
+      book.pages.find((p) => p.index === visual.sourcePageIndex) ??
+      (visual.sourcePageIndex > 0 ? book.pages[visual.sourcePageIndex - 1] : book.pages[0]);
     if (!source?.image.file) return null;
     const objectPosition =
       visual.focus === 'left' ? '18% center' :

@@ -1837,17 +1837,19 @@ textarea:focus-visible {
   color: var(--book-accent);
 }
 .scene-highlight {
-  margin-block: .8rem 1rem;
+  margin-block: .65rem .9rem;
   font-family: var(--font-ui);
-  font-size: clamp(2.6rem, 12vw, 7rem);
+  font-size: clamp(1.75rem, 5.5vw, 3.6rem);
   font-weight: 800;
-  line-height: .9;
-  letter-spacing: -.03em;
+  line-height: 1.15;
+  letter-spacing: -.02em;
   color: var(--book-accent);
   overflow-wrap: anywhere;
 }
 [dir='rtl'] .scene-highlight {
   font-family: var(--font-arabic-ui);
+  font-size: clamp(1.65rem, 4.8vw, 3.1rem);
+  line-height: 1.45;
   letter-spacing: 0;
 }
 .scene-motif {
