@@ -222,15 +222,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const updated = await api.invoke('config:setPreferences', patch);
       setConfig(updated);
       // A theme chosen in Settings belongs to the active reader; the app default is the fallback.
-      if (patch.theme && activeProfileId) {
-        await api.invoke('profiles:update', { id: activeProfileId, theme: patch.theme });
+      const targetProfileId = profiles.find((p) => p.id === activeProfileId)?.id ?? profiles[0]?.id ?? null;
+      if (patch.theme && targetProfileId) {
+        await api.invoke('profiles:update', { id: targetProfileId, theme: patch.theme });
         await refreshProfiles();
       }
     },
-    [activeProfileId, refreshProfiles],
+    [profiles, activeProfileId, refreshProfiles],
   );
 
-  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0] ?? null;
+  const resolvedActiveProfileId = activeProfile?.id ?? null;
   const effectiveTheme = activeProfile?.theme ?? config?.theme ?? DEFAULT_THEME;
   const colorMode = config?.colorMode ?? 'system';
   const resolvedColorMode = resolveColorMode(colorMode, systemDark);
@@ -302,7 +304,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       ready,
       profiles,
-      activeProfileId,
+      activeProfileId: resolvedActiveProfileId,
       activeProfile,
       config,
       info,
@@ -337,7 +339,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [
       ready,
       profiles,
-      activeProfileId,
+      resolvedActiveProfileId,
       activeProfile,
       config,
       info,

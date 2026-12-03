@@ -52,6 +52,8 @@ export const ar: Record<TranslationKey, string> = {
   'profile.editReader': 'تعديل {name}',
   'profile.newReaderTitle': 'قارئ جديد',
   'profile.newReaderSubtitle': 'تُحفظ كتبك على هذا الجهاز، وتُصنع القصص الجديدة عبر خدمة ذكاء اصطناعي متصلة بالإنترنت.',
+  'profile.requiredTitle': 'أنشئ أول قارئ',
+  'profile.requiredSubtitle': 'أخبر بوشي من سيقرأ حتى تُصمَّم كل قصة حسب عمره وتُحفظ على رفّه.',
   'profile.nameHint': 'اكتب اسم القارئ للمتابعة.',
   'profile.nameLimit': '{count}/{max} حرفاً',
   'profile.ageDecrease': 'إنقاص العمر',

@@ -50,6 +50,8 @@ export const en = {
   'profile.editReader': 'Edit {name}',
   'profile.newReaderTitle': 'New reader',
   'profile.newReaderSubtitle': 'Your books are saved on this computer. New stories are made with an online AI service.',
+  'profile.requiredTitle': 'Create your first reader',
+  'profile.requiredSubtitle': 'Tell Bushi who is reading so every story fits their age and is saved to their shelf.',
   'profile.nameHint': 'Type a reader name to continue.',
   'profile.nameLimit': '{count}/{max} characters',
   'profile.ageDecrease': 'Decrease age',
