@@ -1,7 +1,7 @@
 # Research: Bushi Quality and Continuous Improvement Loop
 
 **Status:** Research proposal  
-**Repository baseline:** \`main\` at the time this document was prepared  
+**Repository baseline:** `main` at the time this document was prepared  
 **Scope:** Research and architecture recommendation only. This document does not authorize production changes, automatic prompt updates, model changes, or collection of additional child data.
 
 ## Executive summary
@@ -53,21 +53,21 @@ This is a decision-support system, not autonomous self-modifying AI.
 
 ## 2. Current repository capabilities
 
-The following are confirmed from the current \`main\` source inspected for this research.
+The following are confirmed from the current `main` source inspected for this research.
 
 | Area | Existing implementation | Implication |
 |---|---|---|
-| Telemetry contract | \`src/shared/telemetry.ts\` defines typed funnel-event factories and coarse age bands. Its comments explicitly exclude story text, prompts, names, raw ages, and media from telemetry payloads. | Extend the event contract only for demonstrated gaps; retain payload minimization. |
-| Client tracking | \`src/renderer/lib/telemetry.ts\` sends events through \`cloud:enqueueEvent\` on a best-effort basis. | Telemetry failure should remain non-blocking for the child/adult workflow. |
-| Feedback UI | \`src/renderer/components/FeedbackButton.tsx\` supports suggestions and issue reports. | Existing general feedback should be reused. |
-| Page feedback | \`src/renderer/components/PageFeedbackMenu.tsx\` supports reporting a specific page/cover issue and related repair interaction. | Page-level feedback can be correlated with the affected output without asking users to diagnose the cause. |
-| Feedback queue | \`src/main/store/feedbackQueue.ts\` normalizes and queues feedback, including message, rating, tags, page, screen, book metadata, app/platform details, and optional screenshot. | Review retention, access, redaction, screenshot handling, and data minimization before expanding use. |
-| Feedback taxonomy | \`src/shared/readerFeedback.ts\` defines rating/tag validation and page feedback helpers. | Extend the existing taxonomy rather than introducing competing categories. |
-| Backend route | \`cloud/src/app/feedback/route.ts\` delegates requests to the shared API dispatcher. | Inspect the dispatcher/store path before adding new endpoints. |
-| Admin feedback | \`cloud/src/components/FeedbackSection.tsx\` provides feedback browsing, filtering, and screenshot preview. | Improve triage and aggregation in the existing console. |
-| Analytics | \`cloud/src/components/AnalyticsSection.tsx\` consumes cost, latency, and funnel summaries. | Add quality trends only when the underlying measurements are defined and trustworthy. |
-| Usage | \`cloud/src/components/UsageSection.tsx\` displays usage records and telemetry events. | Existing model/task evidence can support diagnosis and cohort analysis. |
-| Model bake-off | \`scripts/BAKEOFF.md\` and \`scripts/bakeoff.mjs\` define dry-run and live suites for text, image, spot, and TTS comparisons. | Extend the benchmark with quality evaluation; do not replace it. |
+| Telemetry contract | `src/shared/telemetry.ts` defines typed funnel-event factories and coarse age bands. Its comments explicitly exclude story text, prompts, names, raw ages, and media from telemetry payloads. | Extend the event contract only for demonstrated gaps; retain payload minimization. |
+| Client tracking | `src/renderer/lib/telemetry.ts` sends events through `cloud:enqueueEvent` on a best-effort basis. | Telemetry failure should remain non-blocking for the child/adult workflow. |
+| Feedback UI | `src/renderer/components/FeedbackButton.tsx` supports suggestions and issue reports. | Existing general feedback should be reused. |
+| Page feedback | `src/renderer/components/PageFeedbackMenu.tsx` supports reporting a specific page/cover issue and related repair interaction. | Page-level feedback can be correlated with the affected output without asking users to diagnose the cause. |
+| Feedback queue | `src/main/store/feedbackQueue.ts` normalizes and queues feedback, including message, rating, tags, page, screen, book metadata, app/platform details, and optional screenshot. | Review retention, access, redaction, screenshot handling, and data minimization before expanding use. |
+| Feedback taxonomy | `src/shared/readerFeedback.ts` defines rating/tag validation and page feedback helpers. | Extend the existing taxonomy rather than introducing competing categories. |
+| Backend route | `cloud/src/app/feedback/route.ts` delegates requests to the shared API dispatcher. | Inspect the dispatcher/store path before adding new endpoints. |
+| Admin feedback | `cloud/src/components/FeedbackSection.tsx` provides feedback browsing, filtering, and screenshot preview. | Improve triage and aggregation in the existing console. |
+| Analytics | `cloud/src/components/AnalyticsSection.tsx` consumes cost, latency, and funnel summaries. | Add quality trends only when the underlying measurements are defined and trustworthy. |
+| Usage | `cloud/src/components/UsageSection.tsx` displays usage records and telemetry events. | Existing model/task evidence can support diagnosis and cohort analysis. |
+| Model bake-off | `scripts/BAKEOFF.md` and `scripts/bakeoff.mjs` define dry-run and live suites for text, image, spot, and TTS comparisons. | Extend the benchmark with quality evaluation; do not replace it. |
 | Usage schema | Recent migrations add cost-source, granular token metrics, reasoning tokens, finish reason, and durable generation records. | Preserve provider-reported vs estimated cost distinctions and generation traceability. |
 
 ### Important distinction
@@ -80,7 +80,7 @@ Likewise, an optional rating or comment is valuable evidence but is not a statis
 
 Keep this inside the existing backend and admin application initially.
 
-\`\`\`text
+```text
 Bushi Electron app
   |-- existing operational telemetry
   |-- existing optional adult feedback
@@ -112,7 +112,7 @@ Human-approved experiment
   |-- fixed benchmark and human-reviewed cases
   |-- compare baseline vs candidate
   |-- explicit release decision and rollback
-\`\`\`
+```
 
 The diagram describes logical responsibilities, not a requirement for separate deployables, queues, or databases. Reuse the current API, persistence, and Admin Console until measured scale or isolation requirements justify a separate worker/service.
 
