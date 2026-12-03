@@ -31,11 +31,11 @@ export async function GET(request: Request): Promise<Response> {
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      controller.enqueue(encoder.encode(': connected t=0\\n\\n'));
+      controller.enqueue(encoder.encode(': connected t=0\n\n'));
       timer = setInterval(() => {
         const elapsed = Math.round((Date.now() - startedAt) / 1000);
         try {
-          controller.enqueue(encoder.encode(`: heartbeat elapsed=${elapsed}s\\n\\n`));
+          controller.enqueue(encoder.encode(`: heartbeat elapsed=${elapsed}s\n\n`));
         } catch {
           if (timer) clearInterval(timer);
         }
@@ -45,7 +45,7 @@ export async function GET(request: Request): Promise<Response> {
       if (timer) clearInterval(timer);
       const totalMs = Date.now() - startedAt;
       controller.enqueue(
-        encoder.encode(`event: result\\ndata: ${JSON.stringify({ ok: true, durationSec, totalMs })}\\n\\n`),
+        encoder.encode(`event: result\ndata: ${JSON.stringify({ ok: true, durationSec, totalMs })}\n\n`),
       );
       controller.close();
     },

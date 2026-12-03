@@ -26,12 +26,85 @@ describe('estimateCallCostUsd', () => {
     expect(ttsCost).toBe(0.015);
   });
 
-  it('applies customPricing overrides when provided', () => {
+  it('applies customPricing overrides via shallow merge without wiping default fields', () => {
     const cost = estimateCallCostUsd(
-      { model: 'qwen4-max', inputTokens: 1_000_000, outputTokens: 0 },
-      { 'qwen4-max': { inputPerMillionUsd: 0.5 } },
+      {
+        model: 'global.anthropic.claude-sonnet-4-5-20250929-v1:0',
+        inputTokens: 1_000_000,
+        cacheWriteTokens: 200_000,
+        outputTokens: 0,
+      },
+      { 'global.anthropic.claude-sonnet-4-5-20250929-v1:0': { inputPerMillionUsd: 2.0 } },
     );
-    expect(cost).toBe(0.5);
+    // Custom input ($2.00/M) + preserved default cacheWrite ($3.75/M * 0.2M = $0.75) = $2.75
+    expect(cost).toBe(2.75);
+  });
+
+  it('does not flip provider_reported models to mixed on $0 failed calls', () => {
+    const now = new Date('2026-12-01T12:00:00.000Z');
+    const summary = summarizeAnalytics(
+      [
+        {
+          usageId: 'u-ok',
+          installationId: 'i1',
+          utcDate: '2026-12-01',
+          task: 'cover',
+          provider: 'bfl',
+          model: 'flux-2-pro',
+          status: 'ok',
+          durationMs: 1000,
+          inputTokens: 0,
+          outputTokens: 0,
+          cachedTokens: 0,
+          imageCount: 1,
+          estimatedCostUsd: 0.03,
+          costSource: 'provider_reported',
+          createdAt: '2026-12-01T10:00:00.000Z',
+        },
+        {
+          usageId: 'u-err',
+          installationId: 'i1',
+          utcDate: '2026-12-01',
+          task: 'cover',
+          provider: 'bfl',
+          model: 'flux-2-pro',
+          status: 'error',
+          durationMs: 500,
+          inputTokens: 0,
+          outputTokens: 0,
+          cachedTokens: 0,
+          estimatedCostUsd: 0,
+          createdAt: '2026-12-01T10:01:00.000Z',
+        },
+      ],
+      [],
+      now,
+    );
+    expect(summary.costSummary.providerReportedCalls).toBe(1);
+    expect(summary.costSummary.estimatedCalls).toBe(0);
+    expect(summary.costSummary.byModel[0]?.costSource).toBe('provider_reported');
+  });
+
+  it('prefers providerReportedCostUsd over rate-card estimates and prices cacheWriteTokens', () => {
+    // Provider-reported cost overrides perImageUsd (0.03) when present
+    expect(
+      estimateCallCostUsd({
+        model: 'flux-2-pro',
+        imageCount: 1,
+        providerReportedCostUsd: 0.045,
+      }),
+    ).toBe(0.045);
+
+    // Bedrock Claude Sonnet 4.5: $3/M input, $3.75/M cache write, $0.30/M cache read, $15/M output
+    const bedrockCost = estimateCallCostUsd({
+      model: 'global.anthropic.claude-sonnet-4-5-20250929-v1:0',
+      inputTokens: 1_000_000,
+      cachedTokens: 0,
+      cacheWriteTokens: 200_000,
+      outputTokens: 0,
+    });
+    // 1M * 3.0 + 0.2M * 3.75 = 3.0 + 0.75 = 3.75
+    expect(bedrockCost).toBe(3.75);
   });
 });
 
@@ -223,5 +296,93 @@ describe('cost attribution end-to-end in httpDispatcher', () => {
     expect(summary.costSummary.uniqueBooks).toBe(1);
     expect(summary.costSummary.totalUsdAllTime).toBeGreaterThan(0);
     expect(summary.costSummary.avgUsdPerBook).toBe(summary.costSummary.totalUsdAllTime);
+  });
+
+  it('records provider_reported costSource, refImageCount, and exact cost on /generate', async () => {
+    const store = new InMemoryBushiStore();
+    const provider: ProviderClient = {
+      async execute(): Promise<ProviderGenerateResult> {
+        return {
+          model: 'flux-2-pro',
+          imageBase64: 'data:image/jpeg;base64,AAAA',
+          inputTokens: 0,
+          outputTokens: 0,
+          cachedTokens: 0,
+          providerReportedCostUsd: 0.04,
+        };
+      },
+    };
+    const handler = createHandler({
+      store,
+      provider,
+      adminEmails: ['owner@bushi.books'],
+      now: () => new Date('2026-12-01T12:00:00.000Z'),
+    });
+
+    const createRes = await handler({
+      rawPath: '/admin/codes',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ label: 'Exact Cost Test', mode: 'family', dailyBookLimit: 5 }),
+      requestContext: { http: { method: 'POST' }, authorizer: { jwt: { claims: { email: 'owner@bushi.books' } } } },
+    });
+    const { code } = JSON.parse(createRes.body!) as { code: string };
+
+    const actRes = await handler({
+      rawPath: '/activate',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code, label: 'Device', displayName: 'Nadia', email: 'nadia@example.com' }),
+      requestContext: { http: { method: 'POST' } },
+    });
+    const { token } = JSON.parse(actRes.body!) as { token: string };
+
+    const genRes = await handler({
+      rawPath: '/generate',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        task: 'page_image',
+        bookId: 'book-exact-1',
+        prompt: 'A glowing crescent moon',
+        inputImage: 'data:image/png;base64,BBBB',
+      }),
+      requestContext: { http: { method: 'POST' } },
+    });
+    expect(genRes.statusCode).toBe(200);
+
+    const logs = await store.listUsageLogs(10);
+    expect(logs[0]?.estimatedCostUsd).toBe(0.04);
+    expect(logs[0]?.costSource).toBe('provider_reported');
+    expect(logs[0]?.refImageCount).toBeUndefined();
+
+    // PUT /admin/config accepts cacheWritePerMillionUsd
+    const putCfgRes = await handler({
+      rawPath: '/admin/config',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        customPricing: {
+          'global.anthropic.claude-sonnet-4-5-20250929-v1:0': { cacheWritePerMillionUsd: 4.0 },
+        },
+      }),
+      requestContext: { http: { method: 'PUT' }, authorizer: { jwt: { claims: { email: 'owner@bushi.books' } } } },
+    });
+    expect(putCfgRes.statusCode).toBe(200);
+
+    const summaryRes = await handler({
+      rawPath: '/admin/summary',
+      headers: {},
+      requestContext: { http: { method: 'GET' }, authorizer: { jwt: { claims: { email: 'owner@bushi.books' } } } },
+    });
+    const summary = JSON.parse(summaryRes.body!) as {
+      costSummary: {
+        providerReportedUsd: number;
+        estimatedUsd: number;
+        providerReportedCalls: number;
+        estimatedCalls: number;
+        byModel: Array<{ model: string; costSource: string }>;
+      };
+    };
+    expect(summary.costSummary.providerReportedUsd).toBe(0.04);
+    expect(summary.costSummary.providerReportedCalls).toBe(1);
+    expect(summary.costSummary.estimatedUsd).toBe(0);
+    expect(summary.costSummary.byModel[0]?.costSource).toBe('provider_reported');
   });
 });

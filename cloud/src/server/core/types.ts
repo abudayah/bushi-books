@@ -191,6 +191,7 @@ export interface SafetyPolicy {
 export interface ModelPricing {
   inputPerMillionUsd?: number;
   cachedInputPerMillionUsd?: number;
+  cacheWritePerMillionUsd?: number;
   outputPerMillionUsd?: number;
   thinkingPerMillionUsd?: number;
   perImageUsd?: number;
@@ -254,6 +255,8 @@ export interface UsageRouteAttempt {
   estimatedCostUsd?: number;
 }
 
+export type CostSource = 'provider_reported' | 'estimated';
+
 export interface UsageLogRecord {
   usageId: string;
   installationId: string;
@@ -268,13 +271,17 @@ export interface UsageLogRecord {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  cacheWriteTokens?: number;
   /** Subset of outputTokens spent on internal model reasoning. */
   thoughtsTokens?: number;
   finishReason?: string;
   imageCount?: number;
+  refImageCount?: number;
+  audioTokens?: number;
   audioSeconds?: number;
   charCount?: number;
   estimatedCostUsd?: number;
+  costSource?: CostSource;
   providerRequestId?: string;
   /** Per-provider attempts used to complete or fail this logical generation. */
   routeAttempts?: UsageRouteAttempt[];

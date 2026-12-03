@@ -596,15 +596,24 @@ async function handleGenerate(
       result.routeAttempts?.[result.routeAttempts.length - 1]?.provider ?? candidates[0].provider;
     const imageCount =
       aiTask === 'cover' || aiTask === 'page_image' || aiTask === 'spot_image' ? 1 : 0;
-    const charCount = aiTask === 'tts' && typeof request.text === 'string' ? request.text.length : 0;
+    const refImageCount = result.refImageCount ?? 0;
+    const charCount =
+      result.charCount ?? (aiTask === 'tts' && typeof request.text === 'string' ? request.text.length : 0);
+    const cacheWriteTokens = result.cacheWriteTokens ?? 0;
+    const audioTokens = result.audioTokens ?? 0;
+    const costSource = result.providerReportedCostUsd !== undefined ? 'provider_reported' as const : 'estimated' as const;
     const estimatedCostUsd = estimateCallCostUsd(
       {
         model: result.model,
         inputTokens: result.inputTokens,
         outputTokens: result.outputTokens,
         cachedTokens: result.cachedTokens,
+        cacheWriteTokens,
         imageCount,
+        refImageCount,
+        audioTokens,
         charCount,
+        providerReportedCostUsd: result.providerReportedCostUsd,
         routeAttempts: result.routeAttempts,
       },
       config.customPricing,
@@ -624,11 +633,15 @@ async function handleGenerate(
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
       cachedTokens: result.cachedTokens,
+      ...(cacheWriteTokens > 0 ? { cacheWriteTokens } : {}),
       thoughtsTokens: result.thoughtsTokens ?? 0,
       ...(result.finishReason ? { finishReason: result.finishReason } : {}),
       imageCount,
+      ...(refImageCount > 0 ? { refImageCount } : {}),
+      ...(audioTokens > 0 ? { audioTokens } : {}),
       charCount,
       estimatedCostUsd,
+      costSource,
       ...(result.providerRequestId ? { providerRequestId: result.providerRequestId } : {}),
       createdAt,
     });
@@ -756,7 +769,17 @@ async function handleSkillsCompile(
   const startedAt = Date.now();
   const createdAt = now().toISOString();
   try {
-    const { compiled, model, inputTokens, outputTokens, routeAttempts } = await compileCustomSkill(rawText, provider, config.routing, candidates);
+    const {
+      compiled,
+      model,
+      providerRequestId,
+      inputTokens,
+      outputTokens,
+      cachedTokens,
+      cacheWriteTokens,
+      providerReportedCostUsd,
+      routeAttempts,
+    } = await compileCustomSkill(rawText, provider, config.routing, candidates);
     const durationMs = Date.now() - startedAt;
     const skillId = generateId('skill');
     await store.putTeacherSkillLog({
@@ -770,9 +793,11 @@ async function handleSkillsCompile(
       compiled,
       createdAt,
     });
+    const costSource = providerReportedCostUsd !== undefined ? 'provider_reported' as const : 'estimated' as const;
     await store.putUsageLog({
       usageId: generateId('use'),
       installationId: installation.installationId,
+      activationGroupId: group.activationGroupId,
       utcDate,
       task: 'skill_compile',
       provider: routeAttempts?.[routeAttempts.length - 1]?.provider ?? config.routing.skillCompileProvider,
@@ -782,11 +807,14 @@ async function handleSkillsCompile(
       durationMs,
       inputTokens,
       outputTokens,
-      cachedTokens: 0,
+      cachedTokens,
+      ...(cacheWriteTokens && cacheWriteTokens > 0 ? { cacheWriteTokens } : {}),
       estimatedCostUsd: estimateCallCostUsd(
-        { model, inputTokens, outputTokens, routeAttempts },
+        { model, inputTokens, outputTokens, cachedTokens, cacheWriteTokens, providerReportedCostUsd, routeAttempts },
         config.customPricing,
       ),
+      costSource,
+      ...(providerRequestId ? { providerRequestId } : {}),
       createdAt,
     });
     return json(200, { skillId, compiled, model, quota: await quotaInfo(store, group, now) });
@@ -1578,6 +1606,7 @@ async function handleAdminConfigPut(event: ApiEvent, store: BushiStore): Promise
     const pricingFields = [
       'inputPerMillionUsd',
       'cachedInputPerMillionUsd',
+      'cacheWritePerMillionUsd',
       'outputPerMillionUsd',
       'thinkingPerMillionUsd',
       'perImageUsd',
