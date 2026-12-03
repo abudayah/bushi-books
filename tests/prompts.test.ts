@@ -50,6 +50,8 @@ describe('cover illustration prompt', () => {
     expect(prompt).toContain('uncluttered');
     expect(prompt).toContain('1 to 2 characters');
     expect(prompt).toContain('12-15%');
+    expect(prompt).toContain('55–70% of the canvas height');
+    expect(prompt).toContain('fully illustrated');
   });
 
   it('front-loads locked character visualAnchors on the cover and prioritizes the main hero', () => {
