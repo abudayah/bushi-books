@@ -25,6 +25,7 @@ import {
 import { MCP_SERVERS, MODEL_CATALOG, SMART_ROUTING, STEERING_COMMANDS } from '../../shared/catalog';
 import { planRoutesForProvider, resolveStoryProvider, runWithFallback } from '../../shared/routing';
 import { scrubSecrets } from '../../shared/scrub';
+import { classifyTechnicalError, type UserErrorKey } from '../../shared/errors';
 import { validateArabicPageText } from '../../shared/arabicValidator';
 import { partitionFirstSpreadIllustrations } from '../../shared/progressiveGeneration';
 import type {
@@ -229,6 +230,23 @@ export interface GeneratorDeps {
 const DEFAULT_PALETTE = ['#A855F7', '#F5C451', '#F472B6', '#34D399', '#60A5FA'];
 const IMAGE_CONCURRENCY = 2;
 const CLOUD_MODEL_LABEL = 'bushi-cloud';
+
+function classifyGenerationErrorCode(
+  terminal: Error | null,
+  detail: string,
+  cloudActive: boolean,
+): UserErrorKey {
+  if (terminal instanceof CloudQuotaError) return 'error.quota';
+  if (terminal instanceof CloudRevokedError) return 'error.revoked';
+  if (isModerationError(new Error(detail))) return 'error.safety';
+  const networkOnly = /fetch failed|failed to fetch|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|socket hang up|network|ETIMEDOUT|offline/i.test(detail)
+    && !/HTTP [45]\d\d|api key|quota|rate limit/i.test(detail);
+  if (networkOnly) return 'error.network';
+  if (/\(504\)|\b504\b|timed?\s*out|took too long/i.test(detail)) return 'error.timeout';
+  if (/quota|rate limit|\(429\)|\b429\b/i.test(detail)) return 'error.quota';
+  if (cloudActive) return classifyTechnicalError(detail) ?? 'error.server';
+  return classifyTechnicalError(detail) ?? 'error.server';
+}
 
 function friendlyGenerationError(detail: string, storyProvider: StoryProvider, cloudActive = false): string {
   if (isModerationError(new Error(detail))) {
@@ -515,6 +533,7 @@ export class BookGenerator {
     pageIndex: number | null,
     book: Book | null,
     error: string | null = null,
+    errorCode: UserErrorKey | null = null,
   ): void {
     job.last = { phase, message, percent, pageIndex, book, error };
     this.deps.emit({
@@ -527,6 +546,7 @@ export class BookGenerator {
       totalPages: book?.pageCount ?? 0,
       book,
       error,
+      ...(errorCode ? { errorCode } : {}),
       activeModel: job.activeModel,
       debugLog: [...job.debug],
       usage: { ...job.usage },
@@ -1075,6 +1095,7 @@ export class BookGenerator {
       const detail = this.scrub(error instanceof Error ? error.message : String(error));
       const terminal = job.terminalError ?? (isCloudTerminalError(error) ? error : null);
       const friendly = terminal ? formatCloudError(terminal).message : friendlyGenerationError(detail, storyProvider, cloudActive);
+      const errorCode = classifyGenerationErrorCode(terminal, detail, cloudActive);
       book = this.persist({ ...book, status: 'failed', warnings: [...book.warnings, detail] });
       if (job.usage.inputTokens > 0 || job.usage.outputTokens > 0 || job.usage.imageCount > 0) {
         this.recordUsage(job, book, storyProvider);
@@ -1082,7 +1103,7 @@ export class BookGenerator {
       this.debug(job, { phase: 'error', model: job.activeModel, status: 'error', title: 'Generation failed', detail });
       this.spendSummary(job, book, 'error', 'Failed — spend so far');
       job.activeModel = null;
-      this.emit(job, 'error', friendly, 100, null, book, friendly);
+      this.emit(job, 'error', friendly, 100, null, book, friendly, errorCode);
     }
   }
 

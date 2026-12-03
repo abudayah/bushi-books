@@ -705,6 +705,8 @@ export const en = {
   'error.forbidden': 'This device does not have permission to do that right now. Please check your activation or ask a parent.',
   'error.notFound': 'We could not find what you were looking for. Please try again.',
   'error.quota': 'Bushi is taking a short breather right now. Please try again in a little while.',
+  'error.revoked': 'This device needs to be activated again. Please ask a parent or teacher for help.',
+  'error.safety': 'Bushi wants to keep every story warm and child-friendly. Please try adjusting your idea and generating again.',
   'error.server': 'Bushi ran into a temporary snag on our end. Please try again in a moment.',
   'error.network': 'The internet connection slipped away. Check your connection and try again.',
   'error.generic': 'Something hiccupped on our end. Please try again in a moment.',

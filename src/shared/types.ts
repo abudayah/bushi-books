@@ -1,4 +1,5 @@
 import type { AccessState, AiCapabilities } from './access';
+import type { UserErrorKey } from './errors';
 
 export type BookFormat = 'chapter' | 'graphic';
 export type BookLanguage = 'en' | 'ar';
@@ -700,6 +701,7 @@ export interface GenerationProgress {
   totalPages: number;
   book: Book | null;
   error: string | null;
+  errorCode?: UserErrorKey | null;
   activeModel: string | null;
   debugLog: DebugLogEntry[];
   usage?: TokenUsage & { imageCount: number };

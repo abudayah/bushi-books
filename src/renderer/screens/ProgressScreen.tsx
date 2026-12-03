@@ -25,7 +25,11 @@ export function ProgressScreen({ progress, onCancel, onOpen, onBack, onDismiss, 
   const preview = book && lastPage ? imageUrl(book.id, lastPage.image) : cover;
   const displayMessage =
     progress.phase === 'error'
-      ? formatErrorForUser(progress.message, { developerMode: capabilities.developerModeEnabled, translate: t })
+      ? formatErrorForUser(progress.message, {
+          developerMode: capabilities.developerModeEnabled,
+          translate: t,
+          errorCode: progress.errorCode ?? null,
+        })
       : progress.message;
 
   return (
