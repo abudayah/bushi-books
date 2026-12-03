@@ -733,6 +733,7 @@ describe('cloud quota and revocation errors surface friendly messages', () => {
     });
     const last = await waitForDone(events);
     expect(last.phase).toBe('error');
+    expect(last.errorCode).toBe('error.timeout');
     expect(last.error).toMatch(/too long/i);
     expect(last.error).not.toMatch(/504|bushi-cloud|qwen4-max/i);
     const serializedLog = JSON.stringify(last.debugLog);
