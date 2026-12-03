@@ -521,13 +521,14 @@ describe('CloudClient generate & compileSkill', () => {
       const client = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
       await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
 
-      const result = await client.generate({ task: 'story', bookId: 'b1', messages: [{ role: 'user', content: 'hi' }] });
+      const result = await client.generate({ task: 'story', bookId: 'b1', idempotencyKey: 'book-b1-story-single-initial', messages: [{ role: 'user', content: 'hi' }] });
       expect(result.text).toBe('story text');
       expect(result.quota?.books.used).toBe(3);
       expect(client.getStatus().quota?.books.used).toBe(3);
       expect(calls[1].url).toBe('https://x.dev/generate');
       expect(calls[1].headers.Authorization).toBe('Bearer bb_inst_secret_token');
-      expect(calls[1].body).toEqual({ task: 'story', bookId: 'b1', messages: [{ role: 'user', content: 'hi' }] });
+      expect(calls[1].headers['X-Idempotency-Key']).toBe('book-b1-story-single-initial');
+      expect(calls[1].body).toEqual({ task: 'story', bookId: 'b1', idempotencyKey: 'book-b1-story-single-initial', messages: [{ role: 'user', content: 'hi' }] });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -64,6 +65,8 @@ export interface CloudGenerateRequest {
   candidate?: { provider: string; model: string };
   /** Marks an image retry so the server can apply the regeneration entitlement. */
   regenerate?: boolean;
+  /** Stable across retries/resumes of the same logical generation. */
+  idempotencyKey?: string;
 }
 
 export interface CloudGenerateResult {
@@ -439,7 +442,13 @@ export class CloudClient {
   }
 
   async generate(request: CloudGenerateRequest): Promise<CloudGenerateResult> {
-    const res = await this.authedRequest('/generate', { method: 'POST', body: { ...request } });
+    const idempotencyKey = request.idempotencyKey?.trim() || randomUUID();
+    const res = await this.authedRequest('/generate', {
+      method: 'POST',
+      accept: 'application/json',
+      extraHeaders: { 'X-Idempotency-Key': idempotencyKey },
+      body: { ...request, idempotencyKey },
+    });
     const parsed = await parseBody(res);
     const quota = normalizeQuota(parsed.quota);
     if (quota) this.configCache.setQuota(quota);
@@ -529,7 +538,7 @@ export class CloudClient {
 
   private async authedRequest(
     path: string,
-    init: { method: string; body?: unknown },
+    init: { method: string; body?: unknown; accept?: string; extraHeaders?: Record<string, string> },
   ): Promise<CloudHttpResponse> {
     const record = this.activation();
     const token = this.token();
@@ -540,9 +549,9 @@ export class CloudClient {
   private async request(
     baseUrl: string,
     path: string,
-    init: { method: string; body?: unknown; token?: string; etag?: string },
+    init: { method: string; body?: unknown; token?: string; etag?: string; accept?: string; extraHeaders?: Record<string, string> },
   ): Promise<CloudHttpResponse> {
-    const headers: Record<string, string> = { Accept: 'application/json' };
+    const headers: Record<string, string> = { Accept: init.accept ?? 'application/json', ...(init.extraHeaders ?? {}) };
     if (init.body !== undefined) headers['Content-Type'] = 'application/json';
     if (init.token) headers.Authorization = `Bearer ${init.token}`;
     if (init.etag) headers['If-None-Match'] = init.etag;
