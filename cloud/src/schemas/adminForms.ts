@@ -321,13 +321,21 @@ export type BuiltinSkillValues = z.output<typeof builtinSkillSchema>;
 export type VerifiedReferenceValues = z.output<typeof verifiedReferenceSchema>;
 
 
+const optionalRate = z.preprocess(
+  (val) => (val === '' || val === null || val === undefined ? undefined : val),
+  z.coerce.number().min(0).optional(),
+);
+
 export const customPricingSchema = z.object({
   model: z.string().trim().min(1, 'Model is required'),
-  inputPerMillionUsd: z.coerce.number().min(0).optional(),
-  cachedInputPerMillionUsd: z.coerce.number().min(0).optional(),
-  outputPerMillionUsd: z.coerce.number().min(0).optional(),
-  perImageUsd: z.coerce.number().min(0).optional(),
-  charsPerMillionUsd: z.coerce.number().min(0).optional(),
+  inputPerMillionUsd: optionalRate,
+  cachedInputPerMillionUsd: optionalRate,
+  cacheWritePerMillionUsd: optionalRate,
+  outputPerMillionUsd: optionalRate,
+  perImageUsd: optionalRate,
+  perRefImageUsd: optionalRate,
+  audioTokensPerMillionUsd: optionalRate,
+  charsPerMillionUsd: optionalRate,
 });
 
 export type CustomPricingFormValues = z.infer<typeof customPricingSchema>;

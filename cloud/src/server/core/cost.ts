@@ -1,6 +1,7 @@
 import type {
   AiProvider,
   AiTaskType,
+  CostSource,
   ModelPricing,
   StoredTelemetryEvent,
   UsageLogRecord,
@@ -15,9 +16,9 @@ export const DEFAULT_MODEL_PRICING: Record<string, ModelPricing> = {
   'qwen3.7-max': { inputPerMillionUsd: 1.2, cachedInputPerMillionUsd: 0.3, outputPerMillionUsd: 6.0 },
   'qwen3.6-flash': { inputPerMillionUsd: 0.1, cachedInputPerMillionUsd: 0.025, outputPerMillionUsd: 0.4 },
   auto: { inputPerMillionUsd: 0.4, cachedInputPerMillionUsd: 0.1, outputPerMillionUsd: 1.2 },
-  'wan2.7-image-pro': { perImageUsd: 0.05, perRefImageUsd: 0.05 },
-  'wan2.7-image': { perImageUsd: 0.03, perRefImageUsd: 0.03 },
-  'qwen-image-3.0-pro': { perImageUsd: 0.04, perRefImageUsd: 0.04 },
+  'wan2.7-image-pro': { perImageUsd: 0.05 },
+  'wan2.7-image': { perImageUsd: 0.03 },
+  'qwen-image-3.0-pro': { perImageUsd: 0.04 },
   'qwen-audio-3.0-tts-plus': { charsPerMillionUsd: 15.0 },
   'qwen-audio-3.0-asr-flash': { audioTokensPerMillionUsd: 1.0 },
   'gemini-3.8-flash': {
@@ -31,28 +32,32 @@ export const DEFAULT_MODEL_PRICING: Record<string, ModelPricing> = {
     outputPerMillionUsd: 10.0,
     audioTokensPerMillionUsd: 10.0,
   },
-  'gemini-3.1-flash-image': { perImageUsd: 0.039, perRefImageUsd: 0.039 },
-  'gemini-2.5-flash-image': { perImageUsd: 0.039, perRefImageUsd: 0.039 },
+  'gemini-3.1-flash-image': { perImageUsd: 0.039 },
+  'gemini-2.5-flash-image': { perImageUsd: 0.039 },
   // AWS Bedrock Converse models
   'global.amazon.ergo-1.0': { inputPerMillionUsd: 1.0, cachedInputPerMillionUsd: 0.03, outputPerMillionUsd: 3.0 },
   'global.anthropic.claude-sonnet-4-5-20250929-v1:0': {
     inputPerMillionUsd: 3.0,
     cachedInputPerMillionUsd: 0.3,
+    cacheWritePerMillionUsd: 3.75,
     outputPerMillionUsd: 15.0,
   },
   'global.anthropic.claude-haiku-4-5-20251001-v1:0': {
     inputPerMillionUsd: 1.0,
     cachedInputPerMillionUsd: 0.1,
+    cacheWritePerMillionUsd: 1.25,
     outputPerMillionUsd: 5.0,
   },
   'global.anthropic.claude-sonnet-5-5': {
     inputPerMillionUsd: 2.0,
     cachedInputPerMillionUsd: 0.1,
+    cacheWritePerMillionUsd: 2.5,
     outputPerMillionUsd: 10.0,
   },
   'global.anthropic.claude-haiku-5-5': {
     inputPerMillionUsd: 0.1,
     cachedInputPerMillionUsd: 0.01,
+    cacheWritePerMillionUsd: 0.125,
     outputPerMillionUsd: 0.5,
   },
   // Black Forest Labs FLUX
@@ -78,7 +83,10 @@ export function pricingForModel(
   model: string,
   customPricing?: Record<string, ModelPricing>,
 ): ModelPricing | undefined {
-  return customPricing?.[model] ?? DEFAULT_MODEL_PRICING[model];
+  const base = DEFAULT_MODEL_PRICING[model];
+  const override = customPricing?.[model];
+  if (!base && !override) return undefined;
+  return { ...base, ...override };
 }
 
 export interface EstimateCostInput {
@@ -86,11 +94,14 @@ export interface EstimateCostInput {
   inputTokens?: number;
   outputTokens?: number;
   cachedTokens?: number;
+  cacheWriteTokens?: number;
   thinkingTokens?: number;
   imageCount?: number;
   refImageCount?: number;
   audioTokens?: number;
   charCount?: number;
+  /** Exact USD cost reported directly by the provider API; supersedes rate-card estimation. */
+  providerReportedCostUsd?: number;
   routeAttempts?: UsageRouteAttempt[];
 }
 
@@ -101,15 +112,23 @@ export function estimateCallCostUsd(
   const pricing = pricingForModel(input.model, customPricing);
   let total = 0;
 
-  if (pricing) {
+  if (
+    typeof input.providerReportedCostUsd === 'number' &&
+    Number.isFinite(input.providerReportedCostUsd) &&
+    input.providerReportedCostUsd >= 0
+  ) {
+    total += input.providerReportedCostUsd;
+  } else if (pricing) {
     const inputTokens = Math.max(0, input.inputTokens ?? 0);
     const cachedTokens = Math.min(inputTokens, Math.max(0, input.cachedTokens ?? 0));
+    const cacheWriteTokens = Math.max(0, input.cacheWriteTokens ?? 0);
     const uncachedInputTokens = Math.max(0, inputTokens - cachedTokens);
     const outputTokens = Math.max(0, input.outputTokens ?? 0);
     const thinkingTokens = Math.max(0, input.thinkingTokens ?? 0);
 
     total += (uncachedInputTokens / 1_000_000) * (pricing.inputPerMillionUsd ?? 0);
     total += (cachedTokens / 1_000_000) * (pricing.cachedInputPerMillionUsd ?? 0);
+    total += (cacheWriteTokens / 1_000_000) * (pricing.cacheWritePerMillionUsd ?? pricing.inputPerMillionUsd ?? 0);
     total += (outputTokens / 1_000_000) * (pricing.outputPerMillionUsd ?? 0);
     total += (thinkingTokens / 1_000_000) * (pricing.thinkingPerMillionUsd ?? 0);
     total += Math.max(0, input.imageCount ?? 0) * (pricing.perImageUsd ?? 0);
@@ -144,6 +163,8 @@ export function estimateCallCostUsd(
 
 export type CostTaskCategory = 'text' | 'image' | 'tts' | 'stt';
 
+export type ModelCostSource = CostSource | 'mixed';
+
 export interface ModelCostSummaryItem {
   model: string;
   provider: AiProvider | 'unknown';
@@ -152,12 +173,17 @@ export interface ModelCostSummaryItem {
   totalUsd: number;
   avgUsdPerCall: number;
   avgLatencyMs: number;
+  costSource: ModelCostSource;
 }
 
 export interface CostSummary {
   totalUsd7d: number;
   totalUsd30d: number;
   totalUsdAllTime: number;
+  providerReportedUsd: number;
+  estimatedUsd: number;
+  providerReportedCalls: number;
+  estimatedCalls: number;
   uniqueBooks: number;
   avgUsdPerBook: number;
   byTask: Record<CostTaskCategory, number>;
@@ -211,6 +237,10 @@ export function summarizeAnalytics(
   let totalUsd7d = 0;
   let totalUsd30d = 0;
   let totalUsdAllTime = 0;
+  let providerReportedUsd = 0;
+  let estimatedUsd = 0;
+  let providerReportedCalls = 0;
+  let estimatedCalls = 0;
   const uniqueBookIds = new Set<string>();
   const byTask: Record<CostTaskCategory, number> = { text: 0, image: 0, tts: 0, stt: 0 };
 
@@ -223,6 +253,8 @@ export function summarizeAnalytics(
       errors: number;
       totalUsd: number;
       totalDurationMs: number;
+      providerReportedCalls: number;
+      estimatedCalls: number;
     }
   >();
 
@@ -241,14 +273,31 @@ export function summarizeAnalytics(
               inputTokens: record.inputTokens,
               outputTokens: record.outputTokens,
               cachedTokens: record.cachedTokens,
+              cacheWriteTokens: record.cacheWriteTokens,
               imageCount: record.imageCount,
+              refImageCount: record.refImageCount,
+              audioTokens: record.audioTokens,
               charCount: record.charCount,
               routeAttempts: record.routeAttempts,
             },
             customPricing,
           );
 
+    const hasEstimatedAttemptCost = Boolean(
+      record.routeAttempts?.some((attempt) => attempt.outcome === 'error' && (attempt.estimatedCostUsd ?? 0) > 0),
+    );
+    const isProviderReported = record.costSource === 'provider_reported' && !hasEstimatedAttemptCost;
+    const countInSourceBreakdown = record.status === 'ok' || cost > 0;
     totalUsdAllTime += cost;
+    if (countInSourceBreakdown) {
+      if (isProviderReported) {
+        providerReportedUsd += cost;
+        providerReportedCalls += 1;
+      } else {
+        estimatedUsd += cost;
+        estimatedCalls += 1;
+      }
+    }
     const createdMs = Date.parse(record.createdAt);
     if (Number.isFinite(createdMs)) {
       if (createdMs >= ms7d && createdMs <= nowMs) totalUsd7d += cost;
@@ -266,11 +315,17 @@ export function summarizeAnalytics(
       errors: 0,
       totalUsd: 0,
       totalDurationMs: 0,
+      providerReportedCalls: 0,
+      estimatedCalls: 0,
     };
     modelEntry.calls += 1;
     if (record.status === 'error') modelEntry.errors += 1;
     modelEntry.totalUsd += cost;
     modelEntry.totalDurationMs += record.durationMs;
+    if (countInSourceBreakdown) {
+      if (isProviderReported) modelEntry.providerReportedCalls += 1;
+      else modelEntry.estimatedCalls += 1;
+    }
     if (modelEntry.provider === 'unknown' && record.provider) {
       modelEntry.provider = record.provider;
     }
@@ -293,6 +348,12 @@ export function summarizeAnalytics(
       totalUsd: roundUsd(entry.totalUsd),
       avgUsdPerCall: entry.calls > 0 ? roundUsd(entry.totalUsd / entry.calls) : 0,
       avgLatencyMs: entry.calls > 0 ? Math.round(entry.totalDurationMs / entry.calls) : 0,
+      costSource:
+        entry.providerReportedCalls > 0 && entry.estimatedCalls > 0
+          ? ('mixed' as const)
+          : entry.providerReportedCalls > 0
+            ? ('provider_reported' as const)
+            : ('estimated' as const),
     }))
     .sort((a, b) => b.totalUsd - a.totalUsd);
 
@@ -331,6 +392,10 @@ export function summarizeAnalytics(
       totalUsd7d: roundUsd(totalUsd7d),
       totalUsd30d: roundUsd(totalUsd30d),
       totalUsdAllTime: roundUsd(totalUsdAllTime),
+      providerReportedUsd: roundUsd(providerReportedUsd),
+      estimatedUsd: roundUsd(estimatedUsd),
+      providerReportedCalls,
+      estimatedCalls,
       uniqueBooks,
       avgUsdPerBook: uniqueBooks > 0 ? roundUsd(totalUsdAllTime / uniqueBooks) : 0,
       byTask: {

@@ -242,6 +242,15 @@ export default function UsageSection() {
 }
 
 export function UsagePanel({ row }: { row: UsageLogRecord }) {
+  const costLabel =
+    row.estimatedCostUsd === undefined
+      ? '—'
+      : row.estimatedCostUsd === 0
+        ? '$0.00'
+        : row.estimatedCostUsd < 0.01
+          ? `$${row.estimatedCostUsd.toFixed(6)}`
+          : `$${row.estimatedCostUsd.toFixed(4)}`;
+
   return (
     <SpaceBetween size="l">
       <KeyValuePairs
@@ -257,11 +266,30 @@ export function UsagePanel({ row }: { row: UsageLogRecord }) {
           },
           { label: 'Usage id', value: row.usageId },
           { label: 'Task', value: slotLabel(row.task) },
+          { label: 'Provider', value: row.provider ?? '—' },
           { label: 'Model', value: row.model },
+          {
+            label: 'Cost (USD)',
+            value: (
+              <SpaceBetween direction="horizontal" size="xs">
+                <span>{costLabel}</span>
+                {row.costSource ? (
+                  <Badge color={row.costSource === 'provider_reported' ? 'green' : 'grey'}>
+                    {row.costSource === 'provider_reported' ? 'Provider-reported' : 'Estimated'}
+                  </Badge>
+                ) : null}
+              </SpaceBetween>
+            ),
+          },
           { label: 'Latency', value: formatDuration(row.durationMs) },
           { label: 'Input tokens', value: formatNumber(row.inputTokens) },
           { label: 'Output tokens', value: formatNumber(row.outputTokens) },
           { label: 'Cached tokens', value: formatNumber(row.cachedTokens) },
+          ...(row.cacheWriteTokens ? [{ label: 'Cache write tokens', value: formatNumber(row.cacheWriteTokens) }] : []),
+          ...(row.audioTokens ? [{ label: 'Audio tokens', value: formatNumber(row.audioTokens) }] : []),
+          ...(row.imageCount ? [{ label: 'Images', value: formatNumber(row.imageCount) }] : []),
+          ...(row.refImageCount ? [{ label: 'Reference images', value: formatNumber(row.refImageCount) }] : []),
+          ...(row.charCount ? [{ label: 'Characters', value: formatNumber(row.charCount) }] : []),
           { label: 'Book', value: row.bookId ?? '—' },
           { label: 'Installation', value: row.installationId },
           { label: 'UTC date', value: row.utcDate },
