@@ -162,7 +162,13 @@ function buildGeminiRequestBody(
   const generationConfig: Record<string, unknown> = {
     temperature: options.temperature ?? 0.8,
     maxOutputTokens,
-    ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget } } : {}),
+    ...(supportsThinkingBudget
+      ? {
+          thinkingConfig: /^gemini-(3\\.[89]|4)/i.test(model)
+            ? { thinkingLevel: 'LOW' }
+            : { thinkingBudget },
+        }
+      : {}),
   };
   if (options.jsonMode) {
     generationConfig.responseMimeType = 'application/json';
