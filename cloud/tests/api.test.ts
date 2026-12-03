@@ -672,7 +672,7 @@ describe('Bushi Books v2 Cloud Backend API', () => {
     const provider = makeMockProvider();
     const handler = createHandler({ store, provider, now: () => new Date('2026-11-29T10:00:00.000Z') });
 
-    const { token } = await createAndActivate(handler, { dailyBookLimit: 1 });
+    const { token } = await createAndActivate(handler, { dailyBookLimit: 2 });
     const headers = { authorization: `Bearer ${token}` };
 
     const explainRes = await handler(
