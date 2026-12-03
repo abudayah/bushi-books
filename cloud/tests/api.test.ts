@@ -791,11 +791,16 @@ describe('Bushi Books v2 Cloud Backend API', () => {
 
     it('reports running/completed GET recovery and removes claims rejected by quota', async () => {
       let finish!: (result: ProviderGenerateResult) => void;
+      let markStarted!: () => void;
+      const providerStarted = new Promise<void>((resolve) => { markStarted = resolve; });
       let providerCalls = 0;
       const store = new InMemoryBushiStore();
       const provider = makeMockProvider(async () => {
         providerCalls += 1;
-        if (providerCalls === 1) return new Promise((resolve) => { finish = resolve; });
+        if (providerCalls === 1) {
+          markStarted();
+          return new Promise((resolve) => { finish = resolve; });
+        }
         return { model: 'gemini-3.8-flash', text: 'Quota fixture result', inputTokens: 3, outputTokens: 2, cachedTokens: 0 };
       });
       const handler = createHandler({ store, provider, now: () => new Date('2026-12-01T12:00:00.000Z') });
@@ -807,7 +812,7 @@ describe('Bushi Books v2 Cloud Backend API', () => {
         headers,
         body: { task: 'outline', bookId: 'book-recover', messages: [{ role: 'user', content: 'A small adventure.' }] },
       }));
-      for (let i = 0; i < 20 && !finish; i += 1) await Promise.resolve();
+      await providerStarted;
       expect(finish).toBeTypeOf('function');
 
       const running = await handler(makeEvent({
@@ -830,7 +835,7 @@ describe('Bushi Books v2 Cloud Backend API', () => {
       expect(completed.statusCode).toBe(200);
       expect(parseJson<{ status: string; text: string }>(completed)).toMatchObject({ status: 'completed', text: 'Recovered book' });
 
-      // Consume the only book slot, then ensure a quota-rejected claim does not stay running.
+      // Consume the second book slot, then ensure a quota-rejected claim does not stay running.
       const useSlot = await handler(makeEvent({
         method: 'POST',
         path: '/generate',
