@@ -44,7 +44,7 @@ function toDataUrl(blob: Blob): Promise<string> {
 }
 
 export function VoiceInput({ language, onTranscript, disabled = false, compact = false }: Props) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const { capabilities, requestAi, reportAiError } = useApp();
   const isMac = api.platform === 'darwin';
   const [status, setStatus] = useState<VoiceStatus>('idle');
@@ -95,7 +95,7 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
     } catch (error) {
       track(telemetryEvents.sttError({ bookLanguage: language, errorCode: 'transcription_failed' }));
       if (!disposedRef.current && !reportAiError('transcribeVoice', error)) {
-        setMessage(formatErrorForUser(error, { developerMode: capabilities.developerModeEnabled, lang }));
+        setMessage(formatErrorForUser(error, { developerMode: capabilities.developerModeEnabled, translate: t }));
       }
     } finally {
       if (!disposedRef.current) setStatus('idle');
@@ -173,7 +173,7 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
         setMicBlocked(true);
         setMessage(isMac ? t('voice.micSettingsHint') : t('voice.permissionBlocked'));
       } else {
-        setMessage(formatErrorForUser(error, { developerMode: capabilities.developerModeEnabled, lang }));
+        setMessage(formatErrorForUser(error, { developerMode: capabilities.developerModeEnabled, translate: t }));
       }
     }
   };
@@ -182,7 +182,7 @@ export function VoiceInput({ language, onTranscript, disabled = false, compact =
     try {
       await api.invoke('voice:openMicSettings');
     } catch (error) {
-      setMessage(formatErrorForUser(error, { developerMode: capabilities.developerModeEnabled, lang }));
+      setMessage(formatErrorForUser(error, { developerMode: capabilities.developerModeEnabled, translate: t }));
     }
   };
 

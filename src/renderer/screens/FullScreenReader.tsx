@@ -110,12 +110,12 @@ export function FullScreenReader({
       setWordExplanation(result.explanation);
     } catch (error) {
       if (!reportAiError('explainWord', error)) {
-        setWordExplanation(formatErrorForUser(error, { developerMode: capabilities.developerModeEnabled, lang }));
+        setWordExplanation(formatErrorForUser(error, { developerMode: capabilities.developerModeEnabled, translate: t }));
       }
     } finally {
       setExplainingWord(false);
     }
-  }, [index, rtl, selectedWord, sheets, requestAi, reportAiError, capabilities.developerModeEnabled, lang]);
+  }, [index, rtl, selectedWord, sheets, requestAi, reportAiError, capabilities.developerModeEnabled, t]);
 
   const captureSelection = useCallback(() => {
     const value = window.getSelection()?.toString().trim() ?? '';

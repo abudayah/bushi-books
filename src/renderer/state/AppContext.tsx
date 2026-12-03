@@ -34,6 +34,7 @@ import type {
   UiLanguage,
 } from '../../shared/types';
 import { api, errorMessage } from '../lib/api';
+import { translate } from '../i18n/core';
 
 /** Pre-unification installs stored a workspace choice; it no longer means anything. */
 const LEGACY_MODE_STORAGE_KEY = 'bushi-mode';
@@ -147,7 +148,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const notify = useCallback((text: string, tone: Toast['tone'] = 'info') => {
     const id = Date.now() + Math.random();
-    const displayText = tone === 'bad' ? formatErrorForUser(text, errorDisplayRef.current) : text;
+    const { developerMode, lang } = errorDisplayRef.current;
+    const displayText =
+      tone === 'bad'
+        ? formatErrorForUser(text, { developerMode, translate: (key) => translate(lang, key) })
+        : text;
     setToasts((current) => [...current, { id, text: displayText, tone }]);
     setTimeout(() => setToasts((current) => current.filter((t) => t.id !== id)), 5200);
   }, []);
