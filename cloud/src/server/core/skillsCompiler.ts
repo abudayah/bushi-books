@@ -68,7 +68,17 @@ export async function compileCustomSkill(
   provider: ProviderClient,
   routing: ModelRoutingConfig,
   candidates?: RouteCandidate[],
-): Promise<{ compiled: CompiledCustomSkill; model: string; inputTokens: number; outputTokens: number; routeAttempts?: UsageRouteAttempt[] }> {
+): Promise<{
+  compiled: CompiledCustomSkill;
+  model: string;
+  providerRequestId?: string;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  cacheWriteTokens?: number;
+  providerReportedCostUsd?: number;
+  routeAttempts?: UsageRouteAttempt[];
+}> {
   const trimmed = rawText.trim();
   if (trimmed.length < 4) {
     throw new Error('Please enter a short description of what you want the story to teach.');
@@ -103,8 +113,12 @@ export async function compileCustomSkill(
   return {
     compiled: sanitizeCompiled(parsed, trimmed),
     model: result.model,
+    providerRequestId: result.providerRequestId,
     inputTokens: result.inputTokens,
     outputTokens: result.outputTokens,
+    cachedTokens: result.cachedTokens,
+    cacheWriteTokens: result.cacheWriteTokens,
+    providerReportedCostUsd: result.providerReportedCostUsd,
     routeAttempts: result.routeAttempts,
   };
 }

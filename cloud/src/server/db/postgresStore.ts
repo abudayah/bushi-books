@@ -118,9 +118,15 @@ function mapUsageLog(row: Record<string, unknown>): UsageLogRecord {
   if (row.book_id != null) record.bookId = String(row.book_id);
   if (row.provider != null) record.provider = row.provider as UsageLogRecord['provider'];
   if (row.image_count != null) record.imageCount = Number(row.image_count);
+  if (row.ref_image_count != null && Number(row.ref_image_count) > 0) record.refImageCount = Number(row.ref_image_count);
+  if (row.cache_write_tokens != null && Number(row.cache_write_tokens) > 0) record.cacheWriteTokens = Number(row.cache_write_tokens);
+  if (row.audio_tokens != null && Number(row.audio_tokens) > 0) record.audioTokens = Number(row.audio_tokens);
   if (row.audio_seconds != null) record.audioSeconds = Number(row.audio_seconds);
   if (row.char_count != null) record.charCount = Number(row.char_count);
   if (row.estimated_cost_usd != null) record.estimatedCostUsd = Number(row.estimated_cost_usd);
+  if (row.cost_source === 'provider_reported' || row.cost_source === 'estimated') {
+    record.costSource = row.cost_source;
+  }
   if (row.provider_request_id != null) record.providerRequestId = String(row.provider_request_id);
   if (row.route_attempts != null) record.routeAttempts = row.route_attempts as UsageLogRecord['routeAttempts'];
   if (row.error_code != null) record.errorCode = String(row.error_code);
@@ -652,9 +658,10 @@ export class PostgresBushiStore implements BushiStore {
     await this.pool.query(
       `INSERT INTO public.usage_logs (
         usage_id, installation_id, activation_group_id, utc_date, task, book_id, provider, model, status,
-        duration_ms, input_tokens, output_tokens, cached_tokens, image_count, audio_seconds, char_count,
-        estimated_cost_usd, provider_request_id, route_attempts, error_code, error_message, created_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+        duration_ms, input_tokens, output_tokens, cached_tokens, cache_write_tokens, image_count, ref_image_count,
+        audio_tokens, audio_seconds, char_count, estimated_cost_usd, cost_source, provider_request_id,
+        route_attempts, error_code, error_message, created_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
       ON CONFLICT (usage_id) DO NOTHING`,
       [
         record.usageId,
@@ -670,10 +677,14 @@ export class PostgresBushiStore implements BushiStore {
         record.inputTokens,
         record.outputTokens,
         record.cachedTokens,
+        record.cacheWriteTokens ?? 0,
         record.imageCount ?? 0,
+        record.refImageCount ?? 0,
+        record.audioTokens ?? 0,
         record.audioSeconds ?? 0,
         record.charCount ?? 0,
         record.estimatedCostUsd ?? 0,
+        record.costSource ?? 'estimated',
         record.providerRequestId ?? null,
         record.routeAttempts ? JSON.stringify(record.routeAttempts) : null,
         record.errorCode ?? null,

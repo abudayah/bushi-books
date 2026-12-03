@@ -77,7 +77,7 @@ describe('BedrockProviderClient', () => {
     expect(result).toEqual({
       model: 'global.anthropic.claude-sonnet-4-5-20250929-v1:0',
       providerRequestId: 'req-bedrock-1',
-      inputTokens: 120,
+      inputTokens: 150,
       outputTokens: 45,
       cachedTokens: 30,
       text: 'Once upon a time',
@@ -360,6 +360,7 @@ describe('InworldTtsProviderClient', () => {
       inputTokens: 0,
       outputTokens: 0,
       cachedTokens: 0,
+      charCount: 11,
       audioBase64: 'SUQzAwAAAA==',
       mimeType: 'audio/mpeg',
       wordTimestamps: [
@@ -513,5 +514,168 @@ describe('RoutedProviderClient, testProviderConnection, credentials, crypto & co
       new Date('2026-12-01T12:00:00.000Z'),
     );
     expect(analytics.costSummary.byTask.image).toBe(0.007);
+  });
+
+  it('extracts exact provider-reported costs and granular usage across BFL, Recraft, Inworld, Bedrock, and Gemini', async () => {
+    const routing = defaultServerConfig().routing;
+    const jpegBytes = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]);
+
+    // 1. BFL cost in credits (3 credits = $0.03)
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('https://api.eu.bfl.ai/v1/')) {
+        return jsonResponse({
+          id: 'bfl-cost-1',
+          status: 'Ready',
+          cost: 3,
+          result: { sample: 'https://delivery.bfl.ai/sample.jpg' },
+        });
+      }
+      return new Response(jpegBytes, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+    }) as typeof fetch;
+
+    const bflRes = await new BflProviderClient('bfl-key').execute(
+      { task: 'cover', prompt: 'Starry desert' },
+      routing,
+      { provider: 'bfl', model: 'flux-2-pro' },
+    );
+    expect(bflRes.providerReportedCostUsd).toBe(0.03);
+
+    // 2. Recraft credits (40 API units = $0.04)
+    globalThis.fetch = (async () =>
+      jsonResponse({
+        credits: 40,
+        data: [{ b64_json: Buffer.from(jpegBytes).toString('base64'), image_id: 'rec-1' }],
+      })) as typeof fetch;
+
+    const recraftRes = await new RecraftProviderClient('rec-key').execute(
+      { task: 'cover', prompt: 'Lanterns' },
+      routing,
+      { provider: 'recraft', model: 'recraftv4' },
+    );
+    expect(recraftRes.providerReportedCostUsd).toBe(0.04);
+
+    // 3. Inworld processedCharactersCount
+    globalThis.fetch = (async () =>
+      jsonResponse({
+        audioContent: 'SUQz',
+        usage: { processedCharactersCount: 142, modelId: 'inworld-tts-2-flash' },
+      })) as typeof fetch;
+
+    const inworldRes = await new InworldTtsProviderClient('inw-key').execute(
+      { task: 'tts', text: 'Hello world' },
+      routing,
+      { provider: 'inworld', model: 'inworld-tts-2-flash' },
+    );
+    expect(inworldRes.charCount).toBe(142);
+
+    // 4. Bedrock cacheWriteInputTokens
+    globalThis.fetch = (async () =>
+      jsonResponse({
+        output: { message: { content: [{ text: 'ok' }] } },
+        usage: { inputTokens: 200, outputTokens: 50, cacheReadInputTokens: 20, cacheWriteInputTokens: 80 },
+      })) as typeof fetch;
+
+    const bedrockRes = await new BedrockProviderClient({ bearerToken: 'ABSK_test' }).execute(
+      { task: 'story', messages: [{ role: 'user', content: 'hi' }] },
+      routing,
+      { provider: 'bedrock', model: 'global.anthropic.claude-sonnet-4-5-20250929-v1:0' },
+    );
+    expect(bedrockRes.inputTokens).toBe(220);
+    expect(bedrockRes.cachedTokens).toBe(20);
+    expect(bedrockRes.cacheWriteTokens).toBe(80);
+
+    // 5. Gemini TTS usageMetadata (audio output tokens not double-counted in outputTokens)
+    globalThis.fetch = (async () =>
+      jsonResponse({
+        candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/wav', data: 'UklGRg==' } }] } }],
+        usageMetadata: {
+          promptTokenCount: 25,
+          candidatesTokenCount: 600,
+          candidatesTokensDetails: [{ modality: 'AUDIO', tokenCount: 600 }],
+        },
+      })) as typeof fetch;
+
+    const geminiTtsRes = await new GeminiProviderClient('gem-key').execute(
+      { task: 'tts', text: 'Once upon a time' },
+      routing,
+      { provider: 'gemini', model: 'gemini-2.5-flash-preview-tts' },
+    );
+    expect(geminiTtsRes.inputTokens).toBe(25);
+    expect(geminiTtsRes.outputTokens).toBe(0);
+    expect(geminiTtsRes.audioTokens).toBe(600);
+
+    // 6. Gemini STT usageMetadata (audio input tokens split from text input tokens + thoughtsTokenCount)
+    globalThis.fetch = (async () =>
+      jsonResponse({
+        candidates: [{ content: { parts: [{ text: 'a little camel' }] } }],
+        usageMetadata: {
+          promptTokenCount: 540,
+          candidatesTokenCount: 12,
+          thoughtsTokenCount: 3,
+          promptTokensDetails: [
+            { modality: 'TEXT', tokenCount: 40 },
+            { modality: 'AUDIO', tokenCount: 500 },
+          ],
+        },
+      })) as typeof fetch;
+
+    const geminiSttRes = await new GeminiProviderClient('gem-key').execute(
+      { task: 'stt', audioData: 'data:audio/webm;base64,AAAA', language: 'en' },
+      routing,
+      { provider: 'gemini', model: 'gemini-3.8-flash' },
+    );
+    expect(geminiSttRes.inputTokens).toBe(40);
+    expect(geminiSttRes.audioTokens).toBe(500);
+    expect(geminiSttRes.outputTokens).toBe(15);
+
+    // 7. Alibaba STT puts usage.input_tokens in audioTokens and 0 in inputTokens
+    globalThis.fetch = (async () =>
+      jsonResponse({
+        request_id: 'ali-stt-1',
+        output: { choices: [{ message: { content: 'مرحبا' } }] },
+        usage: { input_tokens: 320, output_tokens: 8 },
+      })) as typeof fetch;
+
+    const aliSttRes = await new AlibabaProviderClient('ali-key').execute(
+      { task: 'stt', audioData: 'data:audio/webm;base64,AAAA', language: 'ar' },
+      routing,
+      { provider: 'alibaba', model: 'qwen-audio-3.0-asr-flash' },
+    );
+    expect(aliSttRes.inputTokens).toBe(0);
+    expect(aliSttRes.audioTokens).toBe(320);
+    expect(aliSttRes.outputTokens).toBe(8);
+
+    // 8. BFL Pending cost: 0 followed by Ready without cost falls back to undefined (rate card)
+    let bflPollCount = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/get_result')) {
+        bflPollCount += 1;
+        return jsonResponse({
+          id: 'bfl-pending-1',
+          status: 'Ready',
+          result: { sample: 'https://delivery.bfl.ai/pending-sample.jpg' },
+        });
+      }
+      if (url.startsWith('https://api.eu.bfl.ai/v1/')) {
+        return jsonResponse({
+          id: 'bfl-pending-1',
+          status: 'Pending',
+          cost: 0,
+          polling_url: 'https://api.eu.bfl.ai/v1/get_result?id=bfl-pending-1',
+        });
+      }
+      return new Response(jpegBytes, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+    }) as typeof fetch;
+
+    const bflPendingRes = await new BflProviderClient('bfl-key', { pollIntervalMs: 1 }).execute(
+      { task: 'cover', prompt: 'Desert moon', inputImage: 'data:image/png;base64,AAAA' },
+      routing,
+      { provider: 'bfl', model: 'flux-2-pro' },
+    );
+    expect(bflPollCount).toBe(1);
+    expect(bflPendingRes.providerReportedCostUsd).toBeUndefined();
+    expect(bflPendingRes.refImageCount).toBe(1);
   });
 });

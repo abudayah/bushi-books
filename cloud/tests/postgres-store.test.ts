@@ -243,6 +243,104 @@ describe('PostgresBushiStore unit behavior', () => {
     expect(await store.markActivationCodeRedeemed('h1', 'inst-1', '2026-12-01T00:00:00.000Z')).toBe(true);
     expect(await store.markActivationCodeRedeemed('h1', 'inst-2', '2026-12-01T00:01:00.000Z')).toBe(false);
   });
+
+  it('persists 26 usage_logs columns and maps legacy/null rows safely', async () => {
+    const inserted: Array<{ sql: string; values?: unknown[] }> = [];
+    const { pool } = createMockPool((sql, values) => {
+      if (sql.includes('INSERT INTO public.usage_logs')) {
+        inserted.push({ sql, values });
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.includes('SELECT * FROM public.usage_logs')) {
+        return {
+          rows: [
+            {
+              usage_id: 'u-new',
+              installation_id: 'inst-1',
+              activation_group_id: 'grp-1',
+              utc_date: '2026-12-02',
+              task: 'page_image',
+              book_id: 'book-1',
+              provider: 'bfl',
+              model: 'flux-2-pro',
+              status: 'ok',
+              duration_ms: 1200,
+              input_tokens: 0,
+              output_tokens: 0,
+              cached_tokens: 0,
+              cache_write_tokens: 80,
+              image_count: 1,
+              ref_image_count: 1,
+              audio_tokens: 50,
+              audio_seconds: '0',
+              char_count: 0,
+              estimated_cost_usd: '0.030000',
+              cost_source: 'provider_reported',
+              created_at: new Date('2026-12-02T12:00:00.000Z'),
+            },
+            {
+              usage_id: 'u-legacy',
+              installation_id: 'inst-1',
+              utc_date: '2026-11-01',
+              task: 'story',
+              model: 'qwen4-max',
+              status: 'ok',
+              duration_ms: 800,
+              input_tokens: 100,
+              output_tokens: 50,
+              cached_tokens: 0,
+              cache_write_tokens: null,
+              ref_image_count: null,
+              audio_tokens: null,
+              cost_source: null,
+              created_at: new Date('2026-11-01T12:00:00.000Z'),
+            },
+          ],
+          rowCount: 2,
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const store = new PostgresBushiStore(pool);
+    await store.putUsageLog({
+      usageId: 'u-new',
+      installationId: 'inst-1',
+      activationGroupId: 'grp-1',
+      utcDate: '2026-12-02',
+      task: 'page_image',
+      bookId: 'book-1',
+      provider: 'bfl',
+      model: 'flux-2-pro',
+      status: 'ok',
+      durationMs: 1200,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+      cacheWriteTokens: 80,
+      imageCount: 1,
+      refImageCount: 1,
+      audioTokens: 50,
+      estimatedCostUsd: 0.03,
+      costSource: 'provider_reported',
+      createdAt: '2026-12-02T12:00:00.000Z',
+    });
+
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]?.values).toHaveLength(26);
+
+    const logs = await store.listUsageLogs(10);
+    expect(logs[0]).toMatchObject({
+      usageId: 'u-new',
+      cacheWriteTokens: 80,
+      refImageCount: 1,
+      audioTokens: 50,
+      estimatedCostUsd: 0.03,
+      costSource: 'provider_reported',
+    });
+    expect(logs[1]?.costSource).toBeUndefined();
+    expect(logs[1]?.cacheWriteTokens).toBeUndefined();
+  });
 });
 
 const testDbUrl = process.env.TEST_DATABASE_URL;

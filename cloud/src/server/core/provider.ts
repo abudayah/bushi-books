@@ -49,6 +49,12 @@ export interface ProviderGenerateResult {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+  cacheWriteTokens?: number;
+  refImageCount?: number;
+  audioTokens?: number;
+  charCount?: number;
+  /** Exact USD cost reported directly by the provider API (e.g. BFL cost credits, Recraft credits). */
+  providerReportedCostUsd?: number;
   text?: string;
   imageUrl?: string;
   imageBase64?: string;
@@ -64,6 +70,7 @@ export class ProviderError extends Error {
     message: string,
     readonly status: number,
     readonly retryable: boolean,
+    readonly incurredCostUsd?: number,
   ) {
     super(message);
     this.name = 'ProviderError';
@@ -247,6 +254,9 @@ export async function executeWithFallback(
         outcome: 'error',
         durationMs: Date.now() - startedAt,
         ...(error instanceof ProviderError ? { status: error.status } : {}),
+        ...(error instanceof ProviderError && error.incurredCostUsd !== undefined
+          ? { estimatedCostUsd: error.incurredCostUsd }
+          : {}),
         errorMessage: redactText(err.message),
       });
       if (!isRetryableFailure(error)) break;
@@ -936,6 +946,12 @@ export class GeminiProviderClient implements ProviderClient {
     });
     const data = (await res.json().catch(() => ({}))) as {
       candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string }; inline_data?: { mime_type?: string; data?: string } }[] } }[];
+      usageMetadata?: {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        cachedContentTokenCount?: number;
+        candidatesTokensDetails?: Array<{ modality?: string; tokenCount?: number }>;
+      };
       error?: { message?: string };
     };
     if (!res.ok || data.error?.message) {
@@ -948,7 +964,26 @@ export class GeminiProviderClient implements ProviderClient {
     const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data || p.inline_data?.data);
     const inline = part?.inlineData ?? part?.inline_data;
     if (!inline?.data) throw new ProviderError('Gemini TTS returned no audio.', 0, true);
-    return { model, inputTokens: 0, outputTokens: 0, cachedTokens: 0, audioBase64: inline.data, mimeType: (inline as { mimeType?: string; mime_type?: string }).mimeType ?? (inline as { mime_type?: string }).mime_type };
+    const promptTokens = Math.max(0, Number(data.usageMetadata?.promptTokenCount ?? 0));
+    const candidatesTokens = Math.max(0, Number(data.usageMetadata?.candidatesTokenCount ?? 0));
+    const cachedTokens = Math.max(0, Number(data.usageMetadata?.cachedContentTokenCount ?? 0));
+    const audioDetails = (data.usageMetadata?.candidatesTokensDetails ?? []).filter(
+      (d) => String(d.modality ?? '').toUpperCase() === 'AUDIO',
+    );
+    const audioTokens =
+      audioDetails.length > 0
+        ? audioDetails.reduce((sum, d) => sum + Math.max(0, Number(d.tokenCount ?? 0)), 0)
+        : candidatesTokens;
+    const textOutputTokens = Math.max(0, candidatesTokens - audioTokens);
+    return {
+      model,
+      inputTokens: promptTokens,
+      outputTokens: textOutputTokens,
+      cachedTokens,
+      ...(audioTokens > 0 ? { audioTokens } : {}),
+      audioBase64: inline.data,
+      mimeType: (inline as { mimeType?: string; mime_type?: string }).mimeType ?? (inline as { mime_type?: string }).mime_type,
+    };
   }
 
   private async callStt(model: string, req: ProviderGenerateRequest, baseUrl: string, apiKey: string): Promise<ProviderGenerateResult> {
@@ -967,11 +1002,22 @@ export class GeminiProviderClient implements ProviderClient {
       headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: match[1].split(';')[0], data: match[2] } }] }],
-        generationConfig: { temperature: 0, maxOutputTokens: 512 },
+        generationConfig: {
+          temperature: 0,
+          maxOutputTokens: 512,
+          ...(!model.toLowerCase().includes('-pro') ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+        },
       }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+      usageMetadata?: {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        cachedContentTokenCount?: number;
+        thoughtsTokenCount?: number;
+        promptTokensDetails?: Array<{ modality?: string; tokenCount?: number }>;
+      };
       error?: { message?: string };
     };
     if (!res.ok || data.error?.message) {
@@ -989,7 +1035,23 @@ export class GeminiProviderClient implements ProviderClient {
       .trim()
       .slice(0, 400);
     if (!text) throw new ProviderError('I couldn’t hear any words. Please try again or type your idea.', 0, false);
-    return { model, inputTokens: 0, outputTokens: 0, cachedTokens: 0, text };
+    const totalPromptTokens = Math.max(0, Number(data.usageMetadata?.promptTokenCount ?? 0));
+    const audioTokens = (data.usageMetadata?.promptTokensDetails ?? [])
+      .filter((d) => String(d.modality ?? '').toUpperCase() === 'AUDIO')
+      .reduce((sum, d) => sum + Math.max(0, Number(d.tokenCount ?? 0)), 0);
+    const textInputTokens = Math.max(0, totalPromptTokens - audioTokens);
+    const outputTokens =
+      Math.max(0, Number(data.usageMetadata?.candidatesTokenCount ?? 0)) +
+      Math.max(0, Number(data.usageMetadata?.thoughtsTokenCount ?? 0));
+    const cachedTokens = Math.max(0, Number(data.usageMetadata?.cachedContentTokenCount ?? 0));
+    return {
+      model,
+      inputTokens: textInputTokens,
+      outputTokens,
+      cachedTokens,
+      ...(audioTokens > 0 ? { audioTokens } : {}),
+      text,
+    };
   }
 }
 
@@ -1189,6 +1251,7 @@ export class AlibabaProviderClient implements ProviderClient {
     baseUrl: string,
     apiKey: string,
   ): Promise<ProviderGenerateResult> {
+    const slicedText = (req.text ?? '').slice(0, 4000);
     const endpoint = `${baseUrl.replace(/\/+$/, '')}/audio/speech`;
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -1198,7 +1261,7 @@ export class AlibabaProviderClient implements ProviderClient {
       },
       body: JSON.stringify({
         model,
-        input: (req.text ?? '').slice(0, 4000),
+        input: slicedText,
         voice: sanitizeTtsVoice(req.voice),
         response_format: 'mp3',
       }),
@@ -1216,6 +1279,7 @@ export class AlibabaProviderClient implements ProviderClient {
       inputTokens: 0,
       outputTokens: 0,
       cachedTokens: 0,
+      charCount: slicedText.length,
       audioBase64: buf.toString('base64'),
       mimeType: 'audio/mpeg',
     };
@@ -1273,12 +1337,14 @@ export class AlibabaProviderClient implements ProviderClient {
         ? choiceContent
         : '';
     const text = (choiceText || data.output?.text || data.output?.sentence?.text || '').trim().slice(0, 400);
+    const audioTokens = Math.max(0, Number(data.usage?.input_tokens ?? 0));
     return {
       model,
       providerRequestId: data.request_id,
-      inputTokens: Math.max(0, Number(data.usage?.input_tokens ?? 0)),
+      inputTokens: 0,
       outputTokens: Math.max(0, Number(data.usage?.output_tokens ?? 0)),
       cachedTokens: 0,
+      ...(audioTokens > 0 ? { audioTokens } : {}),
       text,
     };
   }
@@ -1388,7 +1454,12 @@ export class BedrockProviderClient implements ProviderClient {
 
     const data = (await res.json().catch(() => ({}))) as {
       output?: { message?: { content?: Array<{ text?: string }> } };
-      usage?: { inputTokens?: number; outputTokens?: number; cacheReadInputTokens?: number };
+      usage?: {
+        inputTokens?: number;
+        outputTokens?: number;
+        cacheReadInputTokens?: number;
+        cacheWriteInputTokens?: number;
+      };
       message?: string;
     };
 
@@ -1405,12 +1476,17 @@ export class BedrockProviderClient implements ProviderClient {
       .map((block) => block.text ?? '')
       .join('');
 
+    const uncachedInputTokens = Math.max(0, Number(data.usage?.inputTokens ?? 0));
+    const cachedTokens = Math.max(0, Number(data.usage?.cacheReadInputTokens ?? 0));
+    const cacheWriteTokens = Math.max(0, Number(data.usage?.cacheWriteInputTokens ?? 0));
     return {
       model,
       providerRequestId: res.headers.get('x-amzn-requestid') ?? undefined,
-      inputTokens: Math.max(0, Number(data.usage?.inputTokens ?? 0)),
+      // Normalize to the shared ProviderGenerateResult invariant (inputTokens includes cachedTokens).
+      inputTokens: uncachedInputTokens + cachedTokens,
       outputTokens: Math.max(0, Number(data.usage?.outputTokens ?? 0)),
-      cachedTokens: Math.max(0, Number(data.usage?.cacheReadInputTokens ?? 0)),
+      cachedTokens,
+      ...(cacheWriteTokens > 0 ? { cacheWriteTokens } : {}),
       text,
     };
   }
@@ -1458,12 +1534,13 @@ export class BflProviderClient implements ProviderClient {
       ? `${req.prompt ?? ''}\n\nAvoid: ${req.negativePrompt}`
       : (req.prompt ?? '');
     const { width, height } = parseImageSize(req.size);
+    const hasRefImage = Boolean(req.inputImage?.trim());
     const body: Record<string, unknown> = {
       prompt: promptText,
       width,
       height,
       output_format: 'jpeg',
-      ...(req.inputImage?.trim() ? { input_image: req.inputImage.trim() } : {}),
+      ...(hasRefImage ? { input_image: req.inputImage!.trim() } : {}),
     };
 
     const postRes = await fetch(`${baseUrl}/${encodeURIComponent(model)}`, {
@@ -1479,6 +1556,7 @@ export class BflProviderClient implements ProviderClient {
       id?: string;
       polling_url?: string;
       status?: string;
+      cost?: number | null;
       result?: { sample?: string };
       detail?: unknown;
       message?: string;
@@ -1498,6 +1576,12 @@ export class BflProviderClient implements ProviderClient {
     }
 
     let sampleUrl = postData.status === 'Ready' ? postData.result?.sample : undefined;
+    let bflCostCredits: number | undefined =
+      typeof postData.cost === 'number' &&
+      Number.isFinite(postData.cost) &&
+      (postData.status === 'Ready' ? postData.cost >= 0 : postData.cost > 0)
+        ? postData.cost
+        : undefined;
 
     if (!sampleUrl) {
       const pollUrl = postData.polling_url || (postData.id ? `${baseUrl}/get_result?id=${encodeURIComponent(postData.id)}` : '');
@@ -1516,6 +1600,7 @@ export class BflProviderClient implements ProviderClient {
         });
         const pollData = (await pollRes.json().catch(() => ({}))) as {
           status?: string;
+          cost?: number | null;
           result?: { sample?: string };
           message?: string;
           error?: string;
@@ -1526,6 +1611,13 @@ export class BflProviderClient implements ProviderClient {
             pollRes.status,
             isTransientHttpStatus(pollRes.status),
           );
+        }
+        if (
+          typeof pollData.cost === 'number' &&
+          Number.isFinite(pollData.cost) &&
+          (pollData.status === 'Ready' ? pollData.cost >= 0 : pollData.cost > 0)
+        ) {
+          bflCostCredits = pollData.cost;
         }
         if (pollData.status === 'Ready' && pollData.result?.sample) {
           sampleUrl = pollData.result.sample;
@@ -1547,6 +1639,10 @@ export class BflProviderClient implements ProviderClient {
       }
     }
 
+    // BFL reports exact settled cost in credits where 1 credit = $0.01 USD.
+    const providerReportedCostUsd =
+      bflCostCredits !== undefined ? Math.round(bflCostCredits * 0.01 * 1_000_000) / 1_000_000 : undefined;
+
     // Download the signed delivery URL immediately without leaking x-key.
     const imgRes = await fetch(sampleUrl);
     if (!imgRes.ok) {
@@ -1554,6 +1650,7 @@ export class BflProviderClient implements ProviderClient {
         `Failed to download BFL generated image (${imgRes.status}).`,
         imgRes.status,
         isTransientHttpStatus(imgRes.status),
+        providerReportedCostUsd,
       );
     }
     const headerMime = imgRes.headers.get('content-type')?.split(';')[0].trim() ?? '';
@@ -1566,6 +1663,8 @@ export class BflProviderClient implements ProviderClient {
       inputTokens: 0,
       outputTokens: 0,
       cachedTokens: 0,
+      ...(hasRefImage ? { refImageCount: 1 } : {}),
+      ...(providerReportedCostUsd !== undefined ? { providerReportedCostUsd } : {}),
       imageBase64: `data:${mimeType};base64,${base64Body}`,
       mimeType,
     };
@@ -1622,6 +1721,7 @@ export class RecraftProviderClient implements ProviderClient {
 
     const data = (await res.json().catch(() => ({}))) as {
       data?: Array<{ b64_json?: string; url?: string; image_id?: string }>;
+      credits?: number;
       message?: string;
       error?: string;
     };
@@ -1633,6 +1733,12 @@ export class RecraftProviderClient implements ProviderClient {
         isTransientHttpStatus(res.status),
       );
     }
+
+    // Recraft reports exact API units deducted where 1,000 units = $1.00 USD ($0.001 / unit).
+    const providerReportedCostUsd =
+      typeof data.credits === 'number' && Number.isFinite(data.credits) && data.credits > 0
+        ? Math.round(data.credits * 0.001 * 1_000_000) / 1_000_000
+        : undefined;
 
     const item = data.data?.[0];
     let imageBase64 = '';
@@ -1653,6 +1759,7 @@ export class RecraftProviderClient implements ProviderClient {
           `Failed to download Recraft generated image (${imgRes.status}).`,
           imgRes.status,
           isTransientHttpStatus(imgRes.status),
+          providerReportedCostUsd,
         );
       }
       const headerMime = imgRes.headers.get('content-type')?.split(';')[0].trim() ?? '';
@@ -1660,7 +1767,7 @@ export class RecraftProviderClient implements ProviderClient {
       const b64 = Buffer.from(await imgRes.arrayBuffer()).toString('base64');
       imageBase64 = `data:${mimeType};base64,${b64}`;
     } else {
-      throw new ProviderError('Recraft image generation returned no image.', 0, true);
+      throw new ProviderError('Recraft image generation returned no image.', 0, true, providerReportedCostUsd);
     }
 
     return {
@@ -1669,6 +1776,7 @@ export class RecraftProviderClient implements ProviderClient {
       inputTokens: 0,
       outputTokens: 0,
       cachedTokens: 0,
+      ...(providerReportedCostUsd !== undefined ? { providerReportedCostUsd } : {}),
       imageBase64,
       mimeType,
     };
@@ -1703,6 +1811,7 @@ export class InworldTtsProviderClient implements ProviderClient {
       throw new ProviderError(`Inworld does not support AI task: ${req.task}`, 0, false);
     }
 
+    const slicedText = (req.text ?? '').slice(0, 2000);
     const baseUrl = (routing.inworldBaseUrl?.trim() || 'https://api.inworld.ai').replace(/\/+$/, '');
     const res = await fetch(`${baseUrl}/tts/v1/voice`, {
       method: 'POST',
@@ -1711,7 +1820,7 @@ export class InworldTtsProviderClient implements ProviderClient {
         authorization: `Basic ${normalizeBasicAuthToken(apiKey)}`,
       },
       body: JSON.stringify({
-        text: (req.text ?? '').slice(0, 2000),
+        text: slicedText,
         voiceId: sanitizeInworldTtsVoice(req.voice),
         modelId: model,
         timestampType: 'WORD',
@@ -1724,6 +1833,10 @@ export class InworldTtsProviderClient implements ProviderClient {
 
     const data = (await res.json().catch(() => ({}))) as {
       audioContent?: string;
+      usage?: {
+        processedCharactersCount?: number;
+        modelId?: string;
+      };
       timestampInfo?: {
         wordAlignment?: {
           words?: unknown[];
@@ -1771,11 +1884,18 @@ export class InworldTtsProviderClient implements ProviderClient {
       }
     }
 
+    const processedChars = data.usage?.processedCharactersCount;
+    const charCount =
+      typeof processedChars === 'number' && Number.isFinite(processedChars) && processedChars > 0
+        ? Math.round(processedChars)
+        : slicedText.length;
+
     return {
       model,
       inputTokens: 0,
       outputTokens: 0,
       cachedTokens: 0,
+      ...(charCount !== undefined ? { charCount } : {}),
       audioBase64: data.audioContent,
       mimeType: 'audio/mpeg',
       ...(wordTimestamps.length > 0 ? { wordTimestamps } : {}),

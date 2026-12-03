@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useCollection } from '@cloudscape-design/collection-hooks';
+import Badge from '@cloudscape-design/components/badge';
 import Box from '@cloudscape-design/components/box';
 import Button from '@cloudscape-design/components/button';
 import ColumnLayout from '@cloudscape-design/components/column-layout';
@@ -48,6 +49,10 @@ export default function AnalyticsSection() {
     totalUsd7d: 0,
     totalUsd30d: 0,
     totalUsdAllTime: 0,
+    providerReportedUsd: 0,
+    estimatedUsd: 0,
+    providerReportedCalls: 0,
+    estimatedCalls: 0,
     uniqueBooks: 0,
     avgUsdPerBook: 0,
     byTask: { text: 0, image: 0, tts: 0, stt: 0 },
@@ -85,27 +90,32 @@ export default function AnalyticsSection() {
   const selectedModel = watch('model');
   useEffect(() => {
     const existing = data.config?.customPricing?.[selectedModel];
-    if (existing) {
-      reset({
-        model: selectedModel,
-        inputPerMillionUsd: existing.inputPerMillionUsd,
-        cachedInputPerMillionUsd: existing.cachedInputPerMillionUsd,
-        outputPerMillionUsd: existing.outputPerMillionUsd,
-        perImageUsd: existing.perImageUsd,
-        charsPerMillionUsd: existing.charsPerMillionUsd,
-      });
-    }
+    reset({
+      model: selectedModel,
+      inputPerMillionUsd: existing?.inputPerMillionUsd,
+      cachedInputPerMillionUsd: existing?.cachedInputPerMillionUsd,
+      cacheWritePerMillionUsd: existing?.cacheWritePerMillionUsd,
+      outputPerMillionUsd: existing?.outputPerMillionUsd,
+      perImageUsd: existing?.perImageUsd,
+      perRefImageUsd: existing?.perRefImageUsd,
+      audioTokensPerMillionUsd: existing?.audioTokensPerMillionUsd,
+      charsPerMillionUsd: existing?.charsPerMillionUsd,
+    });
   }, [selectedModel, data.config?.customPricing, reset]);
 
   const onSavePricing = handleSubmit(async (values) => {
     setSavingPricing(true);
     try {
-      const nextPricing = { ...(data.config?.customPricing ?? {}) };
+      const nextPricing = { ...data.config?.customPricing };
       nextPricing[values.model] = {
+        ...nextPricing[values.model],
         ...(values.inputPerMillionUsd !== undefined ? { inputPerMillionUsd: values.inputPerMillionUsd } : {}),
         ...(values.cachedInputPerMillionUsd !== undefined ? { cachedInputPerMillionUsd: values.cachedInputPerMillionUsd } : {}),
+        ...(values.cacheWritePerMillionUsd !== undefined ? { cacheWritePerMillionUsd: values.cacheWritePerMillionUsd } : {}),
         ...(values.outputPerMillionUsd !== undefined ? { outputPerMillionUsd: values.outputPerMillionUsd } : {}),
         ...(values.perImageUsd !== undefined ? { perImageUsd: values.perImageUsd } : {}),
+        ...(values.perRefImageUsd !== undefined ? { perRefImageUsd: values.perRefImageUsd } : {}),
+        ...(values.audioTokensPerMillionUsd !== undefined ? { audioTokensPerMillionUsd: values.audioTokensPerMillionUsd } : {}),
         ...(values.charsPerMillionUsd !== undefined ? { charsPerMillionUsd: values.charsPerMillionUsd } : {}),
       };
       await mutate(() => adminApi.saveConfig({ customPricing: nextPricing }), `Saved pricing override for ${values.model}`);
@@ -137,6 +147,14 @@ export default function AnalyticsSection() {
               {
                 label: 'Avg USD / Book',
                 value: `${formatUsd(costSummary.avgUsdPerBook)} (${formatNumber(costSummary.uniqueBooks)} books)`,
+              },
+              {
+                label: 'Provider-Reported Spend',
+                value: `${formatUsd(costSummary.providerReportedUsd)} (${formatNumber(costSummary.providerReportedCalls)} calls)`,
+              },
+              {
+                label: 'Rate-Card Estimated Spend',
+                value: `${formatUsd(costSummary.estimatedUsd)} (${formatNumber(costSummary.estimatedCalls)} calls)`,
               },
               { label: 'Text Tasks', value: formatUsd(costSummary.byTask.text) },
               { label: 'Image Tasks', value: formatUsd(costSummary.byTask.image) },
@@ -172,6 +190,18 @@ export default function AnalyticsSection() {
             { id: 'calls', header: 'Calls', cell: (item) => formatNumber(item.calls), sortingField: 'calls' },
             { id: 'errors', header: 'Errors', cell: (item) => formatNumber(item.errors), sortingField: 'errors' },
             { id: 'totalUsd', header: 'Total USD', cell: (item) => formatUsd(item.totalUsd), sortingField: 'totalUsd' },
+            {
+              id: 'costSource',
+              header: 'Cost Source',
+              cell: (item) =>
+                item.costSource === 'provider_reported' ? (
+                  <Badge color="green">Provider-reported</Badge>
+                ) : item.costSource === 'mixed' ? (
+                  <Badge color="blue">Mixed</Badge>
+                ) : (
+                  <Badge color="grey">Estimated</Badge>
+                ),
+            },
             { id: 'avgUsdPerCall', header: 'Avg / Call', cell: (item) => formatUsd(item.avgUsdPerCall), sortingField: 'avgUsdPerCall' },
             { id: 'avgLatencyMs', header: 'Avg Latency', cell: (item) => `${formatNumber(item.avgLatencyMs)} ms`, sortingField: 'avgLatencyMs' },
           ]}
@@ -211,11 +241,20 @@ export default function AnalyticsSection() {
                 <CFormField name="cachedInputPerMillionUsd" control={controlOf(control)} label="Cached Input ($ / 1M tokens)">
                   <CInput name="cachedInputPerMillionUsd" control={controlOf(control)} type="number" step="any" />
                 </CFormField>
+                <CFormField name="cacheWritePerMillionUsd" control={controlOf(control)} label="Cache Write ($ / 1M tokens)">
+                  <CInput name="cacheWritePerMillionUsd" control={controlOf(control)} type="number" step="any" />
+                </CFormField>
                 <CFormField name="outputPerMillionUsd" control={controlOf(control)} label="Output ($ / 1M tokens)">
                   <CInput name="outputPerMillionUsd" control={controlOf(control)} type="number" step="any" />
                 </CFormField>
                 <CFormField name="perImageUsd" control={controlOf(control)} label="Per Image ($)">
                   <CInput name="perImageUsd" control={controlOf(control)} type="number" step="any" />
+                </CFormField>
+                <CFormField name="perRefImageUsd" control={controlOf(control)} label="Per Ref Image ($)">
+                  <CInput name="perRefImageUsd" control={controlOf(control)} type="number" step="any" />
+                </CFormField>
+                <CFormField name="audioTokensPerMillionUsd" control={controlOf(control)} label="Audio ($ / 1M tokens)">
+                  <CInput name="audioTokensPerMillionUsd" control={controlOf(control)} type="number" step="any" />
                 </CFormField>
                 <CFormField name="charsPerMillionUsd" control={controlOf(control)} label="TTS ($ / 1M chars)">
                   <CInput name="charsPerMillionUsd" control={controlOf(control)} type="number" step="any" />
