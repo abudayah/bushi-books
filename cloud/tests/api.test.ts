@@ -791,8 +791,13 @@ describe('Bushi Books v2 Cloud Backend API', () => {
 
     it('reports running/completed GET recovery and removes claims rejected by quota', async () => {
       let finish!: (result: ProviderGenerateResult) => void;
+      let providerCalls = 0;
       const store = new InMemoryBushiStore();
-      const provider = makeMockProvider(() => new Promise((resolve) => { finish = resolve; }));
+      const provider = makeMockProvider(async () => {
+        providerCalls += 1;
+        if (providerCalls === 1) return new Promise((resolve) => { finish = resolve; });
+        return { model: 'gemini-3.8-flash', text: 'Quota fixture result', inputTokens: 3, outputTokens: 2, cachedTokens: 0 };
+      });
       const handler = createHandler({ store, provider, now: () => new Date('2026-12-01T12:00:00.000Z') });
       const { installationId, token } = await createAndActivate(handler, { dailyBookLimit: 2 });
       const headers = { authorization: `Bearer ${token}`, 'x-idempotency-key': 'running-recovery-key' };
