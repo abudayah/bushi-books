@@ -1214,14 +1214,21 @@ export class BookGenerator {
     safetyModel: string | null = null,
     storyProvider: StoryProvider = 'alibaba',
   ): Promise<Book> {
-    const prompt = coverPrompt(
-      book,
-      customSkillsPromptBlock(this.deps.customSkills?.() ?? [], book.customSkillIds, {
+    const coverSkill = skillsPromptBlock(
+      this.deps.skills().filter((skill) => skill.id === 'book-cover-designer'),
+      {
         task: 'cover',
         language: book.language,
+        format: book.format,
         age: book.age,
-      }),
+      },
     );
+    const customCoverSkills = customSkillsPromptBlock(this.deps.customSkills?.() ?? [], book.customSkillIds, {
+      task: 'cover',
+      language: book.language,
+      age: book.age,
+    });
+    const prompt = coverPrompt(book, [coverSkill, customCoverSkills].filter(Boolean).join('\n\n'));
     const aspect: ImageAspect = '3:4';
     const image = await this.paint(
       job,

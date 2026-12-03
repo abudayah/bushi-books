@@ -712,7 +712,7 @@ export function coverPrompt(book: Book, customSkillBlock = ''): string {
       : '';
   return `Pure wordless 2D children's book cover illustration — artwork ONLY, absolutely ZERO text, ZERO typography, ZERO borders or matting.
 Depict the main hero of "${book.title}" in one iconic, atmospheric, story-true moment: ${book.outline}${castBlock}
-Composition: vertical 3:4 portrait full-bleed storybook cover, simple uncluttered scene with 1 to 2 characters cleanly framed in the safe center area with generous 12-15% margin on all four edges so heads, hats, and props are never close to the edge, set against an open charming backdrop (NO crowded details, NO busy patterns, NO outer frame or colored border).
+Composition: exact vertical 3:4 portrait, edge-to-edge full-bleed artwork with the environment continuing naturally to all four edges. Make the 1 to 2 featured characters large, expressive, and immediately recognizable at thumbnail size; together they should occupy approximately 55–70% of the canvas height. Keep faces, hands, and signature props safely inside the frame without making the characters tiny or distant. Use the upper area as a calm but fully illustrated part of the scene so the application can overlay the title; never leave a blank header or footer. Keep one lower corner visually calm for a small age badge. One iconic story moment, one clear focal point, no collage, no mockup, no frame, no borders, no matting.
 ${styleSuffix(book, coverCast, '1 to 2 characters')}.
 ${customSkillBlock ? `${customSkillBlock}\n` : ''}Strict final check: ${NO_TEXT_RULE}. Pure edge-to-edge illustration only — no book title, no author name, no Arabic or English letters anywhere.`;
 }
