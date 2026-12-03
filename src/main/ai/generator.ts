@@ -1324,7 +1324,7 @@ export class BookGenerator {
       }
 
       const imageModels = this.deps.cloud?.isActivated() ? [CLOUD_MODEL_LABEL] : models;
-      const attemptPaint = async (promptToDraw: string) =>
+      const attemptPaint = async (promptToDraw: string, attemptSuffix?: string) =>
         runWithFallback(
           imageModels,
           async (model) => {
@@ -1345,9 +1345,13 @@ export class BookGenerator {
                 cloud: this.deps.cloud ?? null,
                 cloudTask: baseName === 'cover' ? 'cover' : baseName.startsWith('spot-') ? 'spot_image' : 'page_image',
                 bookId: book.id,
-                idempotencyKey: this.idempotencyKey(job, baseName === 'cover'
-                  ? 'cover'
-                  : `${baseName.startsWith('spot-') ? 'spot_image' : 'page_image'}:${Number(baseName.replace(/^(?:spot|page)-/, ''))}`),
+                idempotencyKey: this.idempotencyKey(
+                  job,
+                  (baseName === 'cover'
+                    ? 'cover'
+                    : `${baseName.startsWith('spot-') ? 'spot_image' : 'page_image'}:${Number(baseName.replace(/^(?:spot|page)-/, ''))}`) +
+                    (attemptSuffix ? `:${attemptSuffix}` : ''),
+                ),
                 ...(job.regenerate ? { regenerate: true } : {}),
               });
               this.debug(job, {
@@ -1404,7 +1408,7 @@ export class BookGenerator {
             idempotencyKey: this.safetyIdempotencyKey(job, 'imagePrompt', activePrompt),
           },
         );
-        result = await attemptPaint(activePrompt);
+        result = await attemptPaint(activePrompt, 'rewritten');
       }
 
       this.guard(job);

@@ -38,6 +38,7 @@ export interface CloudHttpResponse {
   headers: { get(name: string): string | null };
   json(): Promise<unknown>;
   text(): Promise<string>;
+  body?: ReadableStream<Uint8Array> | null;
 }
 
 export type FetchLike = (
@@ -214,8 +215,60 @@ export interface CloudClientOptions {
   appVersion?: string;
   os?: string;
   timeoutMs?: number;
+  recoveryTimeoutMs?: number;
+  sleep?: (ms: number) => Promise<void>;
   autoFlush?: boolean;
   isOnline?: () => boolean;
+}
+
+interface ParsedSseEvent {
+  event: string;
+  data: string;
+}
+
+function parseSseFrames(buffer: string): { events: ParsedSseEvent[]; rest: string } {
+  const normalized = buffer.replace(/\r\n/g, '\n');
+  const events: ParsedSseEvent[] = [];
+  let cursor = 0;
+
+  while (true) {
+    const boundary = normalized.indexOf('\n\n', cursor);
+    if (boundary === -1) break;
+    const rawFrame = normalized.slice(cursor, boundary);
+    cursor = boundary + 2;
+
+    let eventName = 'message';
+    const dataLines: string[] = [];
+    for (const line of rawFrame.split('\n')) {
+      if (!line || line.startsWith(':')) continue;
+      const colonIdx = line.indexOf(':');
+      const field = colonIdx === -1 ? line : line.slice(0, colonIdx);
+      let value = colonIdx === -1 ? '' : line.slice(colonIdx + 1);
+      if (value.startsWith(' ')) value = value.slice(1);
+      if (field === 'event') eventName = value || 'message';
+      else if (field === 'data') dataLines.push(value);
+    }
+    if (dataLines.length > 0) {
+      events.push({ event: eventName, data: dataLines.join('\n') });
+    }
+  }
+
+  return { events, rest: normalized.slice(cursor) };
+}
+
+function parseJsonObject(raw: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function isRecoverableHttpStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
 }
 
 export class CloudClient {
@@ -227,6 +280,8 @@ export class CloudClient {
   private readonly appVersion?: string;
   private readonly os?: string;
   private readonly timeoutMs: number;
+  private readonly recoveryTimeoutMs: number;
+  private readonly sleep: (ms: number) => Promise<void>;
   private readonly isOnline: () => boolean;
   private readonly configCache: CloudConfigCache;
   private readonly queue: CloudEventQueue;
@@ -243,6 +298,8 @@ export class CloudClient {
     this.appVersion = options.appVersion;
     this.os = options.os;
     this.timeoutMs = options.timeoutMs ?? 180000;
+    this.recoveryTimeoutMs = options.recoveryTimeoutMs ?? 90000;
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.isOnline = options.isOnline ?? (() => true);
     this.configCache = new CloudConfigCache(options.userDataDir, this.now);
     this.queue = new CloudEventQueue({
@@ -443,17 +500,171 @@ export class CloudClient {
 
   async generate(request: CloudGenerateRequest): Promise<CloudGenerateResult> {
     const idempotencyKey = request.idempotencyKey?.trim() || randomUUID();
-    const res = await this.authedRequest('/generate', {
-      method: 'POST',
-      accept: 'application/json',
-      extraHeaders: { 'X-Idempotency-Key': idempotencyKey },
-      body: { ...request, idempotencyKey },
-    });
+    let res: CloudHttpResponse;
+    try {
+      res = await this.authedRequest('/generate', {
+        method: 'POST',
+        accept: 'text/event-stream, application/json',
+        extraHeaders: { 'X-Idempotency-Key': idempotencyKey },
+        body: { ...request, idempotencyKey },
+      });
+    } catch (err) {
+      if (err instanceof CloudApiError && err.status === 0 && err.code !== 'not_activated') {
+        const recovered = await this.recoverGeneration(idempotencyKey, 1500);
+        if (recovered) return recovered;
+      }
+      throw err;
+    }
+
+    const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+    if (res.ok && contentType.includes('text/event-stream')) {
+      const outcome = await this.readGenerateSseStream(res);
+      if (outcome.kind === 'result') {
+        const quota = normalizeQuota(outcome.payload.quota);
+        if (quota) this.configCache.setQuota(quota);
+        return { ...outcome.payload, quota };
+      }
+      if (outcome.kind === 'error') {
+        const quota = normalizeQuota(outcome.payload.quota);
+        if (quota) this.configCache.setQuota(quota);
+        const status = typeof outcome.payload.status === 'number' ? outcome.payload.status : 502;
+        throw this.apiErrorForStatus(status, outcome.payload, quota);
+      }
+      const initialDelay = outcome.kind === 'pending' ? outcome.pollAfterMs : 1500;
+      const recovered = await this.recoverGeneration(idempotencyKey, initialDelay);
+      if (recovered) return recovered;
+      throw new CloudApiError('Cloud generation connection ended before returning a result.', 504);
+    }
+
     const parsed = await parseBody(res);
     const quota = normalizeQuota(parsed.quota);
     if (quota) this.configCache.setQuota(quota);
+    if (res.status === 202) {
+      const pollAfterMs = typeof parsed.pollAfterMs === 'number' ? parsed.pollAfterMs : 2000;
+      const recovered = await this.recoverGeneration(idempotencyKey, pollAfterMs);
+      if (recovered) return recovered;
+      throw new CloudApiError('Cloud generation is still running and timed out waiting for completion.', 504);
+    }
     if (res.ok) return { ...parsed, quota };
+    if (isRecoverableHttpStatus(res.status)) {
+      const recovered = await this.recoverGeneration(idempotencyKey, 1500);
+      if (recovered) return recovered;
+    }
     throw this.apiError(res, parsed, quota);
+  }
+
+  private async readGenerateSseStream(
+    res: CloudHttpResponse,
+  ): Promise<
+    | { kind: 'result'; payload: Record<string, unknown> }
+    | { kind: 'pending'; pollAfterMs: number }
+    | { kind: 'error'; payload: Record<string, unknown> }
+    | { kind: 'eof' }
+  > {
+    const handleEvents = (events: ParsedSseEvent[]) => {
+      for (const frame of events) {
+        if (frame.event === 'result') {
+          return { kind: 'result' as const, payload: parseJsonObject(frame.data) };
+        }
+        if (frame.event === 'pending') {
+          const payload = parseJsonObject(frame.data);
+          const pollAfterMs = typeof payload.pollAfterMs === 'number' ? payload.pollAfterMs : 2000;
+          return { kind: 'pending' as const, pollAfterMs };
+        }
+        if (frame.event === 'error') {
+          return { kind: 'error' as const, payload: parseJsonObject(frame.data) };
+        }
+      }
+      return null;
+    };
+
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parsed = parseSseFrames(buffer);
+          buffer = parsed.rest;
+          const terminal = handleEvents(parsed.events);
+          if (terminal) {
+            void reader.cancel().catch(() => {});
+            return terminal;
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          const parsed = parseSseFrames(`${buffer}\n\n`);
+          const terminal = handleEvents(parsed.events);
+          if (terminal) return terminal;
+        }
+      } catch {
+        return { kind: 'eof' };
+      }
+      return { kind: 'eof' };
+    }
+
+    try {
+      const text = await res.text();
+      const parsed = parseSseFrames(text.endsWith('\n\n') ? text : `${text}\n\n`);
+      const terminal = handleEvents(parsed.events);
+      return terminal ?? { kind: 'eof' };
+    } catch {
+      return { kind: 'eof' };
+    }
+  }
+
+  private async recoverGeneration(
+    idempotencyKey: string,
+    initialDelayMs: number,
+  ): Promise<CloudGenerateResult | null> {
+    const deadline = Date.now() + Math.min(this.timeoutMs, this.recoveryTimeoutMs);
+    const queryPath = `/generate?idempotencyKey=${encodeURIComponent(idempotencyKey)}`;
+    let delayMs = Math.min(5000, Math.max(250, initialDelayMs));
+    let consecutiveNetworkErrors = 0;
+
+    while (Date.now() < deadline) {
+      let res: CloudHttpResponse;
+      try {
+        res = await this.authedRequest(queryPath, {
+          method: 'GET',
+          accept: 'application/json',
+          extraHeaders: { 'X-Idempotency-Key': idempotencyKey },
+        });
+        consecutiveNetworkErrors = 0;
+      } catch (err) {
+        if (err instanceof CloudApiError && err.status === 0 && err.code !== 'not_activated') {
+          consecutiveNetworkErrors += 1;
+          if (consecutiveNetworkErrors >= 3) return null;
+          await this.sleep(delayMs);
+          continue;
+        }
+        throw err;
+      }
+
+      const parsed = await parseBody(res);
+      const quota = normalizeQuota(parsed.quota);
+      if (quota) this.configCache.setQuota(quota);
+
+      if (res.status === 200) {
+        return { ...parsed, quota };
+      }
+      if (res.status === 202) {
+        const nextDelay = typeof parsed.pollAfterMs === 'number' ? parsed.pollAfterMs : 2000;
+        delayMs = Math.min(5000, Math.max(250, nextDelay));
+        await this.sleep(delayMs);
+        continue;
+      }
+      if (res.status === 404) {
+        return null;
+      }
+      throw this.apiError(res, parsed, quota);
+    }
+
+    return null;
   }
 
   async compileSkill(rawText: string): Promise<CloudCompileResult> {
@@ -542,7 +753,7 @@ export class CloudClient {
   ): Promise<CloudHttpResponse> {
     const record = this.activation();
     const token = this.token();
-    if (!record || !token) throw new CloudApiError('Cloud is not activated on this device.', 0);
+    if (!record || !token) throw new CloudApiError('Cloud is not activated on this device.', 0, 'not_activated');
     return this.request(this.effectiveBaseUrl(record), path, { ...init, token });
   }
 
@@ -572,13 +783,21 @@ export class CloudClient {
     parsed: Record<string, unknown>,
     quota: QuotaInfo | null,
   ): CloudApiError {
-    if (res.status === 401 || res.status === 403) {
+    return this.apiErrorForStatus(res.status, parsed, quota);
+  }
+
+  private apiErrorForStatus(
+    status: number,
+    parsed: Record<string, unknown>,
+    quota: QuotaInfo | null,
+  ): CloudApiError {
+    if (status === 401 || status === 403) {
       this.markRevoked(revocationReason(parsed));
       return new CloudRevokedError();
     }
-    if (res.status === 429) {
+    if (status === 429) {
       return new CloudQuotaError(serverMessage(parsed) ?? quotaMessage(quota), quota);
     }
-    return new CloudApiError(serverMessage(parsed) ?? `Cloud request failed (${res.status}).`, res.status);
+    return new CloudApiError(serverMessage(parsed) ?? `Cloud request failed (${status}).`, status);
   }
 }

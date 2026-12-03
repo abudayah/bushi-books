@@ -94,7 +94,7 @@ export interface QuotaErrorBody {
 const CORS_HEADERS: Record<string, string> = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
-  'access-control-allow-headers': 'content-type,authorization,if-none-match,x-bushi-version,x-idempotency-key',
+  'access-control-allow-headers': 'accept,content-type,authorization,if-none-match,x-bushi-version,x-idempotency-key',
   'access-control-expose-headers': 'etag',
 };
 
@@ -104,10 +104,13 @@ const MAX_EVENT_BATCH = 200;
 const MAX_REDEMPTIONS_PER_WINDOW = 30;
 const MAX_DISPLAY_NAME_LENGTH = 60;
 const MAX_EMAIL_LENGTH = 254;
-const IDEMPOTENCY_LEASE_MS = 180_000;
+// Amplify Gen 3 compute has a 60s hard ceiling; keep the lease just above it so
+// a killed invocation becomes reclaimable promptly instead of blocking retries for minutes.
+const IDEMPOTENCY_LEASE_MS = 65_000;
 const IDEMPOTENCY_TTL_MS = 48 * 3600_000;
 const IN_FLIGHT_POLL_INTERVAL_MS = 1_500;
-const IN_FLIGHT_MAX_WAIT_MS = 130_000;
+const IN_FLIGHT_MAX_WAIT_MS = 20_000;
+const DEFAULT_SSE_HEARTBEAT_MS = 5_000;
 const BOOK_TASKS: AiTaskType[] = ['outline', 'story', 'safety'];
 const GENERATE_TASKS: AiTaskType[] = ['outline', 'story', 'cover', 'page_image', 'spot_image', 'tts', 'stt', 'explain', 'safety'];
 const TASK_ROUTE_SLOT: Record<AiTaskType, RouteSlot> = {
@@ -1833,10 +1836,25 @@ export function createHandler(deps: HandlerDeps): (event: ApiEvent) => Promise<A
 
 export interface WebDispatcherDeps extends HandlerDeps {
   resolveAdminEmail?: (request: Request) => Promise<string | null>;
+  /** Heartbeat interval for SSE POST /generate responses (default 5000ms). */
+  sseHeartbeatMs?: number;
+}
+
+function buildSseErrorPayload(result: ApiResult): string {
+  try {
+    const parsed = result.body ? (JSON.parse(result.body) as Record<string, unknown>) : {};
+    return JSON.stringify({ status: result.statusCode, ...parsed });
+  } catch {
+    return JSON.stringify({
+      status: result.statusCode,
+      error: { code: 'internal_error', message: result.body || `Request failed (${result.statusCode}).` },
+    });
+  }
 }
 
 export function createWebDispatcher(deps: WebDispatcherDeps): (request: Request) => Promise<Response> {
   const handler = createHandler(deps);
+  const sseHeartbeatMs = Math.max(25, deps.sseHeartbeatMs ?? DEFAULT_SSE_HEARTBEAT_MS);
 
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
@@ -1866,6 +1884,96 @@ export function createWebDispatcher(deps: WebDispatcherDeps): (request: Request)
         ...(adminEmail ? { authorizer: { jwt: { claims: { email: adminEmail } } } } : {}),
       },
     };
+
+    const wantsSse =
+      method === "POST" &&
+      url.pathname === "/generate" &&
+      (headers["accept"] ?? "").toLowerCase().includes("text/event-stream");
+
+    if (wantsSse) {
+      const encoder = new TextEncoder();
+      let heartbeat: ReturnType<typeof setInterval> | null = null;
+      let closed = false;
+
+      const safeEnqueue = (controller: ReadableStreamDefaultController<Uint8Array>, chunk: string) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(chunk));
+        } catch {
+          closed = true;
+          if (heartbeat) {
+            clearInterval(heartbeat);
+            heartbeat = null;
+          }
+        }
+      };
+
+      const safeClose = (controller: ReadableStreamDefaultController<Uint8Array>) => {
+        if (closed) return;
+        closed = true;
+        try {
+          controller.close();
+        } catch {
+          // Stream already closed by client disconnect.
+        }
+      };
+
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          // Flush first byte immediately so CloudFront's 30s silent origin-read timeout never fires.
+          safeEnqueue(controller, ": connected\n\n");
+          heartbeat = setInterval(() => {
+            safeEnqueue(controller, ": keepalive\n\n");
+          }, sseHeartbeatMs);
+
+          void handler(event)
+            .then((result) => {
+              if (heartbeat) {
+                clearInterval(heartbeat);
+                heartbeat = null;
+              }
+              if (result.statusCode === 200) {
+                safeEnqueue(controller, `event: result\ndata: ${result.body ?? "{}"}\n\n`);
+              } else if (result.statusCode === 202) {
+                safeEnqueue(controller, `event: pending\ndata: ${result.body ?? "{}"}\n\n`);
+              } else {
+                safeEnqueue(controller, `event: error\ndata: ${buildSseErrorPayload(result)}\n\n`);
+              }
+              safeClose(controller);
+            })
+            .catch((err) => {
+              if (heartbeat) {
+                clearInterval(heartbeat);
+                heartbeat = null;
+              }
+              console.error("bushi-api sse unhandled error", err);
+              safeEnqueue(
+                controller,
+                `event: error\ndata: ${JSON.stringify({ status: 500, error: { code: "internal_error", message: "Something went wrong. Please try again." } })}\n\n`,
+              );
+              safeClose(controller);
+            });
+        },
+        cancel() {
+          closed = true;
+          if (heartbeat) {
+            clearInterval(heartbeat);
+            heartbeat = null;
+          }
+          // Intentionally let handler(event) finish so the completed result is saved to ai_generations.
+        },
+      });
+
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache, no-transform",
+          "x-accel-buffering": "no",
+          ...CORS_HEADERS,
+        },
+      });
+    }
 
     const result = await handler(event);
     const responseBody =
