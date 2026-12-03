@@ -3,6 +3,7 @@ import { defaultServerConfig, normalizeServerConfig } from './defaults';
 import type {
   ActivationCodeRecord,
   ActivationGroupRecord,
+  AiGenerationRecord,
   DailyQuotaRecord,
   InstallationRecord,
   ServerConfig,
@@ -11,6 +12,12 @@ import type {
   TeacherSkillLogRecord,
   UsageLogRecord,
 } from './types';
+
+export type ClaimGenerationOutcome =
+  | { action: 'execute'; record: AiGenerationRecord }
+  | { action: 'return_completed'; record: AiGenerationRecord }
+  | { action: 'wait_in_flight'; record: AiGenerationRecord }
+  | { action: 'conflict'; record: AiGenerationRecord };
 
 export interface ReserveQuotaResult {
   allowed: boolean;
@@ -62,6 +69,14 @@ export interface BushiStore {
   getServerConfig(): Promise<ServerConfig>;
   saveServerConfig(config: ServerConfig): Promise<ServerConfig>;
 
+  // Durable generation idempotency / reconnect recovery
+  claimGeneration(params: { installationId: string; idempotencyKey: string; activationGroupId: string; task: AiGenerationRecord['task']; bookId?: string; requestHash: string; nowIso: string; leaseExpiresAtIso: string; expiresAtIso: string }): Promise<ClaimGenerationOutcome>;
+  getGeneration(installationId: string, idempotencyKey: string): Promise<AiGenerationRecord | null>;
+  completeGeneration(params: { installationId: string; idempotencyKey: string; resultJson: Record<string, unknown>; updatedAtIso: string }): Promise<void>;
+  failGeneration(params: { installationId: string; idempotencyKey: string; errorStatus: number; errorCode: string; errorMessage: string; updatedAtIso: string }): Promise<void>;
+  deleteGeneration(installationId: string, idempotencyKey: string): Promise<void>;
+  pruneExpiredGenerations(nowIso: string): Promise<number>;
+
   // Usage & Telemetry & Teacher Skill Logs
   putUsageLog(record: UsageLogRecord): Promise<void>;
   listUsageLogs(limit?: number): Promise<UsageLogRecord[]>;
@@ -95,6 +110,7 @@ export class InMemoryBushiStore implements BushiStore {
   private quotas = new Map<string, DailyQuotaRecord>();
   private config: ServerConfig;
   private usage: UsageLogRecord[] = [];
+  private generations = new Map<string, AiGenerationRecord>();
   private events = new Map<string, StoredTelemetryEvent>();
   private skillLogs: TeacherSkillLogRecord[] = [];
   private feedback: FeedbackRecord[] = [];
@@ -255,6 +271,74 @@ export class InMemoryBushiStore implements BushiStore {
   async saveServerConfig(config: ServerConfig): Promise<ServerConfig> {
     this.config = structuredClone({ ...config, updatedAt: new Date().toISOString() });
     return structuredClone(this.config);
+  }
+
+
+  async claimGeneration(params: { installationId: string; idempotencyKey: string; activationGroupId: string; task: AiGenerationRecord['task']; bookId?: string; requestHash: string; nowIso: string; leaseExpiresAtIso: string; expiresAtIso: string }): Promise<ClaimGenerationOutcome> {
+    const key = params.installationId + '#' + params.idempotencyKey;
+    const current = this.generations.get(key);
+    const expired = current && Date.parse(current.expiresAt) <= Date.parse(params.nowIso);
+    if (!current || expired) {
+      const record: AiGenerationRecord = {
+        installationId: params.installationId, idempotencyKey: params.idempotencyKey,
+        activationGroupId: params.activationGroupId, task: params.task,
+        ...(params.bookId ? { bookId: params.bookId } : {}),
+        requestHash: params.requestHash, status: 'running',
+        leaseExpiresAt: params.leaseExpiresAtIso, expiresAt: params.expiresAtIso,
+        createdAt: params.nowIso, updatedAt: params.nowIso,
+      };
+      this.generations.set(key, record);
+      return { action: 'execute', record: structuredClone(record) };
+    }
+    if (current.requestHash !== params.requestHash) return { action: 'conflict', record: structuredClone(current) };
+    if (current.status === 'completed') return { action: 'return_completed', record: structuredClone(current) };
+    if (current.status === 'running' && Date.parse(current.leaseExpiresAt) > Date.parse(params.nowIso)) {
+      return { action: 'wait_in_flight', record: structuredClone(current) };
+    }
+    const record: AiGenerationRecord = {
+      ...current, activationGroupId: params.activationGroupId, task: params.task,
+      ...(params.bookId ? { bookId: params.bookId } : {}),
+      status: 'running', leaseExpiresAt: params.leaseExpiresAtIso, expiresAt: params.expiresAtIso,
+      errorCode: undefined, errorMessage: undefined, errorStatus: undefined, resultJson: undefined,
+      updatedAt: params.nowIso,
+    };
+    this.generations.set(key, record);
+    return { action: 'execute', record: structuredClone(record) };
+  }
+
+  async getGeneration(installationId: string, idempotencyKey: string): Promise<AiGenerationRecord | null> {
+    const record = this.generations.get(installationId + '#' + idempotencyKey);
+    return record ? structuredClone(record) : null;
+  }
+
+  async completeGeneration(params: { installationId: string; idempotencyKey: string; resultJson: Record<string, unknown>; updatedAtIso: string }): Promise<void> {
+    const key = params.installationId + '#' + params.idempotencyKey;
+    const current = this.generations.get(key);
+    if (!current) return;
+    const next = { ...current, status: 'completed' as const, resultJson: structuredClone(params.resultJson), updatedAt: params.updatedAtIso };
+    delete next.errorCode; delete next.errorMessage; delete next.errorStatus;
+    this.generations.set(key, next);
+  }
+
+  async failGeneration(params: { installationId: string; idempotencyKey: string; errorStatus: number; errorCode: string; errorMessage: string; updatedAtIso: string }): Promise<void> {
+    const key = params.installationId + '#' + params.idempotencyKey;
+    const current = this.generations.get(key);
+    if (!current) return;
+    const next = { ...current, status: 'failed' as const, errorStatus: params.errorStatus, errorCode: params.errorCode, errorMessage: params.errorMessage, updatedAt: params.updatedAtIso };
+    delete next.resultJson;
+    this.generations.set(key, next);
+  }
+
+  async deleteGeneration(installationId: string, idempotencyKey: string): Promise<void> {
+    this.generations.delete(installationId + '#' + idempotencyKey);
+  }
+
+  async pruneExpiredGenerations(nowIso: string): Promise<number> {
+    let deleted = 0;
+    for (const [key, record] of this.generations) {
+      if (Date.parse(record.expiresAt) <= Date.parse(nowIso)) { this.generations.delete(key); deleted += 1; }
+    }
+    return deleted;
   }
 
   async putUsageLog(record: UsageLogRecord): Promise<void> {

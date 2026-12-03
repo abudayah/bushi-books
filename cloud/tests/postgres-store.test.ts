@@ -23,6 +23,7 @@ const EXPECTED_TABLES = [
   'telemetry_events',
   'feedback_records',
   'teacher_skill_logs',
+  'ai_generations',
 ];
 
 function createMockPool(
@@ -61,18 +62,20 @@ function createMockPool(
 }
 
 describe('Amplify Gen 3 PostgreSQL migration', () => {
-  it('defines all 10 public tables with RLS enabled and no explicit COMMIT', () => {
+  it('defines all 11 public tables with RLS enabled and no explicit COMMIT', () => {
     const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
     expect(files.length).toBeGreaterThanOrEqual(1);
     for (const file of files) {
       expect(file).toMatch(/^\d{14}_[a-z0-9_]+\.sql$/);
     }
 
-    const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, files[0]), 'utf8');
+    const sql = files.map((file) => fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8')).join('\n');
     for (const table of EXPECTED_TABLES) {
       expect(sql).toMatch(new RegExp(`create table public\\.${table}\\b`, 'i'));
       expect(sql).toMatch(new RegExp(`alter table public\\.${table} enable row level security`, 'i'));
     }
+    expect(sql).toMatch(/add column if not exists thoughts_tokens int not null default 0/i);
+    expect(sql).toMatch(/add column if not exists finish_reason text/i);
     expect(sql).not.toMatch(/^\s*commit\s*;/im);
   });
 });
@@ -244,7 +247,7 @@ describe('PostgresBushiStore unit behavior', () => {
     expect(await store.markActivationCodeRedeemed('h1', 'inst-2', '2026-12-01T00:01:00.000Z')).toBe(false);
   });
 
-  it('persists 26 usage_logs columns and maps legacy/null rows safely', async () => {
+  it('persists 28 usage_logs columns and maps legacy/null rows safely', async () => {
     const inserted: Array<{ sql: string; values?: unknown[] }> = [];
     const { pool } = createMockPool((sql, values) => {
       if (sql.includes('INSERT INTO public.usage_logs')) {
@@ -276,6 +279,8 @@ describe('PostgresBushiStore unit behavior', () => {
               char_count: 0,
               estimated_cost_usd: '0.030000',
               cost_source: 'provider_reported',
+              thoughts_tokens: 140,
+              finish_reason: 'STOP',
               created_at: new Date('2026-12-02T12:00:00.000Z'),
             },
             {
@@ -318,6 +323,8 @@ describe('PostgresBushiStore unit behavior', () => {
       outputTokens: 0,
       cachedTokens: 0,
       cacheWriteTokens: 80,
+      thoughtsTokens: 140,
+      finishReason: 'STOP',
       imageCount: 1,
       refImageCount: 1,
       audioTokens: 50,
@@ -327,12 +334,14 @@ describe('PostgresBushiStore unit behavior', () => {
     });
 
     expect(inserted).toHaveLength(1);
-    expect(inserted[0]?.values).toHaveLength(26);
+    expect(inserted[0]?.values).toHaveLength(28);
 
     const logs = await store.listUsageLogs(10);
     expect(logs[0]).toMatchObject({
       usageId: 'u-new',
       cacheWriteTokens: 80,
+      thoughtsTokens: 140,
+      finishReason: 'STOP',
       refImageCount: 1,
       audioTokens: 50,
       estimatedCostUsd: 0.03,
@@ -371,4 +380,77 @@ describe.skipIf(!testDbUrl)('PostgresBushiStore live PostgreSQL contract', () =>
       await pool.end();
     }
   });
+
+  it('claims idempotent generations in a short transaction and returns completed rows without reclaiming', async () => {
+    let generationRow: Record<string, unknown> | null = null;
+    const mock = createMockPool((sql, values) => {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK' || sql.includes('pg_advisory_xact_lock')) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('SELECT * FROM public.ai_generations')) {
+        return { rows: generationRow ? [{ ...generationRow }] : [], rowCount: generationRow ? 1 : 0 };
+      }
+      if (sql.includes('INSERT INTO public.ai_generations')) {
+        generationRow = {
+          installation_id: values?.[0],
+          idempotency_key: values?.[1],
+          activation_group_id: values?.[2],
+          task: values?.[3],
+          book_id: values?.[4],
+          request_hash: values?.[5],
+          status: 'running',
+          lease_expires_at: values?.[6],
+          expires_at: values?.[7],
+          created_at: values?.[8],
+          updated_at: values?.[8],
+        };
+        return { rows: [{ ...generationRow }], rowCount: 1 };
+      }
+      if (sql.includes("SET status='completed'")) {
+        if (generationRow) {
+          generationRow.status = 'completed';
+          generationRow.result_json = JSON.parse(String(values?.[2]));
+          generationRow.updated_at = values?.[3];
+        }
+        return { rows: [], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    const store = new PostgresBushiStore(mock.pool);
+    const params = {
+      installationId: 'inst-test',
+      idempotencyKey: 'story-idempotency-01',
+      activationGroupId: 'group-test',
+      task: 'story' as const,
+      bookId: 'book-1',
+      requestHash: 'request-hash',
+      nowIso: '2026-12-01T10:00:00.000Z',
+      leaseExpiresAtIso: '2026-12-01T10:03:00.000Z',
+      expiresAtIso: '2026-12-03T10:00:00.000Z',
+    };
+
+    const first = await store.claimGeneration(params);
+    expect(first.action).toBe('execute');
+    expect(mock.released).toBe(1);
+    expect(mock.queries.map((query) => query.sql).filter((sql) => ['BEGIN', 'COMMIT'].includes(sql))).toEqual(['BEGIN', 'COMMIT']);
+    expect(mock.queries.some((query) => query.sql.includes('FOR UPDATE'))).toBe(true);
+
+    await store.completeGeneration({
+      installationId: params.installationId,
+      idempotencyKey: params.idempotencyKey,
+      resultJson: { text: 'saved result' },
+      updatedAtIso: '2026-12-01T10:01:00.000Z',
+    });
+    const second = await store.claimGeneration({
+      ...params,
+      nowIso: '2026-12-01T10:01:01.000Z',
+      leaseExpiresAtIso: '2026-12-01T10:04:01.000Z',
+      expiresAtIso: '2026-12-03T10:01:01.000Z',
+    });
+    expect(second.action).toBe('return_completed');
+    expect(second.record.resultJson).toEqual({ text: 'saved result' });
+    expect(mock.released).toBe(2);
+  });
+
+
 });

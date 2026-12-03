@@ -8,6 +8,7 @@ import {
   BedrockProviderClient,
   BflProviderClient,
   GeminiProviderClient,
+  buildGeminiThinkingConfig,
   InworldTtsProviderClient,
   ProviderError,
   RecraftProviderClient,
@@ -376,6 +377,48 @@ describe('InworldTtsProviderClient', () => {
       { provider: 'inworld', model: 'inworld-tts-2' },
     );
     expect(requests[1].body.voiceId).toBe('Dennis');
+  });
+});
+
+
+describe('Gemini thinking configuration and usage instrumentation', () => {
+  it('uses thinkingLevel on Gemini 3.8+ and preserves thinkingBudget for Gemini 2.5', () => {
+    const routing = defaultServerConfig().routing;
+    expect(buildGeminiThinkingConfig('gemini-3.8-flash', { geminiThinkingBudget: 0 })).toEqual({ thinkingLevel: 'LOW' });
+    expect(buildGeminiThinkingConfig('gemini-3.8-flash', { geminiThinkingLevel: 'MEDIUM', geminiThinkingBudget: 0 })).toEqual({ thinkingLevel: 'MEDIUM' });
+    expect(buildGeminiThinkingConfig('gemini-2.5-flash', { geminiThinkingBudget: 0 })).toEqual({ thinkingBudget: 0 });
+    expect(routing.geminiThinkingLevel).toBe('LOW');
+  });
+
+  it('records thoughtsTokenCount and finishReason while billing them as output tokens', async () => {
+    let generationConfig: Record<string, unknown> = {};
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body)) as { generationConfig: Record<string, unknown> };
+      generationConfig = payload.generationConfig;
+      return jsonResponse({
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'A short story.' }] } }],
+        usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 8, thoughtsTokenCount: 3, cachedContentTokenCount: 2 },
+      });
+    }) as typeof fetch;
+
+    const routing = defaultServerConfig().routing;
+    const result = await new GeminiProviderClient('AIza-gemini-test-key').execute(
+      { task: 'story', messages: [{ role: 'user', content: 'Write a story.' }] },
+      routing,
+      { provider: 'gemini', model: 'gemini-3.8-flash' },
+    );
+
+    expect(generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
+    expect(JSON.stringify(generationConfig)).not.toContain('thinkingBudget');
+    expect(JSON.stringify(generationConfig)).not.toContain('MINIMAL');
+    expect(result).toMatchObject({
+      inputTokens: 12,
+      outputTokens: 11,
+      thoughtsTokens: 3,
+      cachedTokens: 2,
+      finishReason: 'STOP',
+      text: 'A short story.',
+    });
   });
 });
 

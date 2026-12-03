@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import {
   formatCharacterDescriptionForBible,
@@ -741,6 +742,7 @@ export class BookGenerator {
             async (model) => chatJson<StoryResponse>(
               config.api, model, storyMessages(book, slice, start + 1, storyContext, previousTail),
               { signal, temperature: 0.85, maxTokens: 6000, thinkingTask: 'story', routeContext, validate: isValidStoryResponse, cloud, cloudTask: 'story', bookId: book.id,
+                idempotencyKey: this.idempotencyKey(job, `story:slice-${start}`),
                 onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(model, storyProvider)) },
             ),
             (model, error) => this.fallbackEntry(job, 'story', storyModels, model, error),
@@ -786,6 +788,7 @@ export class BookGenerator {
                     }
                   },
                   cloud, cloudTask: 'story', bookId: book.id,
+                  idempotencyKey: this.idempotencyKey(job, 'story:single'),
                   onUsage: (usage) => { callUsage = usage; addTokenUsage(job.usage, usage, providerForModel(model, storyProvider)); },
                 },
               );
@@ -905,6 +908,7 @@ export class BookGenerator {
                   cloud,
                   cloudTask: 'story',
                   bookId: book.id,
+                  idempotencyKey: this.idempotencyKey(job, `story:repair:${failures.map((failure) => failure.index).join('-')}`),
                   onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(planResult.model, storyProvider)),
                 },
               );
@@ -1186,6 +1190,16 @@ export class BookGenerator {
     return this.deps.library.save(book);
   }
 
+  private idempotencyKey(job: Job, step: string): string {
+    const attemptTag = job.regenerate ? `regen-${job.id}` : 'initial';
+    return `${job.bookId}:${step}:${attemptTag}`;
+  }
+
+  private safetyIdempotencyKey(job: Job, kind: 'idea' | 'story' | 'imagePrompt', text: string): string {
+    const digest = createHash('sha256').update(text).digest('hex').slice(0, 12);
+    return this.idempotencyKey(job, `safety:${kind}:${digest}`);
+  }
+
   private async runSafetyGate(
     job: Job,
     kind: 'idea' | 'story' | 'imagePrompt',
@@ -1212,6 +1226,7 @@ export class BookGenerator {
         onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(safetyModel, provider)),
         cloud: this.deps.cloud ?? null,
         bookId: job.bookId,
+        idempotencyKey: this.safetyIdempotencyKey(job, kind, text),
       });
       if (!verdict.safe) {
         this.debug(job, {
@@ -1303,12 +1318,13 @@ export class BookGenerator {
             onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(safetyModel, storyProvider)),
             cloud: this.deps.cloud ?? null,
             bookId: job.bookId,
+            idempotencyKey: this.safetyIdempotencyKey(job, 'imagePrompt', activePrompt),
           },
         );
       }
 
       const imageModels = this.deps.cloud?.isActivated() ? [CLOUD_MODEL_LABEL] : models;
-      const attemptPaint = async (promptToDraw: string) =>
+      const attemptPaint = async (promptToDraw: string, attemptSuffix?: string) =>
         runWithFallback(
           imageModels,
           async (model) => {
@@ -1329,6 +1345,13 @@ export class BookGenerator {
                 cloud: this.deps.cloud ?? null,
                 cloudTask: baseName === 'cover' ? 'cover' : baseName.startsWith('spot-') ? 'spot_image' : 'page_image',
                 bookId: book.id,
+                idempotencyKey: this.idempotencyKey(
+                  job,
+                  (baseName === 'cover'
+                    ? 'cover'
+                    : `${baseName.startsWith('spot-') ? 'spot_image' : 'page_image'}:${Number(baseName.replace(/^(?:spot|page)-/, ''))}`) +
+                    (attemptSuffix ? `:${attemptSuffix}` : ''),
+                ),
                 ...(job.regenerate ? { regenerate: true } : {}),
               });
               this.debug(job, {
@@ -1382,9 +1405,10 @@ export class BookGenerator {
             onUsage: (usage) => addTokenUsage(job.usage, usage, providerForModel(safetyModel, storyProvider)),
             cloud: this.deps.cloud ?? null,
             bookId: job.bookId,
+            idempotencyKey: this.safetyIdempotencyKey(job, 'imagePrompt', activePrompt),
           },
         );
-        result = await attemptPaint(activePrompt);
+        result = await attemptPaint(activePrompt, 'rewritten');
       }
 
       this.guard(job);

@@ -521,13 +521,14 @@ describe('CloudClient generate & compileSkill', () => {
       const client = new CloudClient({ userDataDir: dir, apiBaseUrl: CLOUD_BASE, fetch: fetchImpl, secretAdapter: fakeAdapter() });
       await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
 
-      const result = await client.generate({ task: 'story', bookId: 'b1', messages: [{ role: 'user', content: 'hi' }] });
+      const result = await client.generate({ task: 'story', bookId: 'b1', idempotencyKey: 'book-b1-story-single-initial', messages: [{ role: 'user', content: 'hi' }] });
       expect(result.text).toBe('story text');
       expect(result.quota?.books.used).toBe(3);
       expect(client.getStatus().quota?.books.used).toBe(3);
       expect(calls[1].url).toBe('https://x.dev/generate');
       expect(calls[1].headers.Authorization).toBe('Bearer bb_inst_secret_token');
-      expect(calls[1].body).toEqual({ task: 'story', bookId: 'b1', messages: [{ role: 'user', content: 'hi' }] });
+      expect(calls[1].headers['X-Idempotency-Key']).toBe('book-b1-story-single-initial');
+      expect(calls[1].body).toEqual({ task: 'story', bookId: 'b1', idempotencyKey: 'book-b1-story-single-initial', messages: [{ role: 'user', content: 'hi' }] });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -613,6 +614,133 @@ describe('CloudClient generate & compileSkill', () => {
         secretAdapter: fakeAdapter(),
       });
       await expect(client.generate({ task: 'story' })).rejects.toThrow(/not activated/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('parses SSE heartbeats and result frame on POST /generate', async () => {
+    const dir = tempDir();
+    try {
+      const encoder = new TextEncoder();
+      const sseStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(': connected\n\n'));
+          controller.enqueue(encoder.encode(': keepalive\n\n'));
+          controller.enqueue(
+            encoder.encode(`event: result\ndata: ${JSON.stringify({ text: 'streamed story', quota: quota(2) })}\n\n`),
+          );
+          controller.close();
+        },
+      });
+      const sseResponse = {
+        status: 200,
+        ok: true,
+        headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? 'text/event-stream; charset=utf-8' : null) },
+        json: async () => {
+          throw new Error('SSE should not call json()');
+        },
+        text: async () => '',
+        body: sseStream,
+      };
+      const { fetchImpl, calls } = fakeFetch([res(200, ACTIVATION_BODY), sseResponse]);
+      const client = new CloudClient({
+        userDataDir: dir,
+        apiBaseUrl: CLOUD_BASE,
+        fetch: fetchImpl,
+        secretAdapter: fakeAdapter(),
+        sleep: async () => {},
+      });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
+
+      const result = await client.generate({
+        task: 'story',
+        bookId: 'b1',
+        idempotencyKey: 'book-b1:story:initial',
+      });
+      expect(result.text).toBe('streamed story');
+      expect(result.quota?.books.used).toBe(2);
+      expect(calls[1].headers.Accept).toContain('text/event-stream');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('recovers completed generation via GET /generate when SSE disconnects early', async () => {
+    const dir = tempDir();
+    try {
+      const encoder = new TextEncoder();
+      const truncatedStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(': connected\n\n: keepalive\n\n'));
+          controller.close();
+        },
+      });
+      const truncatedResponse = {
+        status: 200,
+        ok: true,
+        headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? 'text/event-stream; charset=utf-8' : null) },
+        json: async () => ({}),
+        text: async () => '',
+        body: truncatedStream,
+      };
+      const { fetchImpl, calls } = fakeFetch([
+        res(200, ACTIVATION_BODY),
+        truncatedResponse,
+        res(202, { status: 'running', idempotencyKey: 'book-b1:story:initial', pollAfterMs: 500 }),
+        res(200, { status: 'completed', text: 'recovered story', quota: quota(4) }),
+      ]);
+      const client = new CloudClient({
+        userDataDir: dir,
+        apiBaseUrl: CLOUD_BASE,
+        fetch: fetchImpl,
+        secretAdapter: fakeAdapter(),
+        sleep: async () => {},
+      });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
+
+      const result = await client.generate({
+        task: 'story',
+        bookId: 'b1',
+        idempotencyKey: 'book-b1:story:initial',
+      });
+      expect(result.text).toBe('recovered story');
+      expect(result.quota?.books.used).toBe(4);
+      expect(calls).toHaveLength(4);
+      expect(calls[2].method).toBe('GET');
+      expect(calls[2].url).toBe('https://x.dev/generate?idempotencyKey=book-b1%3Astory%3Ainitial');
+      expect(calls[3].method).toBe('GET');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('maps SSE event: error frames to CloudQuotaError and CloudRevokedError', async () => {
+    const dir = tempDir();
+    try {
+      const sseError = (payload: Record<string, unknown>) => ({
+        status: 200,
+        ok: true,
+        headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? 'text/event-stream; charset=utf-8' : null) },
+        json: async () => ({}),
+        text: async () => `: connected\n\nevent: error\ndata: ${JSON.stringify(payload)}\n\n`,
+      });
+      const { fetchImpl } = fakeFetch([
+        res(200, ACTIVATION_BODY),
+        sseError({ status: 429, error: { code: 'quota_exceeded', message: 'Daily limit hit' }, quota: quota(5, 5) }),
+        sseError({ status: 403, error: { code: 'revoked', message: 'Revoked' } }),
+      ]);
+      const client = new CloudClient({
+        userDataDir: dir,
+        apiBaseUrl: CLOUD_BASE,
+        fetch: fetchImpl,
+        secretAdapter: fakeAdapter(),
+        sleep: async () => {},
+      });
+      await client.activate({ code: 'BUSHI-TEACH-1234', displayName: 'Room 3B', email: 'owner@example.com' });
+
+      await expect(client.generate({ task: 'story', bookId: 'b1' })).rejects.toBeInstanceOf(CloudQuotaError);
+      await expect(client.generate({ task: 'story', bookId: 'b1' })).rejects.toBeInstanceOf(CloudRevokedError);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -297,6 +297,7 @@ async function synthesizeCloudSpeech(
   bookId: string | undefined,
   text: string,
   voice: string,
+  idempotencyKey?: string,
 ): Promise<SynthesizedSpeech> {
   const alibabaVoice = cloudTtsVoice(voice);
   const result = await cloud.generate({
@@ -305,6 +306,7 @@ async function synthesizeCloudSpeech(
     text,
     // Keep supported Alibaba voice aliases normalized, while allowing Gemini voice IDs through.
     voice: alibabaVoice ?? voice,
+    ...(idempotencyKey ? { idempotencyKey } : {}),
   });
   const audio = extractCloudAudio(result);
   if (!audio) throw new Error('The cloud read-aloud voice returned no audio.');
@@ -333,6 +335,7 @@ export async function synthesizeGeminiSpeech(
     signal?: AbortSignal;
     cloud?: CloudGenerateBridge | null;
     bookId?: string;
+    idempotencyKey?: string;
   },
 ): Promise<SynthesizedSpeech> {
   const cloudActive = options.cloud?.isActivated() === true;
@@ -348,7 +351,7 @@ export async function synthesizeGeminiSpeech(
 
   const voice = (options.voice ?? api.ttsVoice ?? DEFAULT_TTS_VOICE).trim() || DEFAULT_TTS_VOICE;
   if (cloudActive && options.cloud) {
-    return synthesizeCloudSpeech(options.cloud, options.bookId, text, voice);
+    return synthesizeCloudSpeech(options.cloud, options.bookId, text, voice, options.idempotencyKey);
   }
   const tone: TtsTone = options.tone ?? api.ttsTone ?? DEFAULT_TTS_TONE;
   const speed: TtsSpeed = options.speed ?? api.ttsSpeed ?? DEFAULT_TTS_SPEED;
@@ -439,6 +442,7 @@ export async function synthesizeBookPageTts(
     /** Local reading preferences; provider configuration is never the source of these. */
     voice?: string;
     speed?: TtsSpeed;
+    idempotencyKey?: string;
   },
   cloud?: CloudGenerateBridge | null,
   authorization?: { isOnline: () => boolean; authorizeNetwork: () => void },
@@ -449,6 +453,7 @@ export async function synthesizeBookPageTts(
   const speed: TtsSpeed = req.speed ?? api.ttsSpeed ?? DEFAULT_TTS_SPEED;
   const customDirection = (api.ttsCustomDirection ?? '').trim();
   const text = cleanSpeechText(req.text);
+  const ttsIdempotencyKey = req.idempotencyKey?.trim() || `${req.bookId}:tts:${req.pageIndex}:${voice}:${createHash('sha256').update(text).digest('hex').slice(0, 12)}`;
 
   if (!text) {
     return {
@@ -538,6 +543,7 @@ export async function synthesizeBookPageTts(
       signal: req.signal,
       cloud,
       bookId: req.bookId,
+      idempotencyKey: ttsIdempotencyKey,
     });
     const hash = ttsCacheHash({
       voice: result.voice,

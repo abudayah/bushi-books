@@ -30,6 +30,7 @@ export interface ImageCallOptions {
   bookId?: string;
   /** Illustration retry, so the server can apply the regeneration entitlement. */
   regenerate?: boolean;
+  idempotencyKey?: string;
 }
 
 export function imageApiKey(api: ApiConfig): string {
@@ -404,6 +405,7 @@ async function generateImageViaCloud(
     negativePrompt: options.negativePrompt ?? DEFAULT_NEGATIVE_PROMPT,
     size: resolvedSize(options, '1K'),
     ...(options.regenerate ? { regenerate: true } : {}),
+    ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
   });
   const image = await cloudImageBuffer(result, api.timeoutMs, options.signal);
   const resolvedModel = firstString(result.model) ?? model;

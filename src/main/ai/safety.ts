@@ -8,6 +8,7 @@ export interface SafetyCallOptions {
   /** Activated installations must review through the backend, never a local provider key. */
   cloud?: CloudGenerateBridge | null;
   bookId?: string;
+  idempotencyKey?: string;
 }
 
 export type SafetyCheckKind = 'idea' | 'story' | 'imagePrompt';
@@ -185,6 +186,7 @@ export async function verifySafetyWithModel(
     cloud: options.cloud,
     cloudTask: 'safety',
     ...(options.bookId ? { bookId: options.bookId } : {}),
+    ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
   });
 
   const issues = (payload.issues ?? [])
@@ -261,6 +263,7 @@ export async function rewriteSafeImagePrompt(
         cloud: options.cloud,
         cloudTask: 'safety',
         ...(options.bookId ? { bookId: options.bookId } : {}),
+        ...(options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {}),
       },
     );
     const cleaned = rewritten.trim();

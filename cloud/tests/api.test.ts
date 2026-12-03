@@ -54,10 +54,12 @@ function makeEvent(options: {
   headers?: Record<string, string>;
   body?: unknown;
   adminClaims?: Record<string, unknown> | null;
+  rawQueryString?: string;
 }): ApiEvent {
-  const { method, path, headers, body, adminClaims } = options;
+  const { method, path, headers, body, adminClaims, rawQueryString } = options;
   return {
     rawPath: path,
+    rawQueryString,
     headers,
     body: body === undefined ? null : JSON.stringify(body),
     requestContext: {
@@ -732,4 +734,184 @@ describe('Bushi Books v2 Cloud Backend API', () => {
     expect(unlistedModelRes.statusCode).toBe(400);
     expect(parseJson<{ error: { code: string } }>(unlistedModelRes).error.code).toBe('invalid_config');
   });
+
+  describe('POST /generate idempotency and GET recovery', () => {
+    it('returns a completed result without a second provider call or secondary quota charge', async () => {
+      const store = new InMemoryBushiStore();
+      const provider = makeMockProvider();
+      const handler = createHandler({ store, provider, now: () => new Date('2026-12-01T10:00:00.000Z') });
+      const { token } = await createAndActivate(handler);
+      const headers = { authorization: `Bearer ${token}`, 'x-idempotency-key': 'page-image-replay-01' };
+      const body = { task: 'page_image', bookId: 'book-1', prompt: 'A moonlit garden.' };
+
+      const first = await handler(makeEvent({ method: 'POST', path: '/generate', headers, body }));
+      const second = await handler(makeEvent({ method: 'POST', path: '/generate', headers, body }));
+
+      expect(first.statusCode).toBe(200);
+      expect(second.statusCode).toBe(200);
+      expect(parseJson(second)).toEqual(parseJson(first));
+      expect(provider.calls).toHaveLength(1);
+      expect((await store.getDailyQuota((await store.listActivationGroups())[0].activationGroupId, '2026-12-01')).secondaryOps).toBe(1);
+      expect(await store.listUsageLogs()).toHaveLength(1);
+
+      const mismatch = await handler(makeEvent({
+        method: 'POST',
+        path: '/generate',
+        headers,
+        body: { ...body, prompt: 'A different prompt.' },
+      }));
+      expect(mismatch.statusCode).toBe(409);
+      expect(parseJson<{ error: { code: string } }>(mismatch).error.code).toBe('idempotency_conflict');
+      expect(provider.calls).toHaveLength(1);
+    });
+
+    it('reclaims a failed provider attempt using the same key', async () => {
+      let calls = 0;
+      const store = new InMemoryBushiStore();
+      const provider = makeMockProvider(async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('temporary provider outage');
+        return { model: 'gemini-3.8-flash', text: 'Recovered result', inputTokens: 8, outputTokens: 5, cachedTokens: 0 };
+      });
+      const handler = createHandler({ store, provider, now: () => new Date('2026-12-01T11:00:00.000Z') });
+      const { token } = await createAndActivate(handler);
+      const headers = { authorization: `Bearer ${token}`, 'x-idempotency-key': 'story-retry-key-01' };
+      const body = { task: 'outline', bookId: 'book-retry', messages: [{ role: 'user', content: 'A fox learns patience.' }] };
+
+      const failed = await handler(makeEvent({ method: 'POST', path: '/generate', headers, body }));
+      expect(failed.statusCode).toBe(502);
+      expect((await store.getGeneration((await store.listInstallations())[0].installationId, 'story-retry-key-01'))?.status).toBe('failed');
+
+      const retry = await handler(makeEvent({ method: 'POST', path: '/generate', headers, body }));
+      expect(retry.statusCode).toBe(200);
+      expect(parseJson<{ text: string }>(retry).text).toBe('Recovered result');
+      expect(calls).toBe(2);
+      expect((await store.getGeneration((await store.listInstallations())[0].installationId, 'story-retry-key-01'))?.status).toBe('completed');
+    });
+
+    it('reports running/completed GET recovery and removes claims rejected by quota', async () => {
+      let finish!: (result: ProviderGenerateResult) => void;
+      let markStarted!: () => void;
+      const providerStarted = new Promise<void>((resolve) => { markStarted = resolve; });
+      let providerCalls = 0;
+      const store = new InMemoryBushiStore();
+      const provider = makeMockProvider(async () => {
+        providerCalls += 1;
+        if (providerCalls === 1) {
+          markStarted();
+          return new Promise((resolve) => { finish = resolve; });
+        }
+        return { model: 'gemini-3.8-flash', text: 'Quota fixture result', inputTokens: 3, outputTokens: 2, cachedTokens: 0 };
+      });
+      const handler = createHandler({ store, provider, now: () => new Date('2026-12-01T12:00:00.000Z') });
+      const { installationId, token } = await createAndActivate(handler, { dailyBookLimit: 2 });
+      const headers = { authorization: `Bearer ${token}`, 'x-idempotency-key': 'running-recovery-key' };
+      const post = handler(makeEvent({
+        method: 'POST',
+        path: '/generate',
+        headers,
+        body: { task: 'outline', bookId: 'book-recover', messages: [{ role: 'user', content: 'A small adventure.' }] },
+      }));
+      await providerStarted;
+      expect(finish).toBeTypeOf('function');
+
+      const running = await handler(makeEvent({
+        method: 'GET',
+        path: '/generate',
+        headers: { authorization: `Bearer ${token}` },
+        rawQueryString: 'idempotencyKey=running-recovery-key',
+      }));
+      expect(running.statusCode).toBe(202);
+
+      finish({ model: 'gemini-3.8-flash', text: 'Recovered book', inputTokens: 9, outputTokens: 4, cachedTokens: 0 });
+      expect((await post).statusCode).toBe(200);
+
+      const completed = await handler(makeEvent({
+        method: 'GET',
+        path: '/generate',
+        headers: { authorization: `Bearer ${token}` },
+        rawQueryString: 'idempotencyKey=running-recovery-key',
+      }));
+      expect(completed.statusCode).toBe(200);
+      expect(parseJson<{ status: string; text: string }>(completed)).toMatchObject({ status: 'completed', text: 'Recovered book' });
+
+      // Consume the second book slot, then ensure a quota-rejected claim does not stay running.
+      const useSlot = await handler(makeEvent({
+        method: 'POST',
+        path: '/generate',
+        headers: { authorization: `Bearer ${token}` },
+        body: { task: 'outline', bookId: 'book-slot-used', messages: [{ role: 'user', content: 'One.' }] },
+      }));
+      expect(useSlot.statusCode).toBe(200);
+      const quotaDenied = await handler(makeEvent({
+        method: 'POST',
+        path: '/generate',
+        headers: { authorization: `Bearer ${token}`, 'x-idempotency-key': 'quota-cleanup-key' },
+        body: { task: 'outline', bookId: 'book-over-limit', messages: [{ role: 'user', content: 'Two.' }] },
+      }));
+      expect(quotaDenied.statusCode).toBe(429);
+      expect(await store.getGeneration(installationId, 'quota-cleanup-key')).toBeNull();
+    });
+
+
+    it('returns 400 for missing and 404 for unknown or expired recovery keys', async () => {
+      const store = new InMemoryBushiStore();
+      const provider = makeMockProvider();
+      const handler = createHandler({ store, provider, now: () => new Date('2026-12-01T12:00:00.000Z') });
+      const { installationId, token } = await createAndActivate(handler);
+      const headers = { authorization: `Bearer ${token}` };
+
+      const missing = await handler(makeEvent({ method: 'GET', path: '/generate', headers }));
+      expect(missing.statusCode).toBe(400);
+
+      const unknown = await handler(makeEvent({
+        method: 'GET',
+        path: '/generate',
+        headers,
+        rawQueryString: 'idempotencyKey=unknown-recovery-key',
+      }));
+      expect(unknown.statusCode).toBe(404);
+      expect(parseJson<{ error: { code: string } }>(unknown).error.code).toBe('generation_not_found');
+
+      const group = (await store.listActivationGroups())[0];
+      await store.claimGeneration({
+        installationId,
+        idempotencyKey: 'expired-recovery-key',
+        activationGroupId: group.activationGroupId,
+        task: 'story',
+        requestHash: 'expired-request-hash',
+        nowIso: '2026-11-30T12:00:00.000Z',
+        leaseExpiresAtIso: '2026-11-30T12:03:00.000Z',
+        expiresAtIso: '2026-12-01T11:00:00.000Z',
+      });
+      const expired = await handler(makeEvent({
+        method: 'GET',
+        path: '/generate',
+        headers,
+        rawQueryString: 'idempotencyKey=expired-recovery-key',
+      }));
+      expect(expired.statusCode).toBe(404);
+      expect(parseJson<{ error: { code: string } }>(expired).error.code).toBe('generation_not_found');
+      expect(provider.calls).toHaveLength(0);
+    });
+
+    it('waits for an in-flight request and attaches without executing the provider twice', async () => {
+      let finish!: (result: ProviderGenerateResult) => void;
+      const store = new InMemoryBushiStore();
+      const provider = makeMockProvider(() => new Promise((resolve) => { finish = resolve; }));
+      const handler = createHandler({ store, provider, now: () => new Date('2026-12-01T13:00:00.000Z') });
+      const { token } = await createAndActivate(handler);
+      const headers = { authorization: `Bearer ${token}`, 'x-idempotency-key': 'concurrent-claim-key' };
+      const body = { task: 'outline', bookId: 'book-concurrent', messages: [{ role: 'user', content: 'A brave cat.' }] };
+      const first = handler(makeEvent({ method: 'POST', path: '/generate', headers, body }));
+      for (let i = 0; i < 20 && !finish; i += 1) await Promise.resolve();
+      const second = handler(makeEvent({ method: 'POST', path: '/generate', headers, body }));
+      finish({ model: 'gemini-3.8-flash', text: 'One generated story', inputTokens: 4, outputTokens: 3, cachedTokens: 0 });
+      const [a, b] = await Promise.all([first, second]);
+      expect(a.statusCode).toBe(200);
+      expect(b.statusCode).toBe(200);
+      expect(provider.calls).toHaveLength(1);
+    });
+  });
+
 });

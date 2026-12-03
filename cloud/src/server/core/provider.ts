@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import { redactText } from './crypto';
-import type { AiProvider, AiTaskType, ModelRoutingConfig, RouteCandidate, RouteSlot, UsageRouteAttempt } from './types';
+import type { AiProvider, AiTaskType, GeminiThinkingLevel, ModelRoutingConfig, RouteCandidate, RouteSlot, UsageRouteAttempt } from './types';
 import { isModelCompatibleForSlot } from './modelRegistry';
 
 export const ALL_AI_PROVIDERS: readonly AiProvider[] = [
@@ -50,6 +50,8 @@ export interface ProviderGenerateResult {
   outputTokens: number;
   cachedTokens: number;
   cacheWriteTokens?: number;
+  thoughtsTokens?: number;
+  finishReason?: string;
   refImageCount?: number;
   audioTokens?: number;
   charCount?: number;
@@ -243,6 +245,11 @@ export async function executeWithFallback(
         model: candidate.model,
         outcome: 'ok',
         durationMs: Date.now() - startedAt,
+        inputTokens: result.inputTokens,
+        outputTokens: result.outputTokens,
+        cachedTokens: result.cachedTokens,
+        ...(result.thoughtsTokens !== undefined ? { thoughtsTokens: result.thoughtsTokens } : {}),
+        ...(result.finishReason ? { finishReason: result.finishReason } : {}),
       });
       return { ...result, routeAttempts: attempts };
     } catch (error) {
@@ -805,6 +812,27 @@ export async function testProviderConnection(options: {
   }
 }
 
+export function buildGeminiThinkingConfig(
+  model: string,
+  routing: Pick<ModelRoutingConfig, 'geminiThinkingBudget' | 'geminiThinkingLevel'>,
+): Record<string, unknown> | undefined {
+  const lower = model.toLowerCase();
+  // Gemini 3.8+ and Gemini 4+ models use thinkingLevel ('LOW' | 'MEDIUM' | 'HIGH').
+  // Never send 'MINIMAL' (unsupported on 3.8) and never mix it with thinkingBudget.
+  if (/^gemini-(3\.[89]|4)/.test(lower) || lower.includes('gemini-3-pro')) {
+    const level: GeminiThinkingLevel =
+      routing.geminiThinkingLevel ??
+      ((routing.geminiThinkingBudget ?? 0) === 0 ? 'LOW' : 'MEDIUM');
+    return { thinkingLevel: level };
+  }
+  // Legacy Gemini 2.5 non-Pro models use numeric thinkingBudget.
+  if (!lower.includes('-pro')) {
+    const budget = routing.geminiThinkingBudget ?? 0;
+    if (budget >= 0) return { thinkingBudget: budget };
+  }
+  return undefined;
+}
+
 export class GeminiProviderClient implements ProviderClient {
   private readonly apiKeySource: ApiKeySource;
 
@@ -821,7 +849,7 @@ export class GeminiProviderClient implements ProviderClient {
     if (!routing.allowedModels.includes(model)) throw new ProviderError(`Model "${model}" is not in the server allowlist.`, 0, false);
 
     if (req.task === 'outline' || req.task === 'story' || req.task === 'skill_compile' || req.task === 'explain' || req.task === 'safety') {
-      return this.callChat(model, req, routing.geminiBaseUrl, apiKey, routing.geminiThinkingBudget);
+      return this.callChat(model, req, routing.geminiBaseUrl, apiKey, routing);
     }
     if (req.task === 'cover' || req.task === 'page_image' || req.task === 'spot_image') return this.callImage(model, req, routing.geminiBaseUrl, apiKey);
     if (req.task === 'tts') return this.callTts(model, req, routing.geminiBaseUrl, apiKey);
@@ -834,7 +862,7 @@ export class GeminiProviderClient implements ProviderClient {
     req: ProviderGenerateRequest,
     baseUrl: string,
     apiKey: string,
-    geminiThinkingBudget?: number,
+    routing: Pick<ModelRoutingConfig, 'geminiThinkingBudget' | 'geminiThinkingLevel'>,
   ): Promise<ProviderGenerateResult> {
     const endpoint = `${baseUrl.replace(/\/+$/, '')}/models/${encodeURIComponent(model)}:generateContent`;
     const messages = req.messages ?? [];
@@ -843,13 +871,12 @@ export class GeminiProviderClient implements ProviderClient {
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.content }],
     }));
-    const budget = geminiThinkingBudget ?? 0;
+    const thinkingConfig = buildGeminiThinkingConfig(model, routing);
     const generationConfig: Record<string, unknown> = {
       temperature: req.temperature ?? 0.8,
       maxOutputTokens: Math.min(16384, req.maxTokens ?? 4096),
       ...(req.jsonMode ? { responseMimeType: 'application/json' } : {}),
-      // Disable or cap thinking on non-Pro Gemini models unless set to -1 (dynamic).
-      ...(!model.toLowerCase().includes('-pro') && budget >= 0 ? { thinkingConfig: { thinkingBudget: budget } } : {}),
+      ...(thinkingConfig ? { thinkingConfig } : {}),
     };
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -861,7 +888,7 @@ export class GeminiProviderClient implements ProviderClient {
       }),
     });
     const data = (await res.json().catch(() => ({}))) as {
-      candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+      candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[];
       usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number; thoughtsTokenCount?: number };
       error?: { message?: string };
     };
@@ -876,11 +903,16 @@ export class GeminiProviderClient implements ProviderClient {
       .filter((p) => !p.thought && typeof p.text === 'string')
       .map((p) => p.text ?? '')
       .join('');
+    const candidatesTokens = Math.max(0, Number(data.usageMetadata?.candidatesTokenCount ?? 0));
+    const thoughtsTokens = Math.max(0, Number(data.usageMetadata?.thoughtsTokenCount ?? 0));
+    const finishReason = data.candidates?.[0]?.finishReason;
     return {
       model,
       inputTokens: Math.max(0, Number(data.usageMetadata?.promptTokenCount ?? 0)),
-      outputTokens: Math.max(0, Number(data.usageMetadata?.candidatesTokenCount ?? 0) + Number(data.usageMetadata?.thoughtsTokenCount ?? 0)),
+      outputTokens: candidatesTokens + thoughtsTokens,
+      ...(thoughtsTokens > 0 ? { thoughtsTokens } : {}),
       cachedTokens: Math.max(0, Number(data.usageMetadata?.cachedContentTokenCount ?? 0)),
+      ...(finishReason ? { finishReason } : {}),
       text,
     };
   }

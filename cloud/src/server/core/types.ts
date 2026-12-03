@@ -3,6 +3,7 @@ export type SkillScope = 'outline' | 'story' | 'cover';
 export type AgeBand = 'toddler' | 'early' | 'middle' | 'older';
 export type BookLanguage = 'ar' | 'en';
 export type AiProvider = 'alibaba' | 'gemini' | 'bedrock' | 'bfl' | 'recraft' | 'inworld';
+export type GeminiThinkingLevel = 'LOW' | 'MEDIUM' | 'HIGH';
 
 /** Configurable route slots; several tasks can share one slot (explain→skillCompile, safety→outline). */
 export type RouteSlot = 'outline' | 'story' | 'cover' | 'pageImage' | 'pageSpotImage' | 'tts' | 'stt' | 'skillCompile';
@@ -24,6 +25,26 @@ export type AiTaskType =
   | 'skill_compile'
   | 'explain'
   | 'safety';
+
+export type AiGenerationStatus = 'running' | 'completed' | 'failed';
+
+export interface AiGenerationRecord {
+  installationId: string;
+  idempotencyKey: string;
+  activationGroupId: string;
+  task: AiTaskType;
+  bookId?: string;
+  requestHash: string;
+  status: AiGenerationStatus;
+  resultJson?: Record<string, unknown>;
+  errorCode?: string;
+  errorMessage?: string;
+  errorStatus?: number;
+  leaseExpiresAt: string;
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface ActivationCodeRecord {
   codeHash: string;
@@ -142,6 +163,8 @@ export interface ModelRoutingConfig {
    * response; `-1` uses Gemini dynamic default; `1..24576` sets an explicit budget).
    */
   geminiThinkingBudget?: number;
+  /** Reasoning effort for Gemini 3.8+ models. Defaults to LOW when unset and the legacy budget is 0. */
+  geminiThinkingLevel?: GeminiThinkingLevel;
   /**
    * Ordered backup candidates tried after the primary route for a slot fails.
    * The primary route is still the single `*Provider`/`*Model` pair above; these are
@@ -226,6 +249,9 @@ export interface UsageRouteAttempt {
   inputTokens?: number;
   outputTokens?: number;
   cachedTokens?: number;
+  /** Subset of outputTokens spent on internal model reasoning. */
+  thoughtsTokens?: number;
+  finishReason?: string;
   estimatedCostUsd?: number;
 }
 
@@ -246,6 +272,9 @@ export interface UsageLogRecord {
   outputTokens: number;
   cachedTokens: number;
   cacheWriteTokens?: number;
+  /** Subset of outputTokens spent on internal model reasoning. */
+  thoughtsTokens?: number;
+  finishReason?: string;
   imageCount?: number;
   refImageCount?: number;
   audioTokens?: number;

@@ -649,7 +649,7 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
       },
     });
 
-    const geminiCalls: { model: string; thinkingBudget: number }[] = [];
+    const geminiCalls: { model: string; thinkingBudget?: number; thinkingLevel?: string }[] = [];
     const alibabaImageCalls: { url: string; auth: string; model: string }[] = [];
 
     globalThis.fetch = vi.fn(async (input, init) => {
@@ -660,11 +660,14 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
         const modelMatch = url.match(/\/models\/([^:]+):generateContent/);
         const model = decodeURIComponent(modelMatch?.[1] ?? '');
         const body = JSON.parse(String(init?.body ?? '{}')) as {
-          generationConfig?: { thinkingConfig?: { thinkingBudget?: number } };
+          generationConfig?: { thinkingConfig?: { thinkingBudget?: number; thinkingLevel?: string } };
         };
+        const thinkingConfig = body.generationConfig?.thinkingConfig;
         geminiCalls.push({
           model,
-          thinkingBudget: body.generationConfig?.thinkingConfig?.thinkingBudget ?? -1,
+          ...(thinkingConfig?.thinkingLevel
+            ? { thinkingLevel: thinkingConfig.thinkingLevel }
+            : { thinkingBudget: thinkingConfig?.thinkingBudget ?? -1 }),
         });
         expect(headers['x-goog-api-key']).toBe(GEMINI_SECRET);
 
@@ -726,7 +729,7 @@ describe('BookGenerator end-to-end with Gemini storyteller, token usage tracking
 
     expect(final.phase).toBe('done');
     expect(geminiCalls).toEqual([
-      { model: GEMINI_FLASH_MODEL, thinkingBudget: 768 },
+      { model: GEMINI_FLASH_MODEL, thinkingLevel: 'LOW' },
       { model: GEMINI_PRO_MODEL, thinkingBudget: 1024 },
     ]);
 
