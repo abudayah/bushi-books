@@ -116,6 +116,20 @@ export function canPerform(capabilities: AiCapabilities, operation: AiOperation)
   return capabilities[OPERATION_CAPABILITY[operation]] === true;
 }
 
+/**
+ * Activated installations route AI calls through the managed cloud proxy, so no local
+ * provider API key is required in the wizard or voice input.
+ */
+export function hasStoryCredentials(input: {
+  accessState: AccessState;
+  storyProvider?: 'alibaba' | 'gemini';
+  hasApiKey?: boolean;
+  hasGeminiApiKey?: boolean;
+}): boolean {
+  if (input.accessState === 'activated') return true;
+  return input.storyProvider === 'gemini' ? Boolean(input.hasGeminiApiKey) : Boolean(input.hasApiKey);
+}
+
 /** Display names are installation labels, never identities: trimmed, bounded, single line. */
 export const MAX_DISPLAY_NAME_LENGTH = 60;
 
