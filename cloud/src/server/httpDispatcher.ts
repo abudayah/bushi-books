@@ -47,6 +47,7 @@ import type {
 // @types/aws-lambda, but declared locally so the Lambda bundle needs no extra dep.
 export interface ApiEvent {
   rawPath: string;
+  rawQueryString?: string;
   headers?: Record<string, string | undefined>;
   body?: string | null;
   isBase64Encoded?: boolean;
@@ -93,7 +94,7 @@ export interface QuotaErrorBody {
 const CORS_HEADERS: Record<string, string> = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
-  'access-control-allow-headers': 'content-type,authorization,if-none-match,x-bushi-version',
+  'access-control-allow-headers': 'content-type,authorization,if-none-match,x-bushi-version,x-idempotency-key',
   'access-control-expose-headers': 'etag',
 };
 
@@ -103,6 +104,10 @@ const MAX_EVENT_BATCH = 200;
 const MAX_REDEMPTIONS_PER_WINDOW = 30;
 const MAX_DISPLAY_NAME_LENGTH = 60;
 const MAX_EMAIL_LENGTH = 254;
+const IDEMPOTENCY_LEASE_MS = 180_000;
+const IDEMPOTENCY_TTL_MS = 48 * 3600_000;
+const IN_FLIGHT_POLL_INTERVAL_MS = 1_500;
+const IN_FLIGHT_MAX_WAIT_MS = 130_000;
 const BOOK_TASKS: AiTaskType[] = ['outline', 'story', 'safety'];
 const GENERATE_TASKS: AiTaskType[] = ['outline', 'story', 'cover', 'page_image', 'spot_image', 'tts', 'stt', 'explain', 'safety'];
 const TASK_ROUTE_SLOT: Record<AiTaskType, RouteSlot> = {
@@ -470,6 +475,7 @@ async function handleGenerate(
     return error(400, 'invalid_book_id', 'bookId must be a non-empty string when provided.');
   }
 
+  // Complete all inexpensive validation before taking an idempotency claim or charging quota.
   const config = await store.getServerConfig();
   const capabilities = capabilitiesFor(config, group, installation);
   const isImageRegeneration =
@@ -493,14 +499,6 @@ async function handleGenerate(
     return error(502, 'model_not_allowed', `No allowed model is configured for task "${aiTask}".`);
   }
 
-  const utcDate = utcDateKey(now());
-  const reserve = isBookTask
-    ? await store.reserveBookSlot(group.activationGroupId, (bookId as string).trim(), group.dailyBookLimit, utcDate)
-    : await store.reserveSecondaryOp(group.activationGroupId, group.dailySecondaryLimit, utcDate);
-  if (!reserve.allowed) {
-    return quotaExceeded(isBookTask ? 'books' : 'secondary', await quotaInfo(store, group, now), reserve.used, reserve.limit);
-  }
-
   const request: ProviderGenerateRequest = {
     task: aiTask,
     ...(isNonEmptyString(bookId) ? { bookId: bookId.trim() } : {}),
@@ -517,6 +515,77 @@ async function handleGenerate(
     audioData: body.audioData as string | undefined,
     language: body.language as string | undefined,
   };
+
+  const rawIdempotencyKey = getHeader(event, 'x-idempotency-key') ?? body.idempotencyKey;
+  let idempotencyKey: string | undefined;
+  if (rawIdempotencyKey !== undefined) {
+    if (typeof rawIdempotencyKey !== 'string' || rawIdempotencyKey.trim().length < 8 || rawIdempotencyKey.trim().length > 200) {
+      return error(400, 'invalid_idempotency_key', 'idempotencyKey must be a string between 8 and 200 characters.');
+    }
+    idempotencyKey = rawIdempotencyKey.trim();
+  }
+
+  if (idempotencyKey) {
+    const requestHash = sha256(JSON.stringify({
+      task: aiTask,
+      bookId: isNonEmptyString(bookId) ? bookId.trim() : null,
+      messages: body.messages ?? null,
+      temperature: body.temperature ?? null,
+      maxTokens: body.maxTokens ?? null,
+      jsonMode: body.jsonMode ?? null,
+      prompt: body.prompt ?? null,
+      negativePrompt: body.negativePrompt ?? null,
+      size: body.size ?? null,
+      inputImage: isNonEmptyString(body.inputImage) ? body.inputImage.trim() : null,
+      text: body.text ?? null,
+      voice: body.voice ?? null,
+      audioData: body.audioData ?? null,
+      language: body.language ?? null,
+      regenerate: body.regenerate === true,
+      candidate: body.candidate ?? null,
+    }));
+    const claimNow = now();
+    const claim = await store.claimGeneration({
+      installationId: installation.installationId,
+      idempotencyKey,
+      activationGroupId: group.activationGroupId,
+      task: aiTask,
+      ...(isNonEmptyString(bookId) ? { bookId: bookId.trim() } : {}),
+      requestHash,
+      nowIso: claimNow.toISOString(),
+      leaseExpiresAtIso: new Date(claimNow.getTime() + IDEMPOTENCY_LEASE_MS).toISOString(),
+      expiresAtIso: new Date(claimNow.getTime() + IDEMPOTENCY_TTL_MS).toISOString(),
+    });
+    if (claim.action === 'conflict') {
+      return error(409, 'idempotency_conflict', 'Idempotency key was already used with different request parameters.');
+    }
+    if (claim.action === 'return_completed') {
+      return json(200, { ...(claim.record.resultJson ?? {}), quota: await quotaInfo(store, group, now) });
+    }
+    if (claim.action === 'wait_in_flight') {
+      const waitStarted = Date.now();
+      while (Date.now() - waitStarted < IN_FLIGHT_MAX_WAIT_MS) {
+        await new Promise((resolve) => setTimeout(resolve, IN_FLIGHT_POLL_INTERVAL_MS));
+        const rec = await store.getGeneration(installation.installationId, idempotencyKey);
+        if (rec?.status === 'completed') {
+          return json(200, { ...(rec.resultJson ?? {}), quota: await quotaInfo(store, group, now) });
+        }
+        if (rec?.status === 'failed') {
+          return error(rec.errorStatus ?? 502, rec.errorCode ?? 'provider_error', rec.errorMessage ?? 'Provider request failed.');
+        }
+      }
+      return json(202, { status: 'running', idempotencyKey, pollAfterMs: 2000 });
+    }
+  }
+
+  const utcDate = utcDateKey(now());
+  const reserve = isBookTask
+    ? await store.reserveBookSlot(group.activationGroupId, (bookId as string).trim(), group.dailyBookLimit, utcDate)
+    : await store.reserveSecondaryOp(group.activationGroupId, group.dailySecondaryLimit, utcDate);
+  if (!reserve.allowed) {
+    if (idempotencyKey) await store.deleteGeneration(installation.installationId, idempotencyKey);
+    return quotaExceeded(isBookTask ? 'books' : 'secondary', await quotaInfo(store, group, now), reserve.used, reserve.limit);
+  }
 
   const startedAt = Date.now();
   const createdAt = now().toISOString();
@@ -555,12 +624,23 @@ async function handleGenerate(
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
       cachedTokens: result.cachedTokens,
+      thoughtsTokens: result.thoughtsTokens ?? 0,
+      ...(result.finishReason ? { finishReason: result.finishReason } : {}),
       imageCount,
       charCount,
       estimatedCostUsd,
       ...(result.providerRequestId ? { providerRequestId: result.providerRequestId } : {}),
       createdAt,
     });
+    if (idempotencyKey) {
+      await store.completeGeneration({
+        installationId: installation.installationId,
+        idempotencyKey,
+        resultJson: result as unknown as Record<string, unknown>,
+        updatedAtIso: now().toISOString(),
+      });
+      if (Math.random() < 0.05) void store.pruneExpiredGenerations(now().toISOString()).catch(() => {});
+    }
     return json(200, { ...result, quota: await quotaInfo(store, group, now) });
   } catch (err) {
     const durationMs = Date.now() - startedAt;
@@ -572,10 +652,7 @@ async function handleGenerate(
       ? (err.failures[err.failures.length - 1]?.candidate.provider ?? candidates[0].provider)
       : candidates[0].provider;
     const routeAttempts = err instanceof RouteAttemptsError ? err.attempts : undefined;
-    const estimatedCostUsd = estimateCallCostUsd(
-      { model: failedModel, routeAttempts },
-      config.customPricing,
-    );
+    const estimatedCostUsd = estimateCallCostUsd({ model: failedModel, routeAttempts }, config.customPricing);
     await store.putUsageLog({
       usageId: generateId('use'),
       installationId: installation.installationId,
@@ -591,6 +668,7 @@ async function handleGenerate(
       inputTokens: 0,
       outputTokens: 0,
       cachedTokens: 0,
+      thoughtsTokens: 0,
       imageCount: 0,
       charCount: 0,
       estimatedCostUsd,
@@ -598,8 +676,42 @@ async function handleGenerate(
       errorMessage: message,
       createdAt,
     });
+    if (idempotencyKey) {
+      await store.failGeneration({
+        installationId: installation.installationId,
+        idempotencyKey,
+        errorStatus: 502,
+        errorCode: 'provider_error',
+        errorMessage: message,
+        updatedAtIso: now().toISOString(),
+      });
+    }
     return error(502, 'provider_error', message);
   }
+}
+
+async function handleGenerateRecovery(
+  event: ApiEvent,
+  store: BushiStore,
+  installation: InstallationRecord,
+  group: ActivationGroupRecord,
+  now: () => Date,
+): Promise<ApiResult> {
+  const queryKey = new URLSearchParams(event.rawQueryString ?? '').get('idempotencyKey');
+  const headerKey = getHeader(event, 'x-idempotency-key');
+  const key = (queryKey ?? headerKey ?? '').trim();
+  if (!key) return error(400, 'invalid_idempotency_key', 'idempotencyKey is required.');
+  const rec = await store.getGeneration(installation.installationId, key);
+  if (!rec || Date.parse(rec.expiresAt) <= now().getTime()) {
+    return error(404, 'generation_not_found', 'No active or recent generation found for this key.');
+  }
+  if (rec.status === 'completed') {
+    return json(200, { status: 'completed', ...(rec.resultJson ?? {}), quota: await quotaInfo(store, group, now) });
+  }
+  if (rec.status === 'running' && Date.parse(rec.leaseExpiresAt) > now().getTime()) {
+    return json(202, { status: 'running', idempotencyKey: key, pollAfterMs: 2000 });
+  }
+  return error(rec.errorStatus ?? 502, rec.errorCode ?? 'generation_failed', rec.errorMessage ?? 'Generation did not complete.');
 }
 
 async function handleSkillsCompile(
@@ -1670,7 +1782,8 @@ export function createHandler(deps: HandlerDeps): (event: ApiEvent) => Promise<A
         return method === 'GET' ? await handleConfig(event, store, installation, group, now) : error(405, 'method_not_allowed', 'Use GET /config.');
       }
       if (path === '/generate') {
-        return method === 'POST' ? await handleGenerate(event, store, provider, installation, group, now) : error(405, 'method_not_allowed', 'Use POST /generate.');
+        if (method === 'GET') return await handleGenerateRecovery(event, store, installation, group, now);
+        return method === 'POST' ? await handleGenerate(event, store, provider, installation, group, now) : error(405, 'method_not_allowed', 'Use GET or POST /generate.');
       }
       if (path === '/skills/compile') {
         return method === 'POST' ? await handleSkillsCompile(event, store, provider, installation, group, now) : error(405, 'method_not_allowed', 'Use POST /skills/compile.');
@@ -1716,6 +1829,7 @@ export function createWebDispatcher(deps: WebDispatcherDeps): (request: Request)
 
     const event: ApiEvent = {
       rawPath: url.pathname,
+      rawQueryString: url.search.slice(1),
       headers,
       body,
       requestContext: {
