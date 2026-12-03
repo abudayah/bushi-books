@@ -853,6 +853,48 @@ describe('Bushi Books v2 Cloud Backend API', () => {
       expect(await store.getGeneration(installationId, 'quota-cleanup-key')).toBeNull();
     });
 
+
+    it('returns 400 for missing and 404 for unknown or expired recovery keys', async () => {
+      const store = new InMemoryBushiStore();
+      const provider = makeMockProvider();
+      const handler = createHandler({ store, provider, now: () => new Date('2026-12-01T12:00:00.000Z') });
+      const { installationId, token } = await createAndActivate(handler);
+      const headers = { authorization: `Bearer ${token}` };
+
+      const missing = await handler(makeEvent({ method: 'GET', path: '/generate', headers }));
+      expect(missing.statusCode).toBe(400);
+
+      const unknown = await handler(makeEvent({
+        method: 'GET',
+        path: '/generate',
+        headers,
+        rawQueryString: 'idempotencyKey=unknown-recovery-key',
+      }));
+      expect(unknown.statusCode).toBe(404);
+      expect(parseJson<{ error: { code: string } }>(unknown).error.code).toBe('generation_not_found');
+
+      const group = (await store.listActivationGroups())[0];
+      await store.claimGeneration({
+        installationId,
+        idempotencyKey: 'expired-recovery-key',
+        activationGroupId: group.activationGroupId,
+        task: 'story',
+        requestHash: 'expired-request-hash',
+        nowIso: '2026-11-30T12:00:00.000Z',
+        leaseExpiresAtIso: '2026-11-30T12:03:00.000Z',
+        expiresAtIso: '2026-12-01T11:00:00.000Z',
+      });
+      const expired = await handler(makeEvent({
+        method: 'GET',
+        path: '/generate',
+        headers,
+        rawQueryString: 'idempotencyKey=expired-recovery-key',
+      }));
+      expect(expired.statusCode).toBe(404);
+      expect(parseJson<{ error: { code: string } }>(expired).error.code).toBe('generation_not_found');
+      expect(provider.calls).toHaveLength(0);
+    });
+
     it('waits for an in-flight request and attaches without executing the provider twice', async () => {
       let finish!: (result: ProviderGenerateResult) => void;
       const store = new InMemoryBushiStore();
