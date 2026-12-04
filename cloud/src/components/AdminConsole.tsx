@@ -279,7 +279,11 @@ export default function AdminConsole() {
     <AdminContext.Provider value={contextValue}>
       <div id="h">
         <TopNavigation
-          identity={{ href: '#/overview', title: 'Bushi Books Cloud Admin' }}
+          identity={{
+            href: '#/overview',
+            title: 'Bushi Books Cloud Admin · BETA',
+            logo: { src: '/icon.png', alt: 'Bushi Books' },
+          }}
           utilities={[
             { type: 'button', text: session.email ?? 'Owner', iconName: 'user-profile' },
             { type: 'button', text: 'Export JSON', iconName: 'download', onClick: exportJson },
