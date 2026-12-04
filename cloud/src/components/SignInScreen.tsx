@@ -46,7 +46,13 @@ export default function SignInScreen({
   return (
     <>
       <div id="h">
-        <TopNavigation identity={{ href: '#/overview', title: 'Bushi Books Cloud Admin' }} />
+        <TopNavigation
+          identity={{
+            href: '#/overview',
+            title: 'Bushi Books Cloud Admin · BETA',
+            logo: { src: '/icon.png', alt: 'Bushi Books' },
+          }}
+        />
       </div>
       <Box margin={{ vertical: 'xxxl', horizontal: 'l' }}>
         <Grid

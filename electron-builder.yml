@@ -40,7 +40,7 @@ mac:
   icon: build/icon.icns
   category: public.app-category.education
   # GitHub rewrites spaces in asset names to dots, which would break the url in latest-mac.yml.
-  artifactName: BushiBooks-${version}-${arch}-mac.${ext}
+  artifactName: BushiBooks-${version}-MacOS-${arch}.${ext}
   target:
     - target: dmg
       arch:
@@ -52,7 +52,7 @@ mac:
 
 dmg:
   title: Bushi Books
-  artifactName: BushiBooks-${version}-${arch}.dmg
+  artifactName: BushiBooks-${version}-MacOS-${arch}.dmg
 
 win:
   icon: build/icon.ico
@@ -71,7 +71,7 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  artifactName: BushiBooks-Setup-${version}.exe
+  artifactName: BushiBooks-Setup-${version}-Windows.exe
   shortcutName: Bushi Books
 
 # ChromeOS runs Linux apps inside the Crostini Debian container: .deb is the native
@@ -111,7 +111,7 @@ deb:
     - libatspi2.0-0
     - libuuid1
     - libsecret-1-0
-  artifactName: BushiBooks-${version}-${arch}.deb
+  artifactName: BushiBooks-${version}-Linux-${arch}.deb
 
 appImage:
-  artifactName: BushiBooks-${version}-${arch}.AppImage
+  artifactName: BushiBooks-${version}-Linux-${arch}.AppImage

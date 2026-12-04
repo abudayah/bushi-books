@@ -2,6 +2,8 @@ export const en = {
   // Brand & App Chrome
   'app.brandFirst': 'Bushi',
   'app.brandSecond': 'Books',
+  'app.betaBadge': 'BETA',
+  'app.betaTooltip': 'Beta preview — features and voices are actively being refined',
   'app.settingsTooltip': 'Settings',
   'app.colorModeSystem': 'System',
   'app.colorModeLight': 'Light',

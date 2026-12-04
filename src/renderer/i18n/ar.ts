@@ -4,6 +4,8 @@ export const ar: Record<TranslationKey, string> = {
   // Brand & App Chrome
   'app.brandFirst': 'كتب',
   'app.brandSecond': 'بوشي',
+  'app.betaBadge': 'تجريبي',
+  'app.betaTooltip': 'نسخة تجريبية — نعمل باستمرار على تحسين الميزات والأصوات',
   'app.settingsTooltip': 'الإعدادات',
   'app.colorModeSystem': 'النظام',
   'app.colorModeLight': 'فاتح',

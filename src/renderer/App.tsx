@@ -137,6 +137,12 @@ export function App() {
           <span className="text-lg font-extrabold tracking-tight text-ink">
             {t('app.brandFirst')} <span className="text-purple">{t('app.brandSecond')}</span>
           </span>
+          <span
+            className="rounded-full border-2 border-ink bg-gold px-2 py-0.5 text-[10px] font-black tracking-wider text-[var(--on-accent)] uppercase"
+            title={t('app.betaTooltip')}
+          >
+            {t('app.betaBadge')}
+          </span>
         </button>
 
         <div className="flex-1" />

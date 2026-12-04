@@ -53,9 +53,17 @@ export function UpdatesTab() {
   return (
     <div className="space-y-5">
       <div className="rounded-2xl border-2 border-ink bg-subtle p-4">
-        <p className="text-sm font-extrabold text-ink">
-          Bushi Books {status?.currentVersion ?? info?.version ?? '1.0.0'}
-        </p>
+        <div className="flex items-center gap-2">
+          <p className="text-sm font-extrabold text-ink">
+            Bushi Books {status?.currentVersion ?? info?.version ?? '1.0.0'}
+          </p>
+          <span
+            className="rounded-full border-2 border-ink bg-gold px-2 py-0.5 text-[10px] font-black tracking-wider text-[var(--on-accent)] uppercase"
+            title={t('app.betaTooltip')}
+          >
+            {t('app.betaBadge')}
+          </span>
+        </div>
         <p className={`mt-1 text-sm font-semibold ${tone}`}>{status?.message ?? t('updates.checking')}</p>
         {status?.newVersion ? (
           <p className="mt-1 text-xs font-semibold text-ink-muted">
