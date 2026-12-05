@@ -8,54 +8,9 @@ This document is the canonical description of how the system fits together and t
 
 ## 1. High-Level Design
 
-```mermaid
-flowchart LR
-  subgraph Family["Family / Classroom Device"]
-    direction TB
-    Kid["Kids & Parents"]
-    subgraph Desktop["Electron Desktop App (src/)"]
-      direction TB
-      R["Renderer — React 19 + Tailwind (src/renderer)"]
-      P["Preload IPC bridge (src/preload)"]
-      M["Main process (src/main)"]
-      R <--> P <--> M
-    end
-    Disk[("userData: config.json, profiles.json, library/<bookId>/, event & feedback queues")]
-    Kid --> R
-    M <--> Disk
-  end
+![Bushi Books AI model workflow](diagrams/bushi-books-high-level.svg)
 
-  subgraph AWS["AWS Amplify Gen 3 — bushi-books (eu-west-1)"]
-    direction TB
-    API["Client API: /health /activate /config /generate /skills/compile /events /feedback"]
-    GW["AI Gateway & Model Router (provider.ts, modelRegistry.ts, cost.ts)"]
-    Admin["Cloudscape Admin console + /admin/* API (Better Auth)"]
-    DB[("Serverless PostgreSQL (groups, codes, installations, quotas, usage, telemetry, feedback, ai_generations)")]
-    API --> GW
-    API <--> DB
-    Admin <--> DB
-  end
-
-  subgraph Providers["Third-Party AI Providers"]
-    direction TB
-    Alibaba["Alibaba Model Studio (Qwen / Wan)"]
-    Gemini["Google Gemini"]
-    Bedrock["AWS Bedrock"]
-    BFL["BFL FLUX"]
-    Recraft["Recraft"]
-    Inworld["Inworld TTS"]
-  end
-
-  GH["GitHub Releases (installers + auto-update)"]
-  Owner["Owner / Ops"]
-  MCP["bushi-admin MCP (scripts/bushi-admin-mcp.mjs, read-only)"]
-
-  M -- "HTTPS, Bearer bb_inst_… (SSE for /generate)" --> API
-  GW --> Alibaba & Gemini & Bedrock & BFL & Recraft & Inworld
-  M -- "electron-updater" --> GH
-  Owner --> Admin
-  MCP -- "GET /admin/*" --> Admin
-```
+The editable [diagrams.net source](diagrams/bushi-books-high-level.drawio) focuses on the implemented generation path and task-specific model routes, using native AWS service icons where the platform is AWS-managed. The Electron main process orchestrates the pipeline; text, image, and optional speech requests pass through the Amplify-hosted AI gateway. Model routes and fallbacks are server-configured. The SVG is the GitHub-friendly preview; open the `.drawio` file in [diagrams.net](https://app.diagrams.net/) to edit the diagram.
 
 **Key properties**
 
@@ -148,7 +103,7 @@ sequenceDiagram
 
 - **Platform:** AWS Amplify Gen 3 app `bushi-books` in `eu-west-1` (`https://bushi-books.amplify.app`): Next.js App Router, serverless PostgreSQL via `@aws-amplifygen3/db-js`, and SQL migrations in repo-root `migrations/`.
 - **Routing:** Next.js route files under `cloud/src/app/*/route.ts` delegate to a single framework-agnostic `httpDispatcher.ts` (Web `Request` → `Response`), which is also what the tests exercise.
-- **Admin Console:** AWS Cloudscape + `react-hook-form-cloudscape` + `zod` (`cloud/src/components/`). It covers overview, activation groups/codes, installations, routing, skills, usage, analytics, and feedback. `/admin/*` requires a Better Auth session restricted by `ADMIN_EMAIL_ALLOWLIST`.
+- **Admin Console:** AWS Cloudscape + `react-hook-form-cloudscape` + `zod` (`cloud/src/components/`). It covers overview, activation groups/codes, installations, routing, skills, usage, analytics, and feedback. `/admin/*` requires an Amplify Gen 3 email/password session and is checked against `ADMIN_EMAIL_ALLOWLIST` server-side.
 - **Data model (PostgreSQL):** `server_configs`, `activation_groups`, `activation_codes`, `redemption_attempts`, `installations`, `daily_quotas`, `usage_logs`, `telemetry_events`, `feedback_records`, `teacher_skill_logs`, `ai_generations`.
 - **Closed-loop telemetry & feedback:** Privacy-safe funnel and crash events (scrubbed of `BLOCKED_PAYLOAD_KEYS`) plus end-of-book ratings and per-page issue reports roll up into cost, latency, and funnel analytics on `GET /admin/summary`.
 
